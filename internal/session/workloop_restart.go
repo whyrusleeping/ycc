@@ -254,13 +254,20 @@ func (wl *workLoop) clearLaneLocked(run *loopRun) {
 
 // checkpointSuspendedLoops writes each suspended loop's checkpoint stamped
 // with restartID, once its sessions are suspended, and returns the loops the
-// manifest names. A slot session whose closed log shows it ended (its turn
-// finished, or it ended on an error or a pause) is settled into the loop's
-// records first, like any session that ended; the others are kept with their
-// log's last sequence number.
-func (m *Manager) checkpointSuspendedLoops(restartID string) []restartLoopEntry {
+// manifest names along with the set of session IDs owned by those loops (so
+// writeRestartManifest does not also list them as standalone entries). A slot
+// session whose closed log shows it ended (its turn finished, or it ended on
+// an error or a pause) is settled into the loop's records first, like any
+// session that ended; the others are kept with their log's last sequence number.
+func (m *Manager) checkpointSuspendedLoops(restartID string) ([]restartLoopEntry, map[string]struct{}) {
 	var out []restartLoopEntry
+	owned := make(map[string]struct{})
 	for _, susp := range m.suspendedLoops {
+		for _, slot := range susp.slots {
+			if sess := slot.session(); sess != nil {
+				owned[sess.ID] = struct{}{}
+			}
+		}
 		if err := susp.checkpoint(restartID); err != nil {
 			log.Printf("restart manifest: work loop %s in %s: %v; it restores as interrupted", susp.wl.loopID, susp.wl.workspace, err)
 			continue
@@ -268,7 +275,7 @@ func (m *Manager) checkpointSuspendedLoops(restartID string) []restartLoopEntry 
 		out = append(out, restartLoopEntry{Project: susp.wl.project, Workspace: susp.wl.workspace})
 	}
 	m.suspendedLoops = nil
-	return out
+	return out, owned
 }
 
 func (susp *loopSuspension) checkpoint(restartID string) error {

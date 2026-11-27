@@ -582,3 +582,64 @@ func TestDrainDoesNotWakeWaitingLoopSessions(t *testing.T) {
 	}
 	m.ShutdownForRestart()
 }
+
+// A work-loop session left waiting on a background job after its work loop
+// stopped is no longer owned by an active loop, so a planned daemon restart
+// records it in restart-state.json (preserving unattended mode) and reopens it
+// automatically on startup.
+func TestDetachedLoopWaiterSurvivesGracefulRestart(t *testing.T) {
+	launcher := supervisedTestLauncher(t)
+	m, ws, manifest, _, _ := restartLoopManager(t, []*[2]string{
+		{"Bash", `{"command":"while [ ! -f trigger ]; do sleep 0.05; done; echo woke","run_in_background":true}`},
+		{"", "waiting on my detached job"},
+	})
+	m.SetJobLauncher(launcher)
+	m.newRunSession = func(wl *workLoop) func(ctx context.Context) (loopSessRec, bool, error) {
+		wl.waitGrace = 0
+		return wl.realRunSession
+	}
+	if _, err := m.StartWorkLoop("proj"); err != nil {
+		t.Fatal(err)
+	}
+	sid := loopSlotSession(t, m, loopSlotWaiting)
+	if _, err := m.StopWorkLoop("proj"); err != nil {
+		t.Fatal(err)
+	}
+	final := waitLoopFinishedLong(t, m)
+	if final.State != "finished" {
+		t.Fatalf("loop state = %q, want finished", final.State)
+	}
+	// The detached session is still live and waiting on its job after the loop ended.
+	if s, ok := m.Get(sid); !ok || !s.AwaitingJobs() {
+		t.Fatalf("detached session %s after loop stop: live=%v", sid, ok)
+	}
+	m.ShutdownForRestart()
+
+	st := readRestartState(t, manifest)
+	if len(st.SuspendedLoops) != 0 {
+		t.Fatalf("manifest suspended loops = %+v, want 0", st.SuspendedLoops)
+	}
+	found := false
+	for _, w := range st.Waiting {
+		if w.SessionID == sid && w.Unattended {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("manifest waiting = %+v, want unattended entry for %s", st.Waiting, sid)
+	}
+
+	m2 := recoveringManager(t, m, launcher, manifest, nil)
+	s2, ok := m2.Get(sid)
+	if !ok {
+		t.Fatalf("detached session %s was not reopened after restart", sid)
+	}
+	if !s2.unattended || !s2.AwaitingJobs() {
+		t.Fatalf("reopened detached session: unattended=%v awaiting=%v", s2.unattended, s2.AwaitingJobs())
+	}
+	m2.ReleaseExecution()
+	if err := os.WriteFile(filepath.Join(ws, "trigger"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	waitLong(t, "detached job wake after restart", func() bool { return !s2.AwaitingJobs() && len(eventsOf(s2, event.JobFinished)) == 1 })
+}

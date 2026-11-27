@@ -58,6 +58,9 @@ type restartEntry struct {
 	Kind string `json:"kind,omitempty"`
 	// LastSeq is the session log's last sequence number at shutdown.
 	LastSeq int `json:"last_seq"`
+	// Unattended preserves unattended execution across restart (e.g. a
+	// work-loop session detached after its loop stopped).
+	Unattended bool `json:"unattended,omitempty"`
 	// Attempts counts the startups that began preparing this entry.
 	Attempts int `json:"attempts,omitempty"`
 }
@@ -114,11 +117,14 @@ func (m *Manager) restartCandidates() []restartCandidate {
 }
 
 // restartReopenable reports whether a planned restart may reopen the session
-// by itself: not one a daemon worker started and follows (its worker, which
-// would handle its outcome, does not come back with it).
+// by itself: not one a daemon worker started and follows (watches, grooms,
+// integration). Work-loop sessions are checked against m.suspendedLoops when
+// the manifest is written: those owned by a live suspended loop come back with
+// the loop (workloop_restart.go), while sessions detached after a loop stopped
+// keep running on their own and are reopened by the manifest.
 func (s *Session) restartReopenable() bool {
 	switch s.origin {
-	case OriginWorkLoop, OriginWatch, OriginMemoryGroom:
+	case OriginWatch, OriginMemoryGroom:
 		return false
 	}
 	return s.Mode != watchMode && s.Mode != integrateMode && s.preset != backlogGroomPreset
@@ -134,7 +140,7 @@ func (m *Manager) restartEntryFor(c restartCandidate) (e restartEntry, interrupt
 	if s.log == nil || s.logFailure() != nil {
 		return e, false, false
 	}
-	e = restartEntry{SessionID: s.ID, LastSeq: s.log.LastSeq()}
+	e = restartEntry{SessionID: s.ID, LastSeq: s.log.LastSeq(), Unattended: s.unattended}
 	e.Project, _ = m.persistedSessionProject(s.ID)
 	switch kind := restartDisposition(s.log.Snapshot()); kind {
 	case restartKindWait, restartKindIdle:
@@ -220,7 +226,7 @@ func (m *Manager) writeRestartManifest(candidates []restartCandidate) {
 		// Each suspended loop's checkpoint is written before the manifest
 		// naming it: a crash in between leaves a checkpoint no manifest
 		// matches, which restores as interrupted.
-		loops := m.checkpointSuspendedLoops(restartID)
+		loops, loopOwned := m.checkpointSuspendedLoops(restartID)
 		if !m.restartRead.Load() {
 			if _, err := os.Stat(path); err == nil {
 				log.Printf("restart manifest: keeping %s, which this daemon never consumed", path)
@@ -234,6 +240,9 @@ func (m *Manager) writeRestartManifest(candidates []restartCandidate) {
 			st.UnboundLeases = []leaseRecord{}
 		}
 		for _, c := range candidates {
+			if _, owned := loopOwned[c.s.ID]; owned {
+				continue
+			}
 			e, interrupted, ok := m.restartEntryFor(c)
 			switch {
 			case !ok:
@@ -490,7 +499,7 @@ func (m *Manager) authorizedRestartEntry(restartID string, e restartEntry) (stri
 // not be recorded (the session's log failed).
 func (m *Manager) recoverRestartEntry(project, restartID string, e restartEntry, interrupted bool) bool {
 	id := e.SessionID
-	s, err := m.Reopen(project, id)
+	s, err := m.reopen(project, id, e.Unattended)
 	if err != nil {
 		log.Printf("restart recovery: reopening session %s: %v", id, err)
 		return true
