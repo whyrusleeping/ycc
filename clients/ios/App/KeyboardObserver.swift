@@ -17,12 +17,19 @@ import UIKit
 /// The published `overlap` is the padding a view sitting flush above the bottom
 /// safe area needs in order to clear the keyboard (i.e. keyboard intrusion
 /// minus the home-indicator inset it already sits above), animated with the
-/// keyboard's own duration.
+/// keyboard's own duration. It is measured against the window of the view
+/// marked with ``SwiftUI/View/keyboardHost(_:)``, and measured again whenever
+/// that view changes size (rotation, moving to another display).
 @MainActor
 final class KeyboardObserver: ObservableObject {
     @Published private(set) var overlap: CGFloat = 0
 
     private var tokens: [NSObjectProtocol] = []
+    /// The keyboard's last reported end frame, in the coordinates of the
+    /// screen it is on (the notification's object); nil once it hides.
+    private var keyboard: (frame: CGRect, screen: UIScreen?)?
+    /// The window hosting the observing view; the key window until it reports.
+    private weak var hostWindow: UIWindow?
 
     init() {
         let center = NotificationCenter.default
@@ -44,34 +51,57 @@ final class KeyboardObserver: ObservableObject {
     }
 
     private func apply(_ note: Notification) {
-        let target: CGFloat
         if note.name == UIResponder.keyboardWillHideNotification {
-            target = 0
-        } else if let endFrame =
-            note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
-            let window = Self.keyWindow
-        {
-            // Convert from screen space and clamp: a frame at/below the bottom
-            // edge (undocked hardware-keyboard bar, dismissal) means no overlap.
-            let frame = window.convert(endFrame, from: window.screen.coordinateSpace)
-            let intrusion = max(0, window.bounds.maxY - frame.minY)
-            target = max(0, intrusion - window.safeAreaInsets.bottom)
+            keyboard = nil
+        } else if let endFrame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect {
+            keyboard = (endFrame, note.object as? UIScreen)
         } else {
             return
         }
-        let duration =
-            note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
+        update(duration: note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25)
+    }
+
+    fileprivate func hostDidChange(_ window: UIWindow?) {
+        hostWindow = window
+        update(duration: 0)
+    }
+
+    private func update(duration: Double) {
         // UIKit posts these notifications synchronously when first-responder
         // status changes, which SwiftUI can trigger from inside a view update
         // (applying a focus change, dismissing a sheet). Publishing there is
         // "Publishing changes from within view updates", so hop one main-queue
         // turn; the keyboard animation is still starting, so nothing visibly lags.
         DispatchQueue.main.async { [weak self] in
-            guard let self, target != self.overlap else { return }
+            guard let self else { return }
+            let target = self.measure()
+            guard target != self.overlap else { return }
             withAnimation(.easeOut(duration: max(duration, 0.01))) {
                 self.overlap = target
             }
         }
+    }
+
+    /// The keyboard's intrusion into the host window less its bottom safe
+    /// area; zero for a keyboard on another screen.
+    private func measure() -> CGFloat {
+        guard let keyboard, let window = hostWindow ?? Self.keyWindow else { return 0 }
+        if let screen = keyboard.screen, screen !== window.screen { return 0 }
+        return Self.overlap(
+            of: window.convert(keyboard.frame, from: window.screen.coordinateSpace),
+            in: window.bounds, bottomInset: window.safeAreaInsets.bottom)
+    }
+
+    /// How far a keyboard at `frame` (window coordinates) rises above the
+    /// bottom safe area of a window with `bounds`. Only the part inside the
+    /// window, with height, counts: while a window moves between a foldable's
+    /// displays UIKit posts zero-height frames above the window's top or at the
+    /// other display's bottom edge, and no later notification is guaranteed to
+    /// undo them.
+    nonisolated static func overlap(of frame: CGRect, in bounds: CGRect, bottomInset: CGFloat) -> CGFloat {
+        let covered = bounds.intersection(frame)
+        guard !covered.isNull, covered.height > 0 else { return 0 }
+        return max(0, bounds.maxY - covered.minY - bottomInset)
     }
 
     private static var keyWindow: UIWindow? {
@@ -79,5 +109,43 @@ final class KeyboardObserver: ObservableObject {
             .compactMap { $0 as? UIWindowScene }
             .flatMap(\.windows)
             .first(where: \.isKeyWindow)
+    }
+}
+
+extension View {
+    /// Measures `observer`'s keyboard overlap against this view's window, and
+    /// again whenever this view changes size. Apply it to a view that spans
+    /// the screen and ignores the keyboard safe area.
+    func keyboardHost(_ observer: KeyboardObserver) -> some View {
+        background(KeyboardHostProbe(observer: observer).allowsHitTesting(false))
+    }
+}
+
+private struct KeyboardHostProbe: UIViewRepresentable {
+    let observer: KeyboardObserver
+
+    func makeUIView(context: Context) -> ProbeView {
+        let view = ProbeView()
+        view.isUserInteractionEnabled = false
+        view.observer = observer
+        return view
+    }
+
+    func updateUIView(_ view: ProbeView, context: Context) {
+        view.observer = observer
+    }
+
+    final class ProbeView: UIView {
+        weak var observer: KeyboardObserver?
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            observer?.hostDidChange(window)
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            observer?.hostDidChange(window)
+        }
     }
 }

@@ -65,6 +65,10 @@ struct DrawerContainer<Drawer: View, Content: View>: View {
     /// wrapping the body in a `GeometryReader`, which would strip the navigation
     /// stack's safe area and leave a gap under the status bar.
     @State private var containerWidth: CGFloat = 375
+    /// The container's leading safe-area inset (a landscape notch, or the
+    /// status rail on a foldable's cover display). The drawer lays out inside
+    /// the safe area, so closing must also slide it past this.
+    @State private var leadingInset: CGFloat = 0
 
     /// How far in from the leading edge a swipe may start and still open.
     private let edgeGrabWidth: CGFloat = 24
@@ -87,7 +91,7 @@ struct DrawerContainer<Drawer: View, Content: View>: View {
     private var width: CGFloat { min(max(containerWidth * 0.78, 260), 330) }
 
     var body: some View {
-        let closedX = -width
+        let closedX = -(width + leadingInset)
         let restingX: CGFloat = isOpen ? 0 : closedX
         let x = min(0, max(closedX, restingX + dragX))
         // 0 = fully closed, 1 = fully open. Drives scrim and shadow so a
@@ -134,6 +138,11 @@ struct DrawerContainer<Drawer: View, Content: View>: View {
                     }
             }
             .ignoresSafeArea()
+        }
+        // The container sits at the window's leading edge, so where its safe
+        // area starts is the leading inset.
+        .onGeometryChange(for: CGFloat.self) { max(0, $0.frame(in: .global).minX) } action: {
+            leadingInset = $0
         }
         .animation(openAnimation, value: isOpen)
     }

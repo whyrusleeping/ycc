@@ -80,6 +80,7 @@ struct NewSessionView: View {
             // keyboard safe area under a bottom `safeAreaInset` can wedge
             // (FB13296535), leaving the composer floating with no keyboard.
             .ignoresSafeArea(.keyboard, edges: .bottom)
+            .keyboardHost(keyboard)
         }
         .task {
             // Focus first: typing never waits on the catalog round trip (the

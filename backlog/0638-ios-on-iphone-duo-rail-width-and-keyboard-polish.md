@@ -1,7 +1,7 @@
 ---
 id: "0638"
 title: 'iOS on iPhone Duo: rail, width and keyboard polish'
-status: proposed
+status: todo
 priority: 3
 created: "2026-11-28"
 updated: "2026-11-28"

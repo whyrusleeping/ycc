@@ -65,6 +65,8 @@ struct SessionView: View {
         var autoLoadQueued = false
     }
     @State private var dragActivity = DragActivity()
+    /// The content's width, which caps the title's (see `titleLabel`).
+    @State private var contentWidth: CGFloat = 0
     /// Geometry measured during layout. Nothing in `body` reads these, so they
     /// deliberately live outside view state: they are written from preference
     /// and GeometryReader callbacks, which run mid-layout, and a `@State` write
@@ -353,6 +355,7 @@ struct SessionView: View {
             // The transcript scrolls the full height of the screen, so without an
             // opaque bar its text bleeds through behind the status bar and title.
             .toolbarBackground(.visible, for: .navigationBar)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { contentWidth = $0 }
             .toolbar { titleToolbar }
             .toolbar { backlogShortcut }
             .toolbar { actionMenu }
@@ -392,6 +395,7 @@ struct SessionView: View {
             // the whole screen out of the keyboard safe area and let `bottomChrome`
             // pad itself by the observed keyboard overlap instead.
             .ignoresSafeArea(.keyboard, edges: .bottom)
+            .keyboardHost(keyboard)
     }
 
     /// Sheets, alerts and dialogs, plus the gates that present them.
@@ -1645,7 +1649,11 @@ struct SessionView: View {
             .foregroundStyle(.secondary)
             .lineLimit(1)
         }
-        .frame(maxWidth: 250)
+        // Capped by the content's width rather than a constant, so the title
+        // uses a wide bar, and so the cap changes with the display or
+        // orientation: the bar otherwise keeps the width it gave the title
+        // before (seen narrower than the bar after a fold and unfold).
+        .frame(maxWidth: max(250, contentWidth - 32))
         .accessibilityElement(children: .combine)
     }
 

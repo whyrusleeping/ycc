@@ -62,7 +62,7 @@ struct QuickReplyMenuModifier: ViewModifier {
             .background {
                 // Not gated on `menu`: disabling the recognizer cancels the
                 // swipe that just opened it.
-                TrailingEdgeSwipe(isEnabled: enabled && isVisible, onEvent: handle)
+                TrailingEdgeSwipe(isEnabled: enabled && isVisible, trailingEdge: bounds.maxX, onEvent: handle)
                     .frame(width: 0, height: 0)
             }
             .overlay(alignment: .bottomTrailing) {
@@ -374,17 +374,22 @@ struct QuickReplyMenuAction {
     let run: () -> Void
 }
 
-/// A leftward pan that starts at the trailing screen edge, installed on the
-/// window's root view. A SwiftUI gesture can't keep an edge swipe from also
-/// scrolling the transcript; this recognizer ignores every touch that doesn't
-/// start in the edge strip, and scroll views wait for it to fail, so the
-/// transcript stays put under the menu. (A plain pan rather than
-/// UIScreenEdgePanGestureRecognizer: same feel, and simulator automation can
-/// drive it.) Reports window points.
+/// A leftward pan that starts at the trailing edge, installed on the window's
+/// root view. The edge strip starts just inside `trailingEdge` (the content's
+/// trailing edge, where the handle sits) and runs on to the screen edge, so a
+/// trailing safe-area inset (landscape notch, a foldable's status rail) does
+/// not put the strip out of reach of the handle. A SwiftUI gesture can't keep
+/// an edge swipe from also scrolling the transcript; this recognizer ignores
+/// every touch that doesn't start in the edge strip, and scroll views wait for
+/// it to fail, so the transcript stays put under the menu. (A plain pan rather
+/// than UIScreenEdgePanGestureRecognizer: same feel, and simulator automation
+/// can drive it.) Reports window points.
 struct TrailingEdgeSwipe: UIViewRepresentable {
     enum Event { case began, changed, ended, cancelled }
 
     var isEnabled: Bool
+    /// The content's trailing edge in window points; 0 until measured.
+    var trailingEdge: CGFloat
     var onEvent: (Event, CGPoint) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -398,6 +403,7 @@ struct TrailingEdgeSwipe: UIViewRepresentable {
 
     func updateUIView(_ view: AnchorView, context: Context) {
         context.coordinator.onEvent = onEvent
+        context.coordinator.trailingEdge = trailingEdge
         context.coordinator.recognizer.isEnabled = isEnabled
     }
 
@@ -415,9 +421,10 @@ struct TrailingEdgeSwipe: UIViewRepresentable {
     }
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
-        /// Touches must start this close to the trailing edge.
+        /// Touches must start this close to the trailing edge, or past it.
         static let edgeWidth: CGFloat = 24
         let recognizer = UIPanGestureRecognizer()
+        var trailingEdge: CGFloat = 0
         var onEvent: (Event, CGPoint) -> Void = { _, _ in }
 
         override init() {
@@ -446,7 +453,8 @@ struct TrailingEdgeSwipe: UIViewRepresentable {
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
             guard let view = gestureRecognizer.view else { return false }
-            return touch.location(in: view).x >= view.bounds.maxX - Self.edgeWidth
+            let edge = trailingEdge > 0 ? min(trailingEdge, view.bounds.maxX) : view.bounds.maxX
+            return touch.location(in: view).x >= edge - Self.edgeWidth
         }
 
         /// Only a mostly-horizontal move inwards is an edge swipe; anything
