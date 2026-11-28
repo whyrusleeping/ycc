@@ -5,7 +5,7 @@ import YccProto
 /// Menu buttons for the presets the daemon places at `placements` (ListModes
 /// `Preset.placement`): the project overflow's onboarding and docs check, the
 /// backlog's grooming and re-onboarding. Each starts its preset with the
-/// daemon's own opening prompt and opens the new session.
+/// daemon's own opening prompt and opens the new session through `open`.
 @MainActor
 @ViewBuilder
 func presetActionButtons(
@@ -13,7 +13,7 @@ func presetActionButtons(
     project: String,
     placements: [String],
     needsOnboarding: Bool?,
-    router: HomeRouter
+    open: @escaping @MainActor (HomeDestination) -> Void
 ) -> some View {
     ForEach(actions.presets(at: placements), id: \.name) { preset in
         let title = PresetPlacement.actionLabel(preset, needsOnboarding: needsOnboarding)
@@ -21,7 +21,7 @@ func presetActionButtons(
             Analytics.action("preset.start", via: .menu, attrs: ["placement": preset.placement])
             Task {
                 if let id = await actions.start(preset, project: project) {
-                    router.open(.session(id: id, project: project, live: true, title: title))
+                    open(.session(id: id, project: project, live: true, title: title))
                 }
             }
         } label: {

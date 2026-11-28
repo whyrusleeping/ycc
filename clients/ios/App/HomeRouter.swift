@@ -54,6 +54,19 @@ final class HomeRouter {
         path = [merged]
     }
 
+    /// Show a destination picked in the two-pane layout's sidebar: it becomes
+    /// the detail column's only screen, whatever was open there, keeping any
+    /// context the screen already had (see ``open(_:)``).
+    func select(_ destination: HomeDestination) {
+        var merged = destination
+        if let existing = path.last(where: { $0.screenID == destination.screenID }) {
+            merged = destination.merging(into: existing)
+        }
+        if path != [merged] {
+            path = [merged]
+        }
+    }
+
     func popToRoot() {
         path.removeAll()
     }

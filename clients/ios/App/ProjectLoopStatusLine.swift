@@ -11,25 +11,40 @@ struct ProjectLoopStatusLine: View {
     /// Outside a List (the empty project home), which does not supply the
     /// disclosure chevron; the caller gives it a plain button style.
     var standalone = false
+    /// Opens the loop screen in place of a `NavigationLink`, for a list whose
+    /// stack cannot show it (the two-pane sidebar). The row then draws its
+    /// own chevron.
+    var open: ((HomeDestination) -> Void)?
+
+    private var destination: HomeDestination { .workLoop(project: model.project) }
 
     var body: some View {
-        NavigationLink(value: HomeDestination.workLoop(project: model.project)) {
-            HStack(spacing: 8) {
-                WorkLoopStateBadge(state: model.state)
-                Text(Self.detail(for: model.loop, state: model.state))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                if standalone {
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.tertiary)
-                }
+        Group {
+            if let open {
+                Button { open(destination) } label: { label(chevron: true) }
+                    .buttonStyle(.plain)
+            } else {
+                NavigationLink(value: destination) { label(chevron: standalone) }
             }
-            .contentShape(Rectangle())
         }
         .accessibilityHint("Opens the work loop")
+    }
+
+    private func label(chevron: Bool) -> some View {
+        HStack(spacing: 8) {
+            WorkLoopStateBadge(state: model.state)
+            Text(Self.detail(for: model.loop, state: model.state))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            if chevron {
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .contentShape(Rectangle())
     }
 
     /// The text beside the state badge. As in the backlog banner, the badge

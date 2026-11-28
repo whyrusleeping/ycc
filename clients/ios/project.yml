@@ -40,7 +40,9 @@ targets:
         # the app ships with the generic white icon and the stock blue tint.
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
-        # iPhone-only (1); no iPad/universal layouts (design §2 non-goals).
+        # iPhone-only (1); iPad is not a target. Regular width still occurs on
+        # the iPhone Duo's inner display, which gets the two-pane home layout
+        # (docs/design/ios-client.md, "Size classes and the fold").
         TARGETED_DEVICE_FAMILY: 1
         # The app MUST be signed even for the simulator: an unsigned app has no
         # application-identifier entitlement, so Keychain access fails with

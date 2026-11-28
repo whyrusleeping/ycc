@@ -198,7 +198,7 @@ struct BacklogView: View {
                         placements: [PresetPlacement.backlog, PresetPlacement.onboarding],
                         needsOnboarding: model.projects
                             .first(where: { $0.name == model.selectedProject })?.needsOnboardingStatus,
-                        router: router)
+                        open: { router.open($0) })
                 }
             }
         } label: {

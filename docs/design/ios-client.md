@@ -224,6 +224,41 @@ destination is the current screen, `.trackedView`/`.trackedFlow` mark sheets and
 reports failed unary RPCs. Batches go to the active daemon every 30s and on backgrounding (under a
 background-task assertion); failures are dropped.
 
+### Size classes and the fold
+
+The app targets iPhone only (device family 1); iPad is not a target. The iPhone Duo's inner display
+reports regular width and regular height, so regular width is reachable on an iPhone, and only that
+combination gets a separate layout. Compact width, and regular width with compact height (a large
+iPhone in landscape), keep the phone stack and drawer described above; the Duo's cover display is
+compact in both orientations.
+
+On a regular-by-regular display the home screen has two columns: a sidebar with the session list and
+a detail column with the open screen. The sidebar replaces both the drawer and the scope chip row.
+Its first page is the drawer's workspace list (Recent sessions, projects with their badges, Add
+project, Usage, Settings, Disconnect). Picking a scope pushes the scoped session list, whose
+Workspaces button (still badged with the loudest question or unread count) goes back. The list's
+toolbar and overflow menu stay the same; the overflow menu also switches between the latest and live
+views, which is what a second chip tap does on a phone. Everything the sidebar opens lands in the
+detail column: a session row, search hit, the loop status line, the backlog, overflow destinations,
+Usage and Settings each replace the detail stack (`HomeRouter.select`) rather than push or swap
+within it; new sessions and deep links land the same way. The detail column has a placeholder root
+and its first screen has no Back; drill-ins inside it (backlog → task, history → diff) push as
+before. The sidebar marks the row of the session the detail shows.
+
+The detail column is the same navigation stack in both layouts, and the sidebar is added beside it,
+so folding and unfolding keep the open screen with its scroll position and composer draft. Opened
+on the cover, a session becomes the detail when unfolded; open in the detail, it is the top of the
+phone stack when folded. A drawer left open is closed on unfolding.
+
+The sidebar is 38% of the width, between 280 and 360 pt (329 pt across the landscape inner display,
+280 pt in portrait). While the hinge is partly open with the fold running top to bottom (book pose),
+the column boundary moves onto the fold (`onHingeChange` and the fold's division region, iOS 27.1),
+so neither column's content spans it; flat, the transcript gets the wider column. In portrait the
+fold runs across both columns; in that tabletop pose the list and transcript scroll across it like
+any other scrolling content, and the composer stays at the bottom. The app does not use
+`NavigationSplitView`: its compact collapse would replace the phone stack, drawer and chips, and
+swapping containers on a size-class change would rebuild the open session.
+
 ### Recent-session loading
 
 Recent publishes each project's history as it arrives, retaining prior rows for pending or

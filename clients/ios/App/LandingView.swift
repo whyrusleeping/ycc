@@ -11,10 +11,15 @@ import YccProto
 /// while the
 /// project-scoped destinations (backlog / workstreams / usage) hang off the
 /// toolbar of the project's own session list — they need a project, and the
-/// drawer's unscoped Recent-sessions feed has none to give them.
+/// drawer's unscoped Recent-sessions feed has none to give them. On a
+/// regular-by-regular display (the iPhone Duo's inner display) the list and
+/// the workspace list share a sidebar beside the open screen instead
+/// (``TwoPaneLayout``).
 struct LandingView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     @State private var model: SessionListModel?
     /// The app cache generation the session list model was created under; its
@@ -27,6 +32,9 @@ struct LandingView: View {
     @State private var router = HomeRouter()
     /// Whether the workspace drawer is revealed.
     @State private var drawerOpen = false
+    /// The two-pane sidebar's own stack: empty shows the workspace list (the
+    /// drawer's contents), `.sessions` the scoped session list.
+    @State private var sidebarPath: [SidebarPage] = [.sessions]
     /// The pending "new session" composer presentation, carrying the project it
     /// must open in. Kept as the sheet's *item* (rather than a bare flag plus a
     /// separate project `@State`) so the composer can never be presented with a
@@ -94,12 +102,39 @@ struct LandingView: View {
     }
 
     private var shell: some View {
-        DrawerContainer(isOpen: $drawerOpen, edgeSwipeEnabled: router.path.isEmpty) {
-            drawer
+        DrawerContainer(isOpen: $drawerOpen, edgeSwipeEnabled: !twoPane && router.path.isEmpty) {
+            // The sidebar shows the workspace list in the two-pane layout.
+            if !twoPane {
+                workspaces(inSidebar: false)
+            }
         } content: {
-            navigation
+            TwoPaneLayout(twoPane: twoPane) {
+                sidebar
+            } detail: {
+                navigation
+            }
         }
         .environment(router)
+    }
+
+    /// Regular width and height: the iPhone Duo's inner display. The session
+    /// list moves into a sidebar beside the open screen, and the sidebar takes
+    /// over the drawer and the scope chips. A regular-width iPhone in landscape
+    /// (compact height) keeps the phone layout.
+    private var twoPane: Bool {
+        horizontalSizeClass == .regular && verticalSizeClass == .regular
+    }
+
+    /// The session list is on screen: the root of the phone stack, or always
+    /// in the two-pane sidebar.
+    private var homeListVisible: Bool {
+        twoPane ? sidebarPath == [.sessions] : router.path.isEmpty
+    }
+
+    /// The workspace list is on screen: the open drawer, or the sidebar's
+    /// first page.
+    private var workspacesVisible: Bool {
+        twoPane ? sidebarPath.isEmpty : drawerOpen
     }
 
     /// The sheets, dialogs, and alerts hung off the shell.
@@ -116,7 +151,7 @@ struct LandingView: View {
                     preferred: lastViewedProject
                 ) { project in
                     showBacklogProjectPicker = false
-                    router.open(.backlog(project: project))
+                    show(.backlog(project: project))
                 }
             }
         }
@@ -152,9 +187,9 @@ struct LandingView: View {
                     if sessionID.isEmpty {
                         // A workstream the daemon reported without a session:
                         // show it where it can be followed.
-                        router.open(.workstreams(project: project))
+                        show(.workstreams(project: project))
                     } else {
-                        router.open(.session(id: sessionID, project: project, live: true, title: title))
+                        show(.session(id: sessionID, project: project, live: true, title: title))
                     }
                 }
                 .trackedFlow("new_session")
@@ -268,10 +303,10 @@ struct LandingView: View {
             await consumePendingDeepLink()
         }
         // Keep the drawer's cached git badges current while it is visible. Changing
-        // drawerOpen cancels this task, so the lightweight poll stops immediately
-        // when the drawer closes.
-        .task(id: drawerOpen) {
-            guard drawerOpen else { return }
+        // workspacesVisible cancels this task, so the lightweight poll stops
+        // immediately when the drawer closes.
+        .task(id: workspacesVisible) {
+            guard workspacesVisible else { return }
             await model?.refreshProjects()
             while !Task.isCancelled {
                 do {
@@ -314,8 +349,13 @@ struct LandingView: View {
         // on screen and the app is active.
         .task(id: ProjectLoopKey(
             project: model?.selectedProject,
-            polling: router.path.isEmpty && scenePhase == .active)) {
+            polling: homeListVisible && scenePhase == .active)) {
             await pollProjectLoop()
+        }
+        // The drawer has no place in the two-pane layout; one left open while
+        // unfolding must not reappear on the next fold.
+        .onChange(of: twoPane) { _, isTwoPane in
+            if isTwoPane { drawerOpen = false }
         }
     }
 
@@ -327,7 +367,7 @@ struct LandingView: View {
         .onChange(of: router.path, initial: true) { _, path in
             UsageAnalytics.shared.setScreen(path.last?.analyticsView ?? "home")
         }
-        .onChange(of: drawerOpen) { _, open in
+        .onChange(of: workspacesVisible) { _, open in
             if open { UsageAnalytics.shared.present("drawer") } else { UsageAnalytics.shared.dismiss("drawer") }
         }
         .onChange(of: model?.unauthorized ?? false) { _, isUnauthorized in
@@ -351,23 +391,29 @@ struct LandingView: View {
 
     // MARK: - Shell
 
+    /// The workspace list: the slide-over drawer on a phone, the sidebar's
+    /// first page in the two-pane layout.
     @ViewBuilder
-    private var drawer: some View {
+    private func workspaces(inSidebar: Bool) -> some View {
         if let model {
             WorkspaceDrawer(
                 serverName: app.store.activeProfile?.name ?? "",
                 model: model,
                 onSelectProject: { project in
                     Analytics.action("drawer.select_project")
-                    Analytics.action("scope.select", attrs: ["from": "drawer"])
+                    Analytics.action("scope.select", attrs: ["from": inSidebar ? "sidebar" : "drawer"])
                     // Filtering is client-side over the aggregate load, so this
                     // is instant — no refetch, no spinner.
                     model.selectedProject = project
-                    closeDrawer()
+                    if inSidebar {
+                        sidebarPath = [.sessions]
+                    } else {
+                        closeDrawer()
+                    }
                 },
                 onOpen: { destination in
                     closeDrawer()
-                    router.open(destination)
+                    show(destination)
                 },
                 onAddProject: {
                     closeDrawer()
@@ -392,83 +438,137 @@ struct LandingView: View {
         }
     }
 
+    /// The two-pane layout's sidebar: the workspace list, with the scoped
+    /// session list pushed over it. The list's Workspaces button pops back.
+    private var sidebar: some View {
+        NavigationStack(path: $sidebarPath) {
+            workspaces(inSidebar: true)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .background { Color(.secondarySystemBackground).ignoresSafeArea() }
+                .navigationTitle("Workspaces")
+                .toolbar(.hidden, for: .navigationBar)
+                .navigationDestination(for: SidebarPage.self) { _ in
+                    home(inSidebar: true)
+                        // The Workspaces button goes back, keeping its badge.
+                        .navigationBarBackButtonHidden()
+                }
+        }
+    }
+
+    /// The detail column's stack — on a phone the whole home stack, rooted at
+    /// the session list. In the two-pane layout the list sits in the sidebar,
+    /// so the root is a placeholder and the first screen has no Back: a
+    /// sidebar pick replaces it.
     private var navigation: some View {
         @Bindable var router = router
         return NavigationStack(path: $router.path) {
             Group {
-                if let model {
-                    if let project = model.selectedProject, let search {
-                        messageSearchable(model, project: project, search: search)
-                    } else {
-                        content(model)
-                    }
+                if twoPane {
+                    detailPlaceholder
                 } else {
-                    ProgressView()
-                }
-            }
-            .topBar {
-                if let model, model.showsProjectFilter {
-                    ScopeChipBar(model: model) { project, position in
-                        // Tapping the selected chip again flips its scope
-                        // between latest and live; another chip switches scope
-                        // (landing on latest).
-                        if project == model.selectedProject {
-                            Analytics.action("scope.toggle_live",
-                                attrs: ["from": "chip", "to": model.showsLiveOnly ? "latest" : "live"])
-                            model.showsLiveOnly.toggle()
-                            return
-                        }
-                        Analytics.action("scope.select", attrs: ["from": "chip", "pos": String(position)])
-                        // Client-side filter over the aggregate load: instant.
-                        model.selectedProject = project
-                    }
-                }
-            }
-            .navigationTitle(model.map(Self.title) ?? "Recent")
-            // Inline, not large: a large title expanding back on scroll-to-top
-            // animates behind the pinned chip bar and the bar jumps down, so the
-            // title flickers behind the toolbar buttons. The selected chip
-            // already names the scope.
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        Analytics.action("drawer.open")
-                        // The container owns the open/close animation.
-                        drawerOpen = true
-                    } label: {
-                        Label("Workspaces", systemImage: "line.3.horizontal")
-                    }
-                    .overlay(alignment: .topTrailing) {
-                        // Mirror the drawer's loudest badge on the closed menu
-                        // button so a question — or unread agent output — in
-                        // another project is visible without opening anything.
-                        if (model?.totalActivity.needsAnswer ?? 0) > 0 {
-                            Circle()
-                                .fill(Theme.attention)
-                                .frame(width: 8, height: 8)
-                                .offset(x: 3, y: -2)
-                        } else if (model?.totalActivity.unread ?? 0) > 0 {
-                            Circle()
-                                .fill(Color.accentColor)
-                                .frame(width: 8, height: 8)
-                                .offset(x: 3, y: -2)
-                        }
-                    }
-                }
-                projectDestinations
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { beginNewSession() } label: {
-                        Label("New chat", systemImage: "square.and.pencil")
-                    }
+                    home(inSidebar: false)
                 }
             }
             .navigationDestination(for: HomeDestination.self) { destination in
+                // Only the top screen's bar shows, and it is the first one
+                // exactly when the stack holds one screen.
                 self.destination(destination)
+                    .navigationBarBackButtonHidden(twoPane && router.path.count <= 1)
             }
         }
         // Links inside a file viewer on this stack push the next file here.
         .environment(\.fileNavigator, FileNavigator { router.path.append(.file($0)) })
+    }
+
+    private var detailPlaceholder: some View {
+        ContentUnavailableView {
+            Label("No session open", systemImage: "bubble.left.and.bubble.right")
+        } description: {
+            Text("Pick a session from the list, or start a new chat.")
+        } actions: {
+            Button("New chat") { beginNewSession() }
+                .buttonStyle(.accent)
+        }
+    }
+
+    /// The scoped session list with its toolbar: the phone stack's root, or
+    /// the two-pane sidebar's session page (no scope chips: the workspace list
+    /// behind it picks the scope).
+    private func home(inSidebar: Bool) -> some View {
+        Group {
+            if let model {
+                if let project = model.selectedProject, let search {
+                    messageSearchable(model, project: project, search: search)
+                } else {
+                    content(model)
+                }
+            } else {
+                ProgressView()
+            }
+        }
+        .topBar {
+            if !inSidebar, let model, model.showsProjectFilter {
+                ScopeChipBar(model: model) { project, position in
+                    // Tapping the selected chip again flips its scope
+                    // between latest and live; another chip switches scope
+                    // (landing on latest).
+                    if project == model.selectedProject {
+                        Analytics.action("scope.toggle_live",
+                            attrs: ["from": "chip", "to": model.showsLiveOnly ? "latest" : "live"])
+                        model.showsLiveOnly.toggle()
+                        return
+                    }
+                    Analytics.action("scope.select", attrs: ["from": "chip", "pos": String(position)])
+                    // Client-side filter over the aggregate load: instant.
+                    model.selectedProject = project
+                }
+            }
+        }
+        .navigationTitle(model.map(Self.title) ?? "Recent")
+        // Inline, not large: a large title expanding back on scroll-to-top
+        // animates behind the pinned chip bar and the bar jumps down, so the
+        // title flickers behind the toolbar buttons. The selected chip
+        // already names the scope. The sidebar has no chips, and its narrow
+        // bar leaves an inline title almost no room beside the buttons.
+        .navigationBarTitleDisplayMode(inSidebar ? .large : .inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button {
+                    if inSidebar {
+                        Analytics.action("sidebar.workspaces")
+                        sidebarPath = []
+                    } else {
+                        Analytics.action("drawer.open")
+                        // The container owns the open/close animation.
+                        drawerOpen = true
+                    }
+                } label: {
+                    Label("Workspaces", systemImage: "line.3.horizontal")
+                }
+                .overlay(alignment: .topTrailing) {
+                    // Mirror the drawer's loudest badge on the closed menu
+                    // button so a question — or unread agent output — in
+                    // another project is visible without opening anything.
+                    if (model?.totalActivity.needsAnswer ?? 0) > 0 {
+                        Circle()
+                            .fill(Theme.attention)
+                            .frame(width: 8, height: 8)
+                            .offset(x: 3, y: -2)
+                    } else if (model?.totalActivity.unread ?? 0) > 0 {
+                        Circle()
+                            .fill(Color.accentColor)
+                            .frame(width: 8, height: 8)
+                            .offset(x: 3, y: -2)
+                    }
+                }
+            }
+            projectDestinations(inSidebar: inSidebar)
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { beginNewSession() } label: {
+                    Label("New chat", systemImage: "square.and.pencil")
+                }
+            }
+        }
     }
 
     /// The project-scoped destinations. Backlog earns its own glyph (it is the
@@ -476,12 +576,14 @@ struct LandingView: View {
     /// Recent Sessions feed, where it asks which project's backlog to open. The
     /// rest sit behind an overflow menu, as in the session view. The overflow
     /// itself is not project-scoped: on the unscoped feed it offers Workstreams
-    /// across all projects, and "Mark all read" in either scope.
+    /// across all projects, and "Mark all read" in either scope. Each opens
+    /// through the router rather than a `NavigationLink`, so from the two-pane
+    /// sidebar it lands in the detail column.
     @ToolbarContentBuilder
-    private var projectDestinations: some ToolbarContent {
+    private func projectDestinations(inSidebar: Bool) -> some ToolbarContent {
         ToolbarItem(placement: .topBarTrailing) {
             if let project = model?.selectedProject {
-                NavigationLink(value: HomeDestination.backlog(project: project)) {
+                Button { show(HomeDestination.backlog(project: project)) } label: {
                     Label("Backlog", systemImage: "checklist")
                 }
             } else {
@@ -490,7 +592,7 @@ struct LandingView: View {
                     if choices.count > 1 {
                         showBacklogProjectPicker = true
                     } else if let project = choices.first {
-                        router.open(.backlog(project: project))
+                        show(.backlog(project: project))
                     }
                 } label: {
                     Label("Backlog", systemImage: "checklist")
@@ -501,31 +603,33 @@ struct LandingView: View {
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
                 if let project = model?.selectedProject {
-                    NavigationLink(value: HomeDestination.workLoop(project: project)) {
+                    Button { show(HomeDestination.workLoop(project: project)) } label: {
                         Label("Work loop", systemImage: "arrow.triangle.2.circlepath")
                     }
-                    NavigationLink(value: HomeDestination.workstreams(project: project)) {
+                    Button { show(HomeDestination.workstreams(project: project)) } label: {
                         Label("Workstreams", systemImage: "arrow.triangle.branch")
                     }
                     // Session coordination is per project and off by default;
                     // while off the screen still lists exclusive lease holders.
-                    NavigationLink(value: HomeDestination.liveSessions(project: project)) {
+                    Button { show(HomeDestination.liveSessions(project: project)) } label: {
                         Label("Live sessions", systemImage: "person.2.wave.2")
                     }
-                    NavigationLink(value: HomeDestination.watches(project: project)) {
+                    Button { show(HomeDestination.watches(project: project)) } label: {
                         Label("Watches", systemImage: "eye")
                     }
-                    NavigationLink(value: HomeDestination.usage(project: project)) {
+                    Button { show(HomeDestination.usage(project: project)) } label: {
                         Label("Usage", systemImage: "chart.bar")
                     }
-                    NavigationLink(value: HomeDestination.memory(project: project)) {
+                    Button { show(HomeDestination.memory(project: project)) } label: {
                         Label("Memory", systemImage: "brain")
                     }
-                    NavigationLink(value: HomeDestination.file(FileRoute(
-                        project: project, reference: FileReference(path: "", isDirectory: true)))) {
+                    Button {
+                        show(.file(FileRoute(
+                            project: project, reference: FileReference(path: "", isDirectory: true))))
+                    } label: {
                         Label("Files", systemImage: "folder")
                     }
-                    NavigationLink(value: HomeDestination.history(project: project)) {
+                    Button { show(HomeDestination.history(project: project)) } label: {
                         Label("History", systemImage: "clock")
                     }
                     if let presetActions {
@@ -535,14 +639,30 @@ struct LandingView: View {
                                 placements: [PresetPlacement.onboarding, PresetPlacement.project],
                                 needsOnboarding: model?.projects
                                     .first(where: { $0.name == project })?.needsOnboardingStatus,
-                                router: router)
+                                open: { show($0) })
                         }
                     }
                 } else {
                     // On the unscoped feed, Workstreams lists every
                     // project's, with its own project filter.
-                    NavigationLink(value: HomeDestination.workstreams(project: "")) {
+                    Button { show(HomeDestination.workstreams(project: "")) } label: {
                         Label("Workstreams", systemImage: "arrow.triangle.branch")
+                    }
+                }
+                if inSidebar, let model {
+                    // The scope chip's second tap, which the sidebar has no
+                    // chips for.
+                    Divider()
+                    Button {
+                        Analytics.action("scope.toggle_live",
+                            attrs: ["from": "menu", "to": model.showsLiveOnly ? "latest" : "live"])
+                        model.showsLiveOnly.toggle()
+                    } label: {
+                        if model.showsLiveOnly {
+                            Label("Show latest sessions", systemImage: "clock.arrow.circlepath")
+                        } else {
+                            Label("Show live sessions", systemImage: "dot.radiowaves.left.and.right")
+                        }
                     }
                 }
                 if (model?.unreadCount ?? 0) > 0 {
@@ -616,6 +736,28 @@ struct LandingView: View {
         }
     }
 
+    /// Open a row of the home list: a drill-in push on the phone stack; in
+    /// the two-pane layout it replaces whatever the detail column shows.
+    private func openFromList(_ destination: HomeDestination) {
+        if twoPane {
+            router.select(destination)
+        } else {
+            router.path.append(destination)
+        }
+    }
+
+    /// Open a destination from the home screen (toolbar, menus, drawer,
+    /// composer, deep links): a jump on the phone stack (``HomeRouter/open(_:)``);
+    /// in the two-pane layout it replaces the detail column's stack, never a
+    /// lateral move within it.
+    private func show(_ destination: HomeDestination) {
+        if twoPane {
+            router.select(destination)
+        } else {
+            router.open(destination)
+        }
+    }
+
     private func closeDrawer() {
         drawerOpen = false
     }
@@ -667,7 +809,9 @@ struct LandingView: View {
                             : "exclamationmark.triangle")
                 } description: {
                     Text(model.partialWarning ?? (model.showsLiveOnly
-                        ? "No session is running or waiting on background work. Tap the chip again for the latest sessions."
+                        ? (twoPane
+                            ? "No session is running or waiting on background work. More › Show latest sessions lists the rest."
+                            : "No session is running or waiting on background work. Tap the chip again for the latest sessions.")
                         : "Start one with the compose button."))
                 } actions: {
                     if model.partialWarning == nil && !model.showsLiveOnly {
@@ -718,7 +862,7 @@ struct LandingView: View {
                         Button {
                             Analytics.action("sessions.open_search_hit")
                             // A drill-in pushes, as a session row does.
-                            router.path.append(.session(
+                            openFromList(.session(
                                 id: hit.session.sessionID, project: project,
                                 live: hit.session.live,
                                 title: SessionListModel.displayTitle(for: hit.session),
@@ -784,7 +928,7 @@ struct LandingView: View {
                             }
                             // A project's first loop runs before it has rows.
                             if let loop = activeProjectLoop(model) {
-                                ProjectLoopStatusLine(model: loop, standalone: true)
+                                ProjectLoopStatusLine(model: loop, standalone: true, open: loopLineAction)
                                     .buttonStyle(.plain)
                                     .padding(12)
                                     .background(
@@ -807,6 +951,12 @@ struct LandingView: View {
         return projectLoop
     }
 
+    /// The loop line's tap in the two-pane sidebar, whose own stack cannot
+    /// show the loop screen; nil on a phone, where it is a plain push.
+    private var loopLineAction: ((HomeDestination) -> Void)? {
+        twoPane ? { show($0) } : nil
+    }
+
     private func refreshAll(_ model: SessionListModel) async {
         Task { await health?.refresh() }
         Task { await projectLoop?.refresh() }
@@ -825,7 +975,7 @@ struct LandingView: View {
             // The scoped project's running loop, one tap from its screen.
             if let loop = activeProjectLoop(model) {
                 Section {
-                    ProjectLoopStatusLine(model: loop)
+                    ProjectLoopStatusLine(model: loop, open: loopLineAction)
                 }
             }
             if let warning = model.partialWarning {
@@ -915,8 +1065,9 @@ struct LandingView: View {
             isRunning: SessionListModel.lifecycleLabel(for: session) == "running",
             isFirst: session.sessionID == section.sessions.first?.sessionID,
             isLast: session.sessionID == section.sessions.last?.sessionID,
+            isSelected: twoPane && router.path.first?.screenID == destination.screenID,
             // A drill-in pushes, as a NavigationLink would.
-            open: { router.path.append(destination) }
+            open: { openFromList(destination) }
         ) {
             SessionRow(
                 session: session,
@@ -968,7 +1119,7 @@ struct LandingView: View {
             if !session.workstreamID.isEmpty {
                 Button {
                     Analytics.action("sessions.open_workstreams", via: .contextMenu)
-                    router.open(.workstreams(project: model.project(for: session)))
+                    show(.workstreams(project: model.project(for: session)))
                 } label: {
                     Label("Open workstreams", systemImage: "arrow.triangle.branch")
                 }
@@ -1059,7 +1210,7 @@ struct LandingView: View {
     private func openSession(_ sessionID: String) async {
         guard let client = app.client else { return }
         if let match = model?.allSessions.first(where: { $0.sessionID == sessionID }) {
-            router.open(.session(
+            show(.session(
                 id: sessionID,
                 project: model?.project(for: match) ?? "",
                 live: match.live,
@@ -1073,7 +1224,7 @@ struct LandingView: View {
                 guard scanned.insert(project).inserted else { continue }
                 let sessions = try await client.listSessionHistory(project: project)
                 if let match = sessions.first(where: { $0.sessionID == sessionID }) {
-                    router.open(.session(
+                    show(.session(
                         id: sessionID, project: project, live: match.live,
                         title: SessionListModel.displayTitle(for: match)))
                     return
@@ -1109,9 +1260,15 @@ struct LandingView: View {
         if projectLoop?.project != project {
             projectLoop = WorkLoopModel(source: client, project: project, cache: app.dataCache)
         }
-        guard router.path.isEmpty, scenePhase == .active, let loop = projectLoop else { return }
+        guard homeListVisible, scenePhase == .active, let loop = projectLoop else { return }
         await ProjectLoopStatusLine.poll(loop)
     }
+}
+
+/// A page pushed on the two-pane sidebar's stack, over the workspace list.
+enum SidebarPage: Hashable {
+    /// The scoped session list.
+    case sessions
 }
 
 /// What the scoped project's loop line polls for: the project, and whether
@@ -1208,6 +1365,8 @@ private struct SessionCell<Content: View>: View {
     var isRunning: Bool
     var isFirst: Bool
     var isLast: Bool
+    /// The row's session is the two-pane detail column's screen.
+    var isSelected = false
     var open: () -> Void
     @ViewBuilder var content: Content
 
@@ -1228,6 +1387,7 @@ private struct SessionCell<Content: View>: View {
             .padding(Self.padding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background {
+                if isSelected { Color.accentColor.opacity(0.14) }
                 if isRunning { RunningGlow(isFirst: isFirst, isLast: isLast) }
             }
         }
