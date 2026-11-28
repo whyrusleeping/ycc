@@ -30,8 +30,12 @@ export function ActivityBadges({ activity }: { activity: Activity | undefined })
         </span>
       )}
       {activity.active > 0 && (
-        <span className="activity-badge active" title={`${activity.active} active`}>
-          {activity.active}
+        <span
+          className="activity-squares"
+          style={{ gridTemplateRows: `repeat(${Math.min(activity.active, 3)}, 5px)` }}
+          title={`${activity.active} active`}
+        >
+          {Array.from({ length: activity.active }, (_, i) => <span key={i} />)}
         </span>
       )}
     </span>

@@ -697,21 +697,14 @@ h1.brand {
   color: var(--bg);
 }
 
-.activity-badge.active {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  min-width: 0;
-  padding: 0 2px;
-  font-weight: 600;
-  color: var(--fg-muted);
+.activity-squares {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 5px;
+  gap: 2px;
 }
 
-.activity-badge.active::before {
-  content: "";
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
+.activity-squares > span {
   background: var(--ok);
 }
 
