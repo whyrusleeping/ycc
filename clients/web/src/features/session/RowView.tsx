@@ -28,6 +28,14 @@ function actorLabel(actor: string): string {
   return actor;
 }
 
+const messageClock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+
+function MessageTime({ ts }: { ts: string }) {
+  const sent = new Date(ts);
+  if (Number.isNaN(sent.getTime())) return null;
+  return <time dateTime={ts} title={sent.toLocaleString()}>{messageClock.format(sent)}</time>;
+}
+
 export function rowTitle(row: TranscriptRow, report: ReportPresentation = "finished"): string {
   const k = row.kind;
   switch (k.type) {
@@ -215,6 +223,7 @@ export const RowView = memo(function RowView({
         <div className={`row turn agent${k.type === "liveTail" ? " streaming" : ""}${searchCls}`} data-row-id={row.id}>
           <div className="turn-head">
             <span className="who">{actor || "Agent"}</span>
+            <MessageTime ts={row.ts} />
             {k.type === "liveTail" && <span className="tag live">streaming</span>}
           </div>
           <RowBody row={row} session={controller} />
@@ -227,6 +236,7 @@ export const RowView = memo(function RowView({
           <div className={`row turn agent${searchCls}`} data-row-id={row.id}>
             <div className="turn-head">
               <span className="who">{actor || "Agent"}</span>
+              <MessageTime ts={row.ts} />
             </div>
             <RowBody row={row} session={controller} />
             <DetailNote row={row} controller={controller} loading={loadingDetail} />
