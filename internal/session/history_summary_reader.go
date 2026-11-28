@@ -98,6 +98,8 @@ func (d *summaryEventData) wants(key string) bool {
 	switch d.typ {
 	case event.SessionStarted:
 		return key == "mode" || key == "workspace" || key == "origin"
+	case event.ModeChanged:
+		return key == "to"
 	case event.UserInput:
 		return key == "text" || key == "opening"
 	case event.QuestionAsked, event.QuestionAnswered:

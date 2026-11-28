@@ -466,6 +466,7 @@ func sessionSummaryProto(su session.SessionSummary) *v1.SessionSummary {
 		SessionId:         su.ID,
 		Origin:            su.Origin,
 		HumanParticipated: su.HumanParticipated,
+		HumanFollowUp:     su.HumanFollowUp,
 		Mode:              su.Mode,
 		Status:            string(su.Status),
 		Workspace:         su.Workspace,

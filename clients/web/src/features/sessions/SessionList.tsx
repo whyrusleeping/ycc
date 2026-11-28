@@ -321,21 +321,22 @@ function SidebarRow({
 export function SessionFilterSelect({
   value,
   onChange,
-  className,
+  sidebar = false,
 }: {
   value: SessionFilter;
   onChange: (filter: SessionFilter) => void;
-  className?: string;
+  sidebar?: boolean;
 }) {
+  const filters = sidebar ? SESSION_FILTERS : SESSION_FILTERS.filter((item) => item.value !== "manual");
   return (
     <select
       aria-label="Filter sessions"
-      className={className}
+      className={sidebar ? "sidebar-filter" : undefined}
       value={value}
       data-track="sessions.filter"
       onChange={(e) => onChange(e.target.value as SessionFilter)}
     >
-      {SESSION_FILTERS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+      {filters.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
     </select>
   );
 }

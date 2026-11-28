@@ -216,7 +216,7 @@ function Sidebar() {
       <WorkstreamsSidebarLine scope={scope} />
       <CoordinationSidebarLine scope={scope} />
       <div className="sidebar-heading">
-        <SessionFilterSelect value={sidebarFilter} onChange={setSidebarFilter} className="sidebar-filter" />
+        <SessionFilterSelect value={sidebarFilter} onChange={setSidebarFilter} sidebar />
         <span className="sidebar-heading-actions">
           {unreadRows.length > 0 && (
             <button

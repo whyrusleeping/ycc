@@ -19,14 +19,16 @@ import (
 func TestSessionOriginHistoryRPC(t *testing.T) {
 	ws := t.TempDir()
 	cases := []struct {
-		id      string
-		origin  string
-		human   bool
-		waiting bool
+		id       string
+		origin   string
+		human    bool
+		waiting  bool
+		followUp bool
 	}{
-		{"s_user", session.OriginUser, true, false},
-		{"s_loop", session.OriginWorkLoop, false, false},
-		{"s_automatic_human_gate", session.OriginAutomation, false, true},
+		{"s_user", session.OriginUser, true, false, false},
+		{"s_loop", session.OriginWorkLoop, false, false, false},
+		{"s_automatic_human_gate", session.OriginAutomation, false, true, false},
+		{"s_loop_follow_up", session.OriginWorkLoop, true, false, true},
 	}
 	for _, tc := range cases {
 		lg, err := event.OpenLog(filepath.Join(ws, ".ycc", "sessions", tc.id, "events.jsonl"))
@@ -41,6 +43,9 @@ func TestSessionOriginHistoryRPC(t *testing.T) {
 		} else {
 			lg.Record("coordinator", event.QuestionAsked, map[string]any{"question": "Assume?", "auto": true})
 			lg.Record("coordinator", event.QuestionAnswered, map[string]any{"auto": true, "answer": "automatic"})
+		}
+		if tc.followUp {
+			lg.Record("user", event.UserInput, map[string]any{"text": "human follow-up"})
 		}
 		if err := lg.Close(); err != nil {
 			t.Fatal(err)
@@ -62,8 +67,8 @@ func TestSessionOriginHistoryRPC(t *testing.T) {
 	}
 	for _, tc := range cases {
 		row := byID[tc.id]
-		if row == nil || row.Live || row.Origin != tc.origin || row.HumanParticipated != tc.human || row.WaitingInput != tc.waiting {
-			t.Fatalf("RPC %s = %+v, want origin %q human %v waiting %v without a live session", tc.id, row, tc.origin, tc.human, tc.waiting)
+		if row == nil || row.Live || row.Origin != tc.origin || row.HumanParticipated != tc.human || row.WaitingInput != tc.waiting || row.HumanFollowUp != tc.followUp {
+			t.Fatalf("RPC %s = %+v, want origin %q human %v waiting %v follow-up %v without a live session", tc.id, row, tc.origin, tc.human, tc.waiting, tc.followUp)
 		}
 	}
 }

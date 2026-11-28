@@ -4371,7 +4371,10 @@ type SessionSummary struct {
 	// workstream sessions are listed with their project's history.
 	WorkstreamId string `protobuf:"bytes,22,opt,name=workstream_id,json=workstreamId,proto3" json:"workstream_id,omitempty"`
 	// The session this one was forked from (ForkSession); empty if not a fork.
-	ForkedFrom    string `protobuf:"bytes,23,opt,name=forked_from,json=forkedFrom,proto3" json:"forked_from,omitempty"`
+	ForkedFrom string `protobuf:"bytes,23,opt,name=forked_from,json=forkedFrom,proto3" json:"forked_from,omitempty"`
+	// The user sent an actual message after the opening. Launching the session,
+	// bookmarking it, or answering a question does not by itself count.
+	HumanFollowUp bool `protobuf:"varint,24,opt,name=human_follow_up,json=humanFollowUp,proto3" json:"human_follow_up,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4565,6 +4568,13 @@ func (x *SessionSummary) GetForkedFrom() string {
 		return x.ForkedFrom
 	}
 	return ""
+}
+
+func (x *SessionSummary) GetHumanFollowUp() bool {
+	if x != nil {
+		return x.HumanFollowUp
+	}
+	return false
 }
 
 // Sessions are ordered by the serialized millisecond-precision last_activity
@@ -18268,7 +18278,7 @@ const file_ycc_v1_ycc_proto_rawDesc = "" +
 	"\x19ListSessionHistoryRequest\x12\x18\n" +
 	"\aproject\x18\x01 \x01(\tR\aproject\x12\x14\n" +
 	"\x05limit\x18\x02 \x01(\x05R\x05limit\x12\x16\n" +
-	"\x06cursor\x18\x03 \x01(\tR\x06cursor\"\xfc\x05\n" +
+	"\x06cursor\x18\x03 \x01(\tR\x06cursor\"\xa4\x06\n" +
 	"\x0eSessionSummary\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x12\n" +
@@ -18300,7 +18310,8 @@ const file_ycc_v1_ycc_proto_rawDesc = "" +
 	"\fread_through\x18\x15 \x01(\tR\vreadThrough\x12#\n" +
 	"\rworkstream_id\x18\x16 \x01(\tR\fworkstreamId\x12\x1f\n" +
 	"\vforked_from\x18\x17 \x01(\tR\n" +
-	"forkedFrom\"\xa1\x01\n" +
+	"forkedFrom\x12&\n" +
+	"\x0fhuman_follow_up\x18\x18 \x01(\bR\rhumanFollowUp\"\xa1\x01\n" +
 	"\x1aListSessionHistoryResponse\x122\n" +
 	"\bsessions\x18\x01 \x03(\v2\x16.ycc.v1.SessionSummaryR\bsessions\x12\x1f\n" +
 	"\vnext_cursor\x18\x02 \x01(\tR\n" +

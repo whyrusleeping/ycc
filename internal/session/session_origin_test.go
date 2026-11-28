@@ -45,8 +45,9 @@ func TestSessionOriginLaunchAndReopen(t *testing.T) {
 			if started.Data["origin"] != tc.origin {
 				t.Fatalf("persisted launch origin = %v, want %s", started.Data["origin"], tc.origin)
 			}
-			if origin, human := s.liveParticipation(); origin != tc.origin || human != tc.human {
-				t.Fatalf("live launch = %q/%v, want %q/%v", origin, human, tc.origin, tc.human)
+			// A launch, manual or not, is never itself a follow-up message.
+			if origin, human, followUp := s.liveParticipation(); origin != tc.origin || human != tc.human || followUp {
+				t.Fatalf("live launch = %q/%v/%v, want %q/%v/false", origin, human, followUp, tc.origin, tc.human)
 			}
 			if err := m.Stop(s.ID); err != nil {
 				t.Fatal(err)
@@ -56,23 +57,21 @@ func TestSessionOriginLaunchAndReopen(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if origin, human := reopened.liveParticipation(); origin != tc.origin || human != tc.human {
-				t.Fatalf("reopened = %q/%v, want %q/%v", origin, human, tc.origin, tc.human)
+			if origin, human, followUp := reopened.liveParticipation(); origin != tc.origin || human != tc.human || followUp {
+				t.Fatalf("reopened = %q/%v/%v, want %q/%v/false", origin, human, followUp, tc.origin, tc.human)
 			}
-			if !tc.human {
-				if err := reopened.SendInput("human follow-up"); err != nil {
-					t.Fatal(err)
-				}
-				if origin, human := reopened.liveParticipation(); origin != tc.origin || !human {
-					t.Fatalf("follow-up = %q/%v", origin, human)
-				}
-				if err := m.Stop(s.ID); err != nil {
-					t.Fatal(err)
-				}
-				rows, err := m.ListSessionHistory("")
-				if err != nil || len(rows) != 1 || rows[0].Origin != tc.origin || !rows[0].HumanParticipated {
-					t.Fatalf("durable follow-up = %+v, %v", rows, err)
-				}
+			if err := reopened.SendInput("human follow-up"); err != nil {
+				t.Fatal(err)
+			}
+			if origin, human, followUp := reopened.liveParticipation(); origin != tc.origin || !human || !followUp {
+				t.Fatalf("follow-up = %q/%v/%v", origin, human, followUp)
+			}
+			if err := m.Stop(s.ID); err != nil {
+				t.Fatal(err)
+			}
+			rows, err := m.ListSessionHistory("")
+			if err != nil || len(rows) != 1 || rows[0].Origin != tc.origin || !rows[0].HumanParticipated || !rows[0].HumanFollowUp {
+				t.Fatalf("durable follow-up = %+v, %v", rows, err)
 			}
 		})
 	}
@@ -95,8 +94,15 @@ func TestSessionOriginLegacyReopenRemainsUnknown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if origin, human := s.liveParticipation(); origin != "" || human {
-		t.Fatalf("legacy reopened = %q/%v; mode/preset must not fabricate origin", origin, human)
+	if origin, human, followUp := s.liveParticipation(); origin != "" || human || followUp {
+		t.Fatalf("legacy reopened = %q/%v/%v; mode/preset must not fabricate origin", origin, human, followUp)
+	}
+	// After the unproven legacy opening, a new message is a real follow-up.
+	if err := s.SendInput("human follow-up"); err != nil {
+		t.Fatal(err)
+	}
+	if origin, human, followUp := s.liveParticipation(); origin != "" || !human || !followUp {
+		t.Fatalf("legacy follow-up = %q/%v/%v", origin, human, followUp)
 	}
 }
 
@@ -108,12 +114,12 @@ func TestSessionOriginInputBeforeStarted(t *testing.T) {
 	// learns the explicit origin only when it reaches the lifecycle marker.
 	live := sessionParticipation{origin: OriginWorkLoop, knownOrigin: true}
 	live.consume([]event.Event{early})
-	if !live.human {
+	if !live.human || !live.followUp {
 		t.Fatal("early actual input did not count live")
 	}
 	var persisted sessionParticipation
 	persisted.consume([]event.Event{early, started, opening})
-	if !persisted.human || persisted.origin != OriginWorkLoop {
+	if !persisted.human || !persisted.followUp || persisted.origin != OriginWorkLoop {
 		t.Fatalf("early durable input classification = %+v", persisted)
 	}
 }

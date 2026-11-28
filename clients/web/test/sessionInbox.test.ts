@@ -49,8 +49,24 @@ describe("personal session inbox", () => {
     expect(ids(filterSessions(running, "inbox", "", () => false, loops))).toEqual(["loop-live", "idle-manual"]);
   });
 
-  it("always surfaces questions despite filters or search, and retains explicitly opened automatic sessions", () => {
-    for (const filter of SESSION_FILTERS) {
+  it("shows user-started chats and only work sessions with an actual follow-up message under Manual", () => {
+    const sessions = [
+      row("chat", { mode: "chat", origin: "user" }),
+      row("automatic-chat", { mode: "chat", origin: "automation" }),
+      row("legacy-chat", { mode: "chat" }),
+      row("manual-work", { mode: "work", origin: "user", humanParticipated: true, followUp: true }),
+      row("loop-asks", { mode: "work", origin: "work_loop", waitingInput: true }),
+      row("loop-answered", { mode: "work", origin: "work_loop", humanParticipated: true }),
+      row("manual-conversation", { mode: "work", origin: "user", humanFollowUp: true }),
+      row("loop-conversation", { mode: "work", origin: "work_loop", humanFollowUp: true }),
+    ];
+    expect(ids(filterSessions(sessions, "manual", "", () => true, loops, "manual-work")))
+      .toEqual(["chat", "manual-conversation", "loop-conversation"]);
+    expect(ids(filterSessions(sessions, "manual", "loop", () => true, loops))).toEqual(["loop-conversation"]);
+  });
+
+  it("surfaces questions despite attention filters or search, and retains explicitly opened automatic sessions", () => {
+    for (const filter of SESSION_FILTERS.filter((f) => f.value !== "manual")) {
       expect(ids(filterSessions(rows, filter.value, "no match", () => false, loops))).toEqual(["asks"]);
     }
     expect(ids(filterSessions(rows, "inbox", "", () => false, loops, "groom"))).toContain("groom");

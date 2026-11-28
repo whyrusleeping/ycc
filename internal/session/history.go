@@ -24,8 +24,12 @@ import (
 type SessionSummary struct {
 	ID string
 	// Origin is empty for unproven legacy logs; never inferred from prompt or mode.
+	// HumanFollowUp is narrower than HumanParticipated: a real user message (not
+	// the launch echo, nor a question answer) reached this session. Turns copied
+	// into a fork belong to its parent; a manual launch alone is not one.
 	Origin            string
 	HumanParticipated bool
+	HumanFollowUp     bool
 	Mode              string
 	Status            event.Status
 	Workspace         string
@@ -112,6 +116,15 @@ func scanSessionHistory(workspace string) ([]SessionSummary, error) {
 func reduceSessionSummary(workspace, path string, evs []event.Event) SessionSummary {
 	id := filepath.Base(filepath.Dir(path))
 	proj := event.Reduce(evs)
+	// Match the live history row after a PM-to-work handoff, even once stopped.
+	for i := len(evs) - 1; i >= 0; i-- {
+		if evs[i].Type == event.ModeChanged {
+			if mode, _ := evs[i].Data["to"].(string); mode != "" {
+				proj.Mode = mode
+				break
+			}
+		}
+	}
 	models, totalTokens := sessionModelUsage(evs)
 	var participation sessionParticipation
 	participation.consume(evs)
@@ -123,6 +136,7 @@ func reduceSessionSummary(workspace, path string, evs []event.Event) SessionSumm
 		ID:                id,
 		Origin:            participation.origin,
 		HumanParticipated: participation.human,
+		HumanFollowUp:     participation.followUp,
 		Mode:              proj.Mode,
 		Status:            proj.Status,
 		Workspace:         ws,
@@ -212,6 +226,12 @@ func sessionWaitingInput(evs []event.Event) bool {
 // sessionParticipation uses explicit launch/echo metadata, not prompt contents.
 // New unmarked user_input events are human messages, even when queued/image-only
 // or accepted before the launch echo. Legacy first inputs remain unproven.
+//
+// followUp counts only those messages (never answers or the launch origin) and
+// restarts at each session_forked marker: the copied prefix is the parent's.
+// Only a user's send reaches a fork after its marker, so a first input there
+// counts even when the prefix holds no proven opening (a legacy parent forked
+// at its opening turn).
 type sessionParticipation struct {
 	origin       string
 	started      bool
@@ -219,6 +239,8 @@ type sessionParticipation struct {
 	openingSeen  bool
 	unmarkedSeen bool
 	human        bool
+	forked       bool
+	followUp     bool
 }
 
 func knownSessionOrigin(origin string) bool {
@@ -239,11 +261,16 @@ func (p *sessionParticipation) consume(evs []event.Event) {
 				p.started = true
 				p.knownOrigin = knownSessionOrigin(p.origin)
 				p.human = p.human || p.origin == OriginUser || p.knownOrigin && p.unmarkedSeen
+				p.followUp = p.followUp || p.knownOrigin && p.unmarkedSeen
 			}
+		case event.SessionForked:
+			p.forked = true
+			p.followUp = false
 		case event.UserInput:
 			opening, _ := ev.Data["opening"].(bool)
 			if !opening {
 				p.human = p.human || p.knownOrigin || p.openingSeen
+				p.followUp = p.followUp || p.knownOrigin || p.openingSeen || p.forked
 				p.unmarkedSeen = true
 			}
 			p.openingSeen = true
@@ -256,7 +283,7 @@ func (p *sessionParticipation) consume(evs []event.Event) {
 
 // liveParticipation reads only new durable events. It also covers the brief
 // launch-before-session_started window without manufacturing a legacy origin.
-func (s *Session) liveParticipation() (string, bool) {
+func (s *Session) liveParticipation() (origin string, human, followUp bool) {
 	s.participationMu.Lock()
 	defer s.participationMu.Unlock()
 	if s.log != nil {
@@ -264,11 +291,11 @@ func (s *Session) liveParticipation() (string, bool) {
 		s.participation.consume(evs)
 		s.participationCursor = cursor
 	}
-	origin := s.participation.origin
+	origin = s.participation.origin
 	if !s.participation.started {
 		origin = s.origin
 	}
-	return origin, s.participation.human || origin == OriginUser
+	return origin, s.participation.human || origin == OriginUser, s.participation.followUp
 }
 
 // readEventsTolerant reads a session log line by line, skipping (with a logged
@@ -668,12 +695,13 @@ func (m *Manager) ListSessionHistory(project string) ([]SessionSummary, error) {
 		awaiting  bool
 		origin    string
 		human     bool
+		followUp  bool
 	}
 	live := make([]liveInfo, 0, len(liveSessions))
 	for _, s := range liveSessions {
 		status, awaiting := s.StatusWithJobContinuation()
-		origin, human := s.liveParticipation()
-		live = append(live, liveInfo{id: s.ID, workspace: s.Workspace, mode: s.Mode, status: status, waiting: s.PendingQuestion(), awaiting: awaiting, origin: origin, human: human})
+		origin, human, followUp := s.liveParticipation()
+		live = append(live, liveInfo{id: s.ID, workspace: s.Workspace, mode: s.Mode, status: status, waiting: s.PendingQuestion(), awaiting: awaiting, origin: origin, human: human, followUp: followUp})
 	}
 
 	now := time.Now()
@@ -686,6 +714,7 @@ func (m *Manager) ListSessionHistory(project string) ([]SessionSummary, error) {
 			summaries[idx].AwaitingJobs = li.awaiting
 			summaries[idx].Origin = li.origin
 			summaries[idx].HumanParticipated = li.human
+			summaries[idx].HumanFollowUp = li.followUp
 			continue
 		}
 		// Live session with no on-disk snapshot yet (log just opened): include it
@@ -694,6 +723,7 @@ func (m *Manager) ListSessionHistory(project string) ([]SessionSummary, error) {
 			ID:                li.id,
 			Origin:            li.origin,
 			HumanParticipated: li.human,
+			HumanFollowUp:     li.followUp,
 			Mode:              li.mode,
 			Status:            li.status,
 			Workspace:         li.workspace,

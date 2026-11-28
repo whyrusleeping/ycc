@@ -121,15 +121,18 @@ work-loop and other automatic sessions tagged rather than hidden. Only user-laun
 automatic sessions a human subsequently engaged with, and manually flagged follow-ups are personal:
 routine automatic memory grooming and work-loop sessions carry no personal unread markers, inbox
 counts, Unread-filter membership, or per-session completion/error notifications. Questions waiting
-for a human answer always surface,
-including through list filters and search. Above the inbox, the sidebar shows ambient status for
+for a human answer surface through list filters and search, except when the session is outside
+the Manual filter. Above the inbox, the sidebar shows ambient status for
 each live work loop, and for each loop that finished within the last day until dismissed: its
 state, the task and session it is working on now, the tasks it completed (most recently worked
 first), and its blocked and in-review counts. This status carries no unread marks or
 notifications. The sidebar and keyboard next/previous navigation share
-the same filter. The main list provides visible search and Inbox, Unread, Needs answer, Follow-up,
-Active, and All history filters; Active also lists running automatic sessions, watch runs marked
-"watch". Live and flagged rows pass the aggregate paging frontier as the daemon's pinned rows do, so
+the same filter. The sidebar's Manual filter lists user-launched chats and work sessions in
+which the user sent a follow-up message. Starting or flagging a work session, or answering an
+agent's question, does not by itself qualify it. The main list provides visible search and
+Inbox, Unread, Needs answer, Follow-up, Active, and All history filters; Active also lists
+running automatic sessions, watch runs marked "watch". Live and flagged rows pass the aggregate
+paging frontier as the daemon's pinned rows do, so
 Active and the project badges see every live session. Its search matches
 titles, projects, ids and tasks of loaded rows only, and paging remains available. Default palette
 suggestions use the inbox; explicit palette search can reach all loaded history. Work-loop outcome

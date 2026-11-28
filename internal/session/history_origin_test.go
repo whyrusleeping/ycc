@@ -19,32 +19,49 @@ func TestSessionOriginHistoryReaderParity(t *testing.T) {
 	}
 	opening := input(map[string]any{"text": defaultPrompt("work"), "opening": true})
 	legacyOpening := input(map[string]any{"text": defaultPrompt("work")})
+	forked := event.Event{Type: event.SessionForked, Actor: "coordinator", Data: map[string]any{"parent": "s_parent", "at_seq": 2}}
+	followUp := input(map[string]any{"text": "follow up"})
+	// human is HumanParticipated; followUp is HumanFollowUp (real messages only).
 	cases := []struct {
-		name   string
-		origin any
-		events []event.Event
-		human  bool
+		name     string
+		origin   any
+		events   []event.Event
+		human    bool
+		followUp bool
 	}{
-		{"human empty opening", OriginUser, []event.Event{input(map[string]any{"text": ""})}, true},
-		{"human before opening echo", OriginUser, nil, true},
-		{"manual canned preset", OriginUser, []event.Event{opening}, true},
-		{"work loop opening", OriginWorkLoop, []event.Event{opening}, false},
-		{"automatic groom opening", OriginMemoryGroom, []event.Event{opening}, false},
-		{"automation custom opening", OriginAutomation, []event.Event{input(map[string]any{"text": "custom automation", "opening": true})}, false},
-		{"legacy canned preset is unknown", nil, []event.Event{legacyOpening}, false},
-		{"legacy custom prompt is unknown", nil, []event.Event{input(map[string]any{"text": "custom prompt"})}, false},
-		{"malformed origin is unknown", true, []event.Event{opening}, false},
-		{"explicit unknown", "unknown", []event.Event{opening}, false},
-		{"later input", OriginWorkLoop, []event.Event{opening, input(map[string]any{"text": "follow up"})}, true},
-		{"queued images only", OriginMemoryGroom, []event.Event{opening, input(map[string]any{"queued": true, "images": []any{map[string]any{"attachment_id": "img"}}})}, true},
-		{"legacy later input", nil, []event.Event{legacyOpening, input(map[string]any{"text": ""})}, true},
-		{"real input before launch echo", OriginWorkLoop, []event.Event{input(map[string]any{"text": "human"}), opening}, true},
-		{"single human answer", OriginAutomation, []event.Event{opening, answer(map[string]any{"answer": "No"})}, true},
-		{"batch human answer", OriginWorkLoop, []event.Event{opening, answer(map[string]any{"answers": []string{"Yes", "No"}, "auto": false})}, true},
-		{"automatic single answer", OriginWorkLoop, []event.Event{opening, answer(map[string]any{"answer": "assumption", "auto": true})}, false},
-		{"automatic batch answer", OriginMemoryGroom, []event.Event{opening, answer(map[string]any{"answers": []string{"assumption"}, "auto": true})}, false},
-		{"pending question is not participation", OriginWorkLoop, []event.Event{opening, {Type: event.QuestionAsked, Data: map[string]any{"question": "May I proceed?"}}}, false},
-		{"reopen retains participation", OriginWorkLoop, []event.Event{opening, answer(map[string]any{"answer": "No"}), {Type: event.SessionReopened}, answer(map[string]any{"auto": true})}, true},
+		{"human empty opening", OriginUser, []event.Event{input(map[string]any{"text": ""})}, true, true},
+		{"human before opening echo", OriginUser, nil, true, false},
+		{"manual canned preset", OriginUser, []event.Event{opening}, true, false},
+		{"work loop opening", OriginWorkLoop, []event.Event{opening}, false, false},
+		{"automatic groom opening", OriginMemoryGroom, []event.Event{opening}, false, false},
+		{"automation custom opening", OriginAutomation, []event.Event{input(map[string]any{"text": "custom automation", "opening": true})}, false, false},
+		{"legacy canned preset is unknown", nil, []event.Event{legacyOpening}, false, false},
+		{"legacy custom prompt is unknown", nil, []event.Event{input(map[string]any{"text": "custom prompt"})}, false, false},
+		{"malformed origin is unknown", true, []event.Event{opening}, false, false},
+		{"explicit unknown", "unknown", []event.Event{opening}, false, false},
+		{"later input", OriginWorkLoop, []event.Event{opening, followUp}, true, true},
+		{"manual later input", OriginUser, []event.Event{opening, followUp}, true, true},
+		{"queued images only", OriginMemoryGroom, []event.Event{opening, input(map[string]any{"queued": true, "images": []any{map[string]any{"attachment_id": "img"}}})}, true, true},
+		{"legacy later input", nil, []event.Event{legacyOpening, input(map[string]any{"text": ""})}, true, true},
+		{"legacy unknown origin later input", "unknown", []event.Event{legacyOpening, followUp}, true, true},
+		{"real input before launch echo", OriginWorkLoop, []event.Event{input(map[string]any{"text": "human"}), opening}, true, true},
+		{"single human answer", OriginAutomation, []event.Event{opening, answer(map[string]any{"answer": "No"})}, true, false},
+		{"manual human answer", OriginUser, []event.Event{opening, answer(map[string]any{"answer": "No"})}, true, false},
+		{"batch human answer", OriginWorkLoop, []event.Event{opening, answer(map[string]any{"answers": []string{"Yes", "No"}, "auto": false})}, true, false},
+		{"answer then message", OriginWorkLoop, []event.Event{opening, answer(map[string]any{"answer": "No"}), followUp}, true, true},
+		{"automatic single answer", OriginWorkLoop, []event.Event{opening, answer(map[string]any{"answer": "assumption", "auto": true})}, false, false},
+		{"automatic batch answer", OriginMemoryGroom, []event.Event{opening, answer(map[string]any{"answers": []string{"assumption"}, "auto": true})}, false, false},
+		{"pending question is not participation", OriginWorkLoop, []event.Event{opening, {Type: event.QuestionAsked, Data: map[string]any{"question": "May I proceed?"}}}, false, false},
+		{"reopen retains participation", OriginWorkLoop, []event.Event{opening, answer(map[string]any{"answer": "No"}), {Type: event.SessionReopened}, answer(map[string]any{"auto": true})}, true, false},
+		{"reopen retains follow-up", OriginWorkLoop, []event.Event{opening, followUp, {Type: event.SessionStopped}, {Type: event.SessionReopened}}, true, true},
+		// A fork's copied prefix is its parent's conversation: an inherited
+		// message is not this session's follow-up, but the fork's own is.
+		{"inherited follow-up is the parent's", OriginWorkLoop, []event.Event{opening, followUp, forked}, true, false},
+		{"fork's own follow-up", OriginWorkLoop, []event.Event{opening, forked, followUp}, true, true},
+		{"fork of a fork drops grandparent prefix", OriginWorkLoop, []event.Event{opening, forked, followUp, forked}, true, false},
+		{"fork reopened without input", OriginWorkLoop, []event.Event{opening, followUp, forked, {Type: event.SessionReopened}}, true, false},
+		{"legacy fork at opening turn", nil, []event.Event{forked, followUp}, false, true},
+		{"legacy fork after opening", nil, []event.Event{legacyOpening, forked, followUp}, true, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -67,8 +84,8 @@ func TestSessionOriginHistoryReaderParity(t *testing.T) {
 			want := reduceSessionSummary(ws, path, full)
 			got := reduceSessionSummary(ws, path, selective)
 			origin, _ := tc.origin.(string)
-			if got.Origin != origin || got.HumanParticipated != tc.human {
-				t.Fatalf("origin/human = %q/%v, want %q/%v", got.Origin, got.HumanParticipated, origin, tc.human)
+			if got.Origin != origin || got.HumanParticipated != tc.human || got.HumanFollowUp != tc.followUp {
+				t.Fatalf("origin/human/follow-up = %q/%v/%v, want %q/%v/%v", got.Origin, got.HumanParticipated, got.HumanFollowUp, origin, tc.human, tc.followUp)
 			}
 			if !reflect.DeepEqual(got, want) {
 				t.Fatalf("selective/full summary mismatch: %+v / %+v", got, want)
@@ -98,34 +115,36 @@ func TestSessionOriginLiveOverlayAndFallback(t *testing.T) {
 	t.Cleanup(func() { lg.Close() })
 	s := &Session{ID: "s_live", Workspace: ws, Mode: "work", origin: OriginWorkLoop, log: lg, status: event.StatusIdle}
 	m.sessions[s.ID] = s
-	check := func(origin string, human bool) {
+	check := func(origin string, human, followUp bool) {
 		t.Helper()
 		rows, err := m.ListSessionHistory("")
 		if err != nil || len(rows) != 1 {
 			t.Fatalf("history: %+v, %v", rows, err)
 		}
-		if !rows[0].Live || rows[0].Origin != origin || rows[0].HumanParticipated != human {
-			t.Fatalf("live overlay = %+v, want %q/%v", rows[0], origin, human)
+		if !rows[0].Live || rows[0].Origin != origin || rows[0].HumanParticipated != human || rows[0].HumanFollowUp != followUp {
+			t.Fatalf("live overlay = %+v, want %q/%v/%v", rows[0], origin, human, followUp)
 		}
 	}
 	// Empty log: fallback must distinguish manual launch from automation already.
-	check(OriginWorkLoop, false)
+	check(OriginWorkLoop, false, false)
 	lg.Record("coordinator", event.SessionStarted, map[string]any{"origin": OriginWorkLoop, "mode": "work"})
 	lg.Record("user", event.UserInput, map[string]any{"text": defaultPrompt("work"), "opening": true})
 	lg.Record("coordinator", event.QuestionAnswered, map[string]any{"auto": true})
-	check(OriginWorkLoop, false)
+	check(OriginWorkLoop, false, false)
+	lg.Record("coordinator", event.QuestionAnswered, map[string]any{"answer": "No"})
+	check(OriginWorkLoop, true, false) // an answer participates but is not a follow-up
 	s.inter = &interaction{waiting: make(chan string, 1)}
 	rows, err := m.ListSessionHistory("")
-	if err != nil || len(rows) != 1 || !rows[0].Waiting || rows[0].HumanParticipated {
-		t.Fatalf("real human gate should be visible without participation: %+v, %v", rows, err)
+	if err != nil || len(rows) != 1 || !rows[0].Waiting || rows[0].HumanFollowUp {
+		t.Fatalf("real human gate should be visible without a follow-up: %+v, %v", rows, err)
 	}
 	s.inter = nil
 	lg.Record("user", event.UserInput, map[string]any{"queued": true, "images": []any{map[string]any{"attachment_id": "img"}}})
-	check(OriginWorkLoop, true)
-	check(OriginWorkLoop, true) // incremental cursor must not reclassify opening input
+	check(OriginWorkLoop, true, true)
+	check(OriginWorkLoop, true, true) // incremental cursor must not reclassify opening input
 	delete(m.sessions, s.ID)
 	checkPersisted, err := m.ListSessionHistory("")
-	if err != nil || len(checkPersisted) != 1 || !checkPersisted[0].HumanParticipated || checkPersisted[0].Origin != OriginWorkLoop {
+	if err != nil || len(checkPersisted) != 1 || !checkPersisted[0].HumanParticipated || !checkPersisted[0].HumanFollowUp || checkPersisted[0].Origin != OriginWorkLoop {
 		t.Fatalf("persisted overlay parity = %+v, %v", checkPersisted, err)
 	}
 	// A new manual launch without a usable disk row must still be personal.
@@ -138,7 +157,7 @@ func TestSessionOriginLiveOverlayAndFallback(t *testing.T) {
 	for _, row := range rows {
 		if row.ID == "s_manual" {
 			found = true
-			if !row.HumanParticipated || row.Origin != OriginUser {
+			if !row.HumanParticipated || row.HumanFollowUp || row.Origin != OriginUser {
 				t.Fatalf("manual fallback = %+v", row)
 			}
 		}
@@ -192,8 +211,13 @@ func TestSessionOriginPersistedHumanGate(t *testing.T) {
 			}
 			want := reduceSessionSummary(ws, path, full)
 			got := reduceSessionSummary(ws, path, selective)
-			if got.Waiting != tc.waiting || got.HumanParticipated != tc.human || !reflect.DeepEqual(got, want) {
-				t.Fatalf("selective/full gate summaries = %+v / %+v, want waiting %v human %v", got, want, tc.waiting, tc.human)
+			// Each tail input follows the marked automatic opening: a real message.
+			followUp := false
+			for _, ev := range tc.events {
+				followUp = followUp || ev.Type == event.UserInput
+			}
+			if got.Waiting != tc.waiting || got.HumanParticipated != tc.human || got.HumanFollowUp != followUp || !reflect.DeepEqual(got, want) {
+				t.Fatalf("selective/full gate summaries = %+v / %+v, want waiting %v human %v follow-up %v", got, want, tc.waiting, tc.human, followUp)
 			}
 			for _, ev := range selective {
 				for _, key := range []string{"question", "questions", "options", "answer", "answers", "args"} {

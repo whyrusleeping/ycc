@@ -522,6 +522,9 @@ message SessionSummary {
   string workstream_id = 22;
   // The session this one was forked from (ForkSession); empty if not a fork.
   string forked_from = 23;
+  // The user sent an actual message after the opening. Launching the session,
+  // bookmarking it, or answering a question does not by itself count.
+  bool human_follow_up = 24;
 }
 // Sessions are ordered by the serialized millisecond-precision last_activity
 // descending, started_at descending, then id ascending. The keyset cursor

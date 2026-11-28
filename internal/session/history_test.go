@@ -50,7 +50,7 @@ func ts(sec int) time.Time {
 func TestScanSessionHistoryTitleAndFocus(t *testing.T) {
 	ws := t.TempDir()
 	writeSession(t, ws, "s_a", []event.Event{
-		{Seq: 1, TS: ts(1), Type: event.SessionStarted, Data: map[string]any{"mode": "work", "workspace": ws}},
+		{Seq: 1, TS: ts(1), Type: event.SessionStarted, Data: map[string]any{"mode": "pm", "workspace": ws}},
 		{Seq: 2, TS: ts(2), Actor: "user", Type: event.UserInput, Data: map[string]any{"text": "Implement the widget"}},
 		{Seq: 3, TS: ts(3), Type: event.TaskFocus, Data: map[string]any{"task": "0007"}},
 		{Seq: 4, TS: ts(4), Type: event.ModelTurn},
@@ -58,6 +58,7 @@ func TestScanSessionHistoryTitleAndFocus(t *testing.T) {
 		{Seq: 6, TS: ts(6), Type: event.ToolCall},
 		// duplicate focus should not repeat
 		{Seq: 7, TS: ts(7), Type: event.TaskFocus, Data: map[string]any{"task": "0007"}},
+		{Seq: 8, TS: ts(8), Type: event.ModeChanged, Data: map[string]any{"from": "pm", "to": "work"}},
 	})
 
 	sums, err := scanSessionHistory(ws)

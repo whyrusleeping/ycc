@@ -1609,6 +1609,13 @@ public nonisolated struct Ycc_V1_SessionSummary: @unchecked Sendable {
     set {_uniqueStorage()._forkedFrom = newValue}
   }
 
+  /// The user sent an actual message after the opening. Launching the session,
+  /// bookmarking it, or answering a question does not by itself count.
+  public var humanFollowUp: Bool {
+    get {_storage._humanFollowUp}
+    set {_uniqueStorage()._humanFollowUp = newValue}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -9180,7 +9187,7 @@ nonisolated extension Ycc_V1_ListSessionHistoryRequest: SwiftProtobuf.Message, S
 
 nonisolated extension Ycc_V1_SessionSummary: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".SessionSummary"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}session_id\0\u{1}mode\0\u{1}status\0\u{1}workspace\0\u{1}title\0\u{3}started_at\0\u{3}last_activity\0\u{3}focus_tasks\0\u{1}turns\0\u{3}tool_calls\0\u{1}live\0\u{3}waiting_input\0\u{3}model_usage\0\u{3}total_tokens\0\u{3}context_tokens\0\u{3}awaiting_jobs\0\u{3}follow_up\0\u{3}follow_up_at\0\u{1}origin\0\u{3}human_participated\0\u{3}read_through\0\u{3}workstream_id\0\u{3}forked_from\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}session_id\0\u{1}mode\0\u{1}status\0\u{1}workspace\0\u{1}title\0\u{3}started_at\0\u{3}last_activity\0\u{3}focus_tasks\0\u{1}turns\0\u{3}tool_calls\0\u{1}live\0\u{3}waiting_input\0\u{3}model_usage\0\u{3}total_tokens\0\u{3}context_tokens\0\u{3}awaiting_jobs\0\u{3}follow_up\0\u{3}follow_up_at\0\u{1}origin\0\u{3}human_participated\0\u{3}read_through\0\u{3}workstream_id\0\u{3}forked_from\0\u{3}human_follow_up\0")
 
   fileprivate class _StorageClass {
     var _sessionID: String = String()
@@ -9206,6 +9213,7 @@ nonisolated extension Ycc_V1_SessionSummary: SwiftProtobuf.Message, SwiftProtobu
     var _readThrough: String = String()
     var _workstreamID: String = String()
     var _forkedFrom: String = String()
+    var _humanFollowUp: Bool = false
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -9239,6 +9247,7 @@ nonisolated extension Ycc_V1_SessionSummary: SwiftProtobuf.Message, SwiftProtobu
       _readThrough = source._readThrough
       _workstreamID = source._workstreamID
       _forkedFrom = source._forkedFrom
+      _humanFollowUp = source._humanFollowUp
     }
   }
 
@@ -9280,6 +9289,7 @@ nonisolated extension Ycc_V1_SessionSummary: SwiftProtobuf.Message, SwiftProtobu
         case 21: try { try decoder.decodeSingularStringField(value: &_storage._readThrough) }()
         case 22: try { try decoder.decodeSingularStringField(value: &_storage._workstreamID) }()
         case 23: try { try decoder.decodeSingularStringField(value: &_storage._forkedFrom) }()
+        case 24: try { try decoder.decodeSingularBoolField(value: &_storage._humanFollowUp) }()
         default: break
         }
       }
@@ -9357,6 +9367,9 @@ nonisolated extension Ycc_V1_SessionSummary: SwiftProtobuf.Message, SwiftProtobu
       if !_storage._forkedFrom.isEmpty {
         try visitor.visitSingularStringField(value: _storage._forkedFrom, fieldNumber: 23)
       }
+      if _storage._humanFollowUp != false {
+        try visitor.visitSingularBoolField(value: _storage._humanFollowUp, fieldNumber: 24)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -9389,6 +9402,7 @@ nonisolated extension Ycc_V1_SessionSummary: SwiftProtobuf.Message, SwiftProtobu
         if _storage._readThrough != rhs_storage._readThrough {return false}
         if _storage._workstreamID != rhs_storage._workstreamID {return false}
         if _storage._forkedFrom != rhs_storage._forkedFrom {return false}
+        if _storage._humanFollowUp != rhs_storage._humanFollowUp {return false}
         return true
       }
       if !storagesAreEqual {return false}

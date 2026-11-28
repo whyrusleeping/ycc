@@ -4,10 +4,11 @@ import type { SessionSummary } from "../../gen/ycc/v1/ycc_pb";
 import { displayProject, displayTitle, needsAnswer, taskIds, type FeedRow } from "./feed";
 import { isActive } from "./activity";
 
-export type SessionFilter = "inbox" | "unread" | "questions" | "followup" | "active" | "all";
+export type SessionFilter = "inbox" | "manual" | "unread" | "questions" | "followup" | "active" | "all";
 
 export const SESSION_FILTERS: readonly { value: SessionFilter; label: string }[] = [
   { value: "inbox", label: "Your inbox" },
+  { value: "manual", label: "Manual" },
   { value: "unread", label: "Unread" },
   { value: "questions", label: "Needs answer" },
   { value: "followup", label: "Follow-up" },
@@ -38,7 +39,7 @@ export function isListedSession(s: SessionSummary): boolean {
   return s.origin !== "watch" || s.waitingInput || s.followUp;
 }
 
-/** A pending human question is never hidden by inbox filters or a search query. */
+/** Pending questions stay visible within the selected session scope, even during search. */
 export function filterSessions(
   rows: readonly FeedRow[],
   filter: SessionFilter,
@@ -50,18 +51,21 @@ export function filterSessions(
   const needle = query.trim().toLocaleLowerCase();
   return rows.filter((row) => {
     const s = row.session;
-    // Keep the selected sidebar row as a navigation anchor after it becomes read.
-    if (needsAnswer(s) || s.sessionId === activeSessionId) return true;
-    const personal = isInboxSession(s, loopIds.has(s.sessionId));
     let include: boolean;
     switch (filter) {
       case "inbox": include = isListedSession(s); break;
-      case "unread": include = personal && unread(row); break;
+      case "manual":
+        include = (s.mode === "chat" && s.origin === "user") || (s.mode === "work" && s.humanFollowUp);
+        if (!include) return false; // Neither an open row nor a pending question makes the session manual.
+        break;
+      case "unread": include = isInboxSession(s, loopIds.has(s.sessionId)) && unread(row); break;
       case "questions": include = false; break;
       case "followup": include = s.followUp; break;
       case "active": include = isActive(s); break;
       case "all": include = true; break;
     }
+    // Keep the selected sidebar row as a navigation anchor after it becomes read.
+    if (needsAnswer(s) || s.sessionId === activeSessionId) return true;
     const text = [displayTitle(s), displayProject(row), s.sessionId, ...taskIds(s)].join(" ").toLocaleLowerCase();
     return include && (!needle || text.includes(needle));
   });
