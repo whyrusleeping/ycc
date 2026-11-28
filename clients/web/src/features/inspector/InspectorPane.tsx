@@ -1,22 +1,26 @@
 // Inspector pane contents for each InspectorItem kind.
 import { useQuery } from "@tanstack/react-query";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router";
 import { formatReference, type FileReference } from "../files/fileReference";
 import { client, errorMessage } from "../../api/client";
+import { useTask } from "../../api/queries";
 import { useSessionController, useSessionSnapshot } from "../session/useSession";
 import { RowBody, rowTitle } from "../session/RowView";
-import { InspectorResizer, useInspector, type InspectorItem } from "./inspector";
+import { InspectorResizer, InspectorStackScope, useInspector, type InspectorItem } from "./inspector";
 import { PictureDetail } from "../attachments/SessionPicture";
 import { DiffView } from "../code/CodeBlock";
 import { FileLinksProvider, FileRef } from "../files/FileRef";
 import { FileViewer } from "../files/FileViewer";
 import { useSessionFileLinks } from "../files/links";
 import { basename } from "../files/model";
+import { useFileRead, type FileTarget } from "../files/preview";
 import { CopyButton } from "../../ui/CopyButton";
 import { reportPresentation } from "../session/report";
 import { SessionSettingsPanel } from "../session/SessionSettings";
 import { TaskDetailView } from "../backlog/TaskDetail";
+import { normalizeTaskId } from "../backlog/model";
+import { TaskLink } from "../backlog/parts";
 import { MergePanel } from "../workstreams/MergePanel";
 import { ActivityPanel } from "../activity/ActivityPanel";
 
@@ -116,14 +120,16 @@ function FileInspector({ item }: { item: Extract<InspectorItem, { kind: "file" }
       }),
     [inspector, item.project, item.sessionId],
   );
+  const target = { project: item.project, sessionId: item.sessionId, path: item.path };
   return (
     <div className="inspector-file">
       <div className="inspector-subtitle mono">
         {formatReference({ path: item.path, isDirectory: item.isDirectory, lines })}
         {item.sessionId && <span className="tag">worktree</span>}
+        {!item.isDirectory && /^backlog\/[^/]+\.md$/.test(item.path) && <FileTaskLink target={target} />}
       </div>
       <FileViewer
-        target={{ project: item.project, sessionId: item.sessionId, path: item.path }}
+        target={target}
         isDirectory={item.isDirectory}
         lines={lines}
         variant="inspector"
@@ -131,6 +137,31 @@ function FileInspector({ item }: { item: Extract<InspectorItem, { kind: "file" }
         onLines={setLines}
       />
     </div>
+  );
+}
+
+function FileTaskLink({ target }: { target: FileTarget }) {
+  // A hand-written task file need not have a numeric prefix in its filename.
+  const read = useFileRead(target);
+  const file = read.isSuccess && !read.data.isBinary ? read.data : undefined;
+  const id = useMemo(() => {
+    if (!file) return "";
+    const text = new TextDecoder().decode(file.data);
+    const frontmatter = /^---\r?\n((?:[^\n]*\n)*?)---(?:\r?\n|$)/.exec(text)?.[1];
+    const match = frontmatter?.match(/^id:[ \t]*(?:"([\w.-]+)"|'([\w.-]+)'|([\w.-]+))(?:[ \t]+#[^\r\n]*)?[ \t]*\r?$/m);
+    return match ? normalizeTaskId(match[1] ?? match[2] ?? match[3]) : "";
+  }, [file]);
+  const task = useTask(target.project, id);
+  // GetTask reads the project's backlog, while ReadFile can read a session's
+  // worktree. Compare the backlog-relative location, not the checkout root.
+  if (!id || !file || !task.isSuccess || task.data.id !== id ||
+      !task.data.path.endsWith(`/${target.path}`)) return null;
+  return (
+    <InspectorStackScope>
+      <TaskLink project={target.project} id={id} inInspector className="btn ghost small">
+        Open task #{id}
+      </TaskLink>
+    </InspectorStackScope>
   );
 }
 

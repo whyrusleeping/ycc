@@ -229,7 +229,7 @@ function inline(token: Token, ctx: Ctx, key: number): ReactNode {
           </FileRef>
         );
       }
-      return <code key={key}>{!ctx.inLink && /^#\d{1,6}$/.test(text) ? taskReferences(text, ctx.project) : text}</code>;
+      return <code key={key}>{!ctx.inLink && /^(?:#\d{1,6}|\d{4,})$/.test(text) ? taskReferences(text, ctx.project) : text}</code>;
     }
     case "link": {
       const t = token as Tokens.Link;

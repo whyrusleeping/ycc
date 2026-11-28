@@ -1,7 +1,7 @@
 // Server-state cache: query keys and hooks over the generated client. Unary
 // reads are cached per query and refreshed on window focus; mutations replace
 // local state with the daemon's response or invalidate the affected keys.
-import { QueryClient, keepPreviousData, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { QueryClient, keepPreviousData, queryOptions, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { Code, ConnectError } from "@connectrpc/connect";
 import type { BacklogTaskSummary, GetWatchResponse, ProjectInfo, TaskDetail, Watch, WorkLoopInfo, WorkstreamInfo } from "../gen/ycc/v1/ycc_pb";
@@ -262,13 +262,21 @@ export function useSetFollowUp() {
 }
 
 /** ListBacklog: the project's task summaries with readiness. */
-export function useBacklog(project: string, enabled = true) {
-  return useQuery({
+function backlogOptions(project: string) {
+  return queryOptions({
     queryKey: queryKeys.backlog(project),
-    enabled,
-    refetchInterval: 30_000,
     queryFn: async ({ signal }) => (await client.listBacklog({ project }, { signal })).tasks,
   });
+}
+
+export function useBacklog(project: string, enabled = true) {
+  return useQuery({ ...backlogOptions(project), enabled, refetchInterval: 30_000 });
+}
+
+/** Bare numbers share the project list, without polling or fetching individual task details. */
+export function useTaskExists(project: string, id: string): boolean {
+  const select = useCallback((tasks: BacklogTaskSummary[]) => tasks.some((t) => t.id === id), [id]);
+  return useQuery({ ...backlogOptions(project), select, staleTime: 30_000 }).data === true;
 }
 
 /** GetBacklogGroom, polled slowly (an automatic groom may start or finish). */
