@@ -29,7 +29,7 @@ export interface SlotDraft {
   name: string;
   model: string;
   prompt: string;
-  /** "" = inherit the reviewers role level / model default. */
+  /** "" = inherit the slot model's default level. */
   thinking: string;
 }
 
@@ -142,10 +142,24 @@ export function tierPurpose(t: ReviewTierInfo): string {
       case "standard":
         return "For ordinary changes: one reviewer.";
       case "comprehensive":
-        return "For large, risky, or hard-to-undo changes: every reviewer, in parallel.";
+        return "For large, risky, or hard-to-undo changes: multiple reviewers in parallel.";
     }
   }
   return t.description;
+}
+
+/** Distinct logical model names referenced by non-self-review tiers. */
+export function tierReviewerModels(tiers: readonly ReviewTierInfo[]): string[] {
+  const seen = new Set<string>();
+  for (const t of tiers) {
+    if (parseStrategy(t.strategy) === "self") continue;
+    if (t.reviewers.length) {
+      for (const r of t.reviewers) if (r.model) seen.add(r.model);
+    } else {
+      for (const m of t.models) if (m) seen.add(m);
+    }
+  }
+  return [...seen];
 }
 
 /** One-line reviewer line-up: "readability (claude · high), performance (gpt)". */
@@ -161,7 +175,7 @@ export function tierSummary(t: ReviewTierInfo): string {
       .join(", ");
   }
   if (t.models.length) return t.models.join(", ");
-  return "Uses the session’s reviewer assignment";
+  return "No reviewers configured";
 }
 
 export function moveSlot(slots: readonly SlotDraft[], index: number, delta: -1 | 1): SlotDraft[] {

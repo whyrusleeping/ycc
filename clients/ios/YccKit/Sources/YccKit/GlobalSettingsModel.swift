@@ -143,7 +143,6 @@ public final class GlobalSettingsModel {
     private var modelTestGeneration = 0
     private var committedCoordinator = ""
     private var committedImplementer = ""
-    private var committedReviewers: [String] = []
 
     private let cache: AppDataCache?
     private let cacheGeneration: UInt64
@@ -190,7 +189,6 @@ public final class GlobalSettingsModel {
             reviewers = response.reviewers
             committedCoordinator = coordinator
             committedImplementer = implementer
-            committedReviewers = reviewers
         }
         if !isApplyingThinking(.coordinator) {
             coordinatorThinking = .parse(response.coordinatorThinking)
@@ -210,17 +208,15 @@ public final class GlobalSettingsModel {
         do {
             try await source.setRoleConfig(
                 sessionId: "", coordinator: coordinator,
-                implementer: implementer, reviewers: reviewers)
+                implementer: implementer, reviewers: [])
             committedCoordinator = coordinator
             committedImplementer = implementer
-            committedReviewers = reviewers
             errorMessage = nil
             // A new role model brings its own thinking level.
             scheduleReload()
         } catch {
             coordinator = committedCoordinator
             implementer = committedImplementer
-            reviewers = committedReviewers
             handle(error)
         }
     }

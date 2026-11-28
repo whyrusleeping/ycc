@@ -85,7 +85,7 @@ public final class StartWorkOptionsModel {
         }
     }
 
-    private static let roles: [ThinkingRole] = [.coordinator, .implementer, .reviewers]
+    private static let roles: [ThinkingRole] = [.coordinator, .implementer]
 
     private func roleModels(_ role: ThinkingRole) -> [String] {
         switch role {
@@ -249,24 +249,18 @@ public final class StartWorkOptionsModel {
         }
         errorMessage = nil
         let implementerOverride = implementer == defaults.implementer ? "" : implementer
-        let reviewersOverride = reviewers == defaults.reviewers ? [] : reviewers
         guard !sessionID.isEmpty else { return StartedWork(sessionID: sessionID, roleError: nil) }
         do {
-            if !implementerOverride.isEmpty || !reviewersOverride.isEmpty {
+            if !implementerOverride.isEmpty {
                 try await source.setRoleConfig(
                     sessionId: sessionID, coordinator: "",
-                    implementer: implementerOverride, reviewers: reviewersOverride)
+                    implementer: implementerOverride, reviewers: [])
             }
             // Levels attach to models, so these follow the role change.
             if let implementerThinking {
                 try await source.setThinking(
                     sessionId: sessionID, level: implementerThinking.wireValue,
                     role: ThinkingRole.implementer.wireValue)
-            }
-            if let reviewersThinking {
-                try await source.setThinking(
-                    sessionId: sessionID, level: reviewersThinking.wireValue,
-                    role: ThinkingRole.reviewers.wireValue)
             }
             return StartedWork(sessionID: sessionID, roleError: nil)
         } catch {

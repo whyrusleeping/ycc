@@ -95,7 +95,7 @@ struct GlobalSettingsView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: { name in
-            Text("Remove “\(name)” from the daemon? Models assigned to a role cannot be removed.")
+            Text("Remove “\(name)” from the daemon? Models assigned to a role or review tier cannot be removed.")
         }
         .onChange(of: model.unauthorized) { _, unauthorized in
             if unauthorized { app.handleUnauthorized() }
@@ -163,29 +163,11 @@ struct GlobalSettingsView: View {
                         modelChoice(info).tag(info.name)
                     }
                 }
-
-                DisclosureGroup("Reviewers (\(model.reviewers.count))") {
-                    ForEach(roleModels(including: model.reviewers), id: \.name) { info in
-                        Button {
-                            if model.toggleReviewer(info.name) {
-                                Task { await model.applyRoles() }
-                            }
-                        } label: {
-                            HStack {
-                                Text(info.name).foregroundStyle(.primary)
-                                Spacer()
-                                if model.isReviewerSelected(info.name) {
-                                    Image(systemName: "checkmark").foregroundStyle(.tint)
-                                }
-                            }
-                        }
-                    }
-                }
             }
         } header: {
             Text("Default agent roles")
         } footer: {
-            Text("Used by new sessions. Changes also become the daemon’s persistent defaults.")
+            Text("Used by new sessions. Changes also become the daemon’s persistent defaults. Reviewers are configured in Review tiers below.")
         }
     }
 
@@ -205,12 +187,6 @@ struct GlobalSettingsView: View {
                 levels: model.thinkingLevels(for: .implementer),
                 onSelect: { level in Task { await model.setThinking(level, for: .implementer) } })
                 .disabled(model.isApplyingThinking(.implementer))
-            ThinkingLevelPicker(
-                title: "Reviewers",
-                selection: model.reviewersThinking,
-                levels: model.thinkingLevels(for: .reviewers),
-                onSelect: { level in Task { await model.setThinking(level, for: .reviewers) } })
-                .disabled(model.isApplyingThinking(.reviewers))
         } header: {
             Text("Default thinking")
         } footer: {

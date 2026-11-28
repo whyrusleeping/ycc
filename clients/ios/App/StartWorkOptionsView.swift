@@ -49,7 +49,6 @@ struct StartWorkOptionsView: View {
                     }
                 } else {
                     rolesSection
-                    reviewersSection
                 }
                 Section {
                     Toggle("Separate workstream", isOn: $model.separateWorkstream)
@@ -93,11 +92,15 @@ struct StartWorkOptionsView: View {
             }
             thinkingPicker(for: .coordinator)
         }
-        Section("Implementer") {
+        Section {
             Picker("Model", selection: $model.implementer) {
                 modelChoices(assigned: model.implementer, defaultName: model.defaultImplementer)
             }
             thinkingPicker(for: .implementer)
+        } header: {
+            Text("Implementer")
+        } footer: {
+            Text("For this session only; change the defaults in Settings. Roles sharing a model share its thinking level. Reviewers follow your Review tiers in Settings.")
         }
     }
 
@@ -123,31 +126,6 @@ struct StartWorkOptionsView: View {
         if isDefault { title += " (default)" }
         if info.disabled { title += " (disabled)" }
         return title
-    }
-
-    private var reviewersSection: some View {
-        Section {
-            ForEach(model.choices(including: model.reviewers), id: \.name) { info in
-                Button {
-                    model.toggleReviewer(info.name)
-                } label: {
-                    HStack {
-                        Text(choiceTitle(info, isDefault: model.defaultReviewers.contains(info.name)))
-                            .foregroundStyle(.primary)
-                        Spacer()
-                        if model.isReviewerSelected(info.name) {
-                            Image(systemName: "checkmark").foregroundStyle(.tint)
-                        }
-                    }
-                }
-                .accessibilityAddTraits(model.isReviewerSelected(info.name) ? .isSelected : [])
-            }
-            thinkingPicker(for: .reviewers)
-        } header: {
-            Text("Reviewers")
-        } footer: {
-            Text("For this session only; change the defaults in Settings. Roles sharing a model share its thinking level.")
-        }
     }
 
     private func start() {

@@ -2,10 +2,10 @@ import SwiftUI
 import YccKit
 import YccProto
 
-/// The per-session settings sheet is the phone analog of the TUI settings
-/// overlay: one section per role, each with its model and that model's thinking
-/// level beside it (limited to the levels the model supports). The reviewers
-/// section is a multi-select plus one thinking level for every reviewer model.
+/// The per-session settings sheet: one section per session-overridable role
+/// (coordinator and implementer), each with its model and that model's thinking
+/// level beside it (limited to the levels the model supports). Reviewers follow
+/// the daemon's Review tiers in Settings.
 ///
 /// Every change applies to this live session only (`SetRoleConfig` /
 /// `SetThinking` with the session id); the daemon's error surfaces verbatim
@@ -92,7 +92,7 @@ struct SessionSettingsView: View {
                 }
                 thinkingPicker(for: .coordinator)
             }
-            Section("Implementer") {
+            Section {
                 Picker("Model", selection: Binding(
                     get: { model.implementer },
                     set: { _ = model.chooseImplementer($0) }
@@ -102,14 +102,10 @@ struct SessionSettingsView: View {
                     }
                 }
                 thinkingPicker(for: .implementer)
-            }
-            Section {
-                reviewersPicker
-                thinkingPicker(for: .reviewers)
             } header: {
-                Text("Reviewers")
+                Text("Implementer")
             } footer: {
-                Text("Changes apply to this session only, from its next turn; your defaults in Settings stay unchanged. Roles sharing a model share its thinking level.")
+                Text("Changes apply to this session only, from its next turn; your defaults in Settings stay unchanged. Roles sharing a model share its thinking level. Reviewers are configured under Review tiers in Settings.")
             }
         }
     }
@@ -119,29 +115,5 @@ struct SessionSettingsView: View {
             selection: model.thinking(for: role),
             levels: model.thinkingLevels(for: role),
             onSelect: { _ = model.chooseThinking($0, for: role) })
-    }
-
-    private var reviewersPicker: some View {
-        DisclosureGroup("Models (\(model.reviewers.count))") {
-            ForEach(roleModels(including: model.reviewers), id: \.name) { info in
-                Button {
-                    // An empty reviewer list means “leave unchanged” on the wire,
-                    // so don't let this UI pretend the final reviewer was removed.
-                    guard model.reviewers.count > 1 || !model.isReviewerSelected(info.name) else {
-                        return
-                    }
-                    model.toggleReviewer(info.name)
-                    Task { await model.applyRoleConfig() }
-                } label: {
-                    HStack {
-                        Text(info.name).foregroundStyle(.primary)
-                        Spacer()
-                        if model.isReviewerSelected(info.name) {
-                            Image(systemName: "checkmark").foregroundStyle(.tint)
-                        }
-                    }
-                }
-            }
-        }
     }
 }

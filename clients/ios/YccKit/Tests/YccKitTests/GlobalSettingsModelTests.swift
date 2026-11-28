@@ -148,19 +148,18 @@ final class GlobalSettingsModelTests: XCTestCase {
         XCTAssertEqual(model.enabledModels.map(\.name), ["alpha"])
     }
 
-    func testGlobalRoleApplyUsesEmptySessionID() async {
+    func testGlobalRoleApplyUsesEmptySessionIDAndLeavesReviewersUnchanged() async {
         let source = MockGlobalSettingsSource()
         source.response = globalResponse()
         let model = GlobalSettingsModel(source: source)
         await model.load()
 
         model.coordinator = "alpha"
-        _ = model.toggleReviewer("alpha")
         await model.applyRoles()
 
         XCTAssertEqual(source.roleArgs?.0, "")
         XCTAssertEqual(source.roleArgs?.1, "alpha")
-        XCTAssertEqual(source.roleArgs?.3, ["zeta", "alpha"])
+        XCTAssertEqual(source.roleArgs?.3, [])
     }
 
     func testCannotRemoveLastReviewer() async {

@@ -345,7 +345,7 @@ func (m Model) ResolveThinking() Thinking {
 type Roles struct {
 	Coordinator string   `toml:"coordinator"`
 	Implementer string   `toml:"implementer"`
-	Reviewers   []string `toml:"reviewers"`
+	Reviewers   []string `toml:"reviewers,omitempty"`
 	// Presets optionally binds an opening-prompt preset to the logical model used
 	// by that session's coordinator. Bindings are resolved at session start rather
 	// than validated here so a stale/unknown model can degrade to the default.
@@ -543,6 +543,9 @@ var builtinTierDescriptions = map[string]string{
 // Caller must hold the registry lock when invoked via the Registry.
 func (c *Config) effectiveReviewTiers() (map[string]ReviewTier, string) {
 	revs := append([]string(nil), c.Roles.Reviewers...)
+	if len(revs) == 0 && c.Roles.Coordinator != "" {
+		revs = []string{c.Roles.Coordinator}
+	}
 	standard := append([]string(nil), revs...)
 	if len(standard) > 1 {
 		standard = standard[:1]
@@ -1080,9 +1083,6 @@ func (c *Config) validate() error {
 	if c.Roles.Coordinator == "" || c.Roles.Implementer == "" {
 		return fmt.Errorf("roles.coordinator and roles.implementer are required")
 	}
-	if len(c.Roles.Reviewers) == 0 {
-		return fmt.Errorf("at least one roles.reviewers entry is required")
-	}
 	for _, name := range append([]string{c.Roles.Coordinator, c.Roles.Implementer}, c.Roles.Reviewers...) {
 		if _, ok := c.Models[name]; !ok {
 			return fmt.Errorf("role references unknown model %q", name)
@@ -1540,9 +1540,13 @@ func (r *Registry) ReviewTier(requested string) ReviewTierResolved {
 	}
 	t, ok := tiers[name]
 	if !ok { // default itself missing/misconfigured — last-resort safe tier
+		revs := append([]string(nil), r.cfg.Roles.Reviewers...)
+		if len(revs) == 0 && r.cfg.Roles.Coordinator != "" {
+			revs = []string{r.cfg.Roles.Coordinator}
+		}
 		return ReviewTierResolved{
 			Name:      name,
-			Reviewers: ReviewTier{Models: append([]string(nil), r.cfg.Roles.Reviewers...)}.resolveReviewers(),
+			Reviewers: ReviewTier{Models: revs}.resolveReviewers(),
 			Fallback:  fallback,
 		}
 	}
@@ -1745,9 +1749,10 @@ func (r *Registry) UpsertModel(name string, m Model, persist bool) error {
 }
 
 // RemoveModel deletes the logical model named name, taking effect on the next
-// Build (no restart). It is rejected if a role still references the model (so a
-// session can never point at a missing backend). When persist is true the
-// change is written back to the config file, reverting on failure.
+// Build (no restart). It is rejected if a role or review tier still references
+// the model (so a session or review can never point at a missing backend). When
+// persist is true the change is written back to the config file, reverting on
+// failure.
 func (r *Registry) RemoveModel(name string, persist bool) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -1755,26 +1760,68 @@ func (r *Registry) RemoveModel(name string, persist bool) error {
 	if !ok {
 		return fmt.Errorf("unknown model %q", name)
 	}
-	var refs []string
+	var roleRefs []string
 	if r.cfg.Roles.Coordinator == name {
-		refs = append(refs, RoleCoordinator)
+		roleRefs = append(roleRefs, RoleCoordinator)
 	}
 	if r.cfg.Roles.Implementer == name {
-		refs = append(refs, RoleImplementer)
+		roleRefs = append(roleRefs, RoleImplementer)
 	}
-	for _, rev := range r.cfg.Roles.Reviewers {
-		if rev == name {
-			refs = append(refs, RoleReviewers)
-			break
+	tierSet := map[string]bool{}
+	effective, _ := r.cfg.effectiveReviewTiers()
+	for tierName, tier := range effective {
+		if isSelfReviewStrategy(tier.Strategy) {
+			continue
+		}
+		for _, rv := range tier.resolveReviewers() {
+			if rv.Model == name {
+				tierSet[tierName] = true
+				break
+			}
 		}
 	}
-	if len(refs) > 0 {
-		return fmt.Errorf("cannot remove model %q: still referenced by role(s) %s", name, strings.Join(refs, ", "))
+	for tierName, tier := range r.cfg.Reviews.Tiers {
+		if isSelfReviewStrategy(tier.Strategy) {
+			continue
+		}
+		for _, rv := range tier.resolveReviewers() {
+			if rv.Model == name {
+				tierSet[canonicalReviewTierName(tierName)] = true
+				break
+			}
+		}
+	}
+	var tierRefs []string
+	for tierName := range tierSet {
+		tierRefs = append(tierRefs, tierName)
+	}
+	sort.Strings(tierRefs)
+	switch {
+	case len(roleRefs) > 0 && len(tierRefs) > 0:
+		return fmt.Errorf("cannot remove model %q: still referenced by role(s) %s and review tier(s) %s", name, strings.Join(roleRefs, ", "), strings.Join(tierRefs, ", "))
+	case len(roleRefs) > 0:
+		return fmt.Errorf("cannot remove model %q: still referenced by role(s) %s", name, strings.Join(roleRefs, ", "))
+	case len(tierRefs) > 0:
+		return fmt.Errorf("cannot remove model %q: still referenced by review tier(s) %s", name, strings.Join(tierRefs, ", "))
+	}
+	// Prune any lingering legacy roles.reviewers reference once no review tier
+	// uses it, so removing a replaced reviewer model never traps the user on a
+	// hidden field or breaks config reload.
+	prevReviewers := r.cfg.Roles.Reviewers
+	if len(prevReviewers) > 0 {
+		var kept []string
+		for _, rev := range prevReviewers {
+			if rev != name {
+				kept = append(kept, rev)
+			}
+		}
+		r.cfg.Roles.Reviewers = kept
 	}
 	delete(r.cfg.Models, name)
 	if persist {
 		if err := r.persistLocked(); err != nil {
 			r.cfg.Models[name] = prev
+			r.cfg.Roles.Reviewers = prevReviewers
 			return err
 		}
 	}

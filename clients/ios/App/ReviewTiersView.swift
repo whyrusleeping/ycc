@@ -155,7 +155,7 @@ struct ReviewTiersView: View {
         if !tier.models.isEmpty {
             return tier.models.joined(separator: ", ")
         }
-        return "Uses the session’s reviewer assignment"
+        return "No reviewers configured"
     }
 }
 
@@ -250,13 +250,13 @@ struct ReviewTierEditorView: View {
         } header: {
             Text("Reviewers")
         } footer: {
-            Text("Each slot runs one reviewer. The same model may appear several times with different focuses; a slot’s thinking level overrides the reviewers role level for that slot only.")
+            Text("Each slot runs one reviewer. The same model may appear several times with different focuses; leaving thinking on Inherit uses that model’s own default level.")
         }
     }
 }
 
 /// One reviewer slot: model picker, optional label + focus prompt, and a
-/// thinking override ("Inherit" keeps the reviewers role level).
+/// thinking override ("Inherit" keeps the slot model's default level).
 private struct ReviewerSlotEditor: View {
     @Binding var slot: ReviewerSlotDraft
     let modelNames: [String]

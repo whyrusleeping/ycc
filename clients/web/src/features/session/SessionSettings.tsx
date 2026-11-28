@@ -18,14 +18,11 @@ import { usageSearch } from "../usage/model";
 import { useSessionController, useSessionSnapshot } from "./useSession";
 import {
   formatCost,
-  levelsAnyOf,
   levelsNamed,
   parseThinking,
   roleModelChoices,
   sessionUsage,
-  type RoleThinking,
   type ThinkingLevel,
-  type ThinkingRole,
 } from "./settings";
 import { ThinkingSelect } from "./ThinkingSelect";
 
@@ -79,16 +76,17 @@ export function SessionSettingsPanel({ project, sessionId }: { project: string; 
   );
 }
 
+type SessionRole = "coordinator" | "implementer";
+
 function ReasoningAndRoles({ sessionId, live }: { sessionId: string; live: boolean }) {
   const qc = useQueryClient();
   // Without a live session, ListModels/SetThinking would address the global
   // defaults, so the controls only load (and apply) for a live session.
   const models = useModels(sessionId, live);
-  const [levels, setLevels] = useState<RoleThinking | null>(null);
+  const [levels, setLevels] = useState<Record<SessionRole, ThinkingLevel> | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [reviewers, setReviewers] = useState<string[] | null>(null);
-  const [roleModels, setRoleModels] = useState<Partial<Record<"coordinator" | "implementer", string>>>({});
+  const [roleModels, setRoleModels] = useState<Partial<Record<SessionRole, string>>>({});
 
   const data = models.data;
   useEffect(() => {
@@ -96,9 +94,7 @@ function ReasoningAndRoles({ sessionId, live }: { sessionId: string; live: boole
     setLevels({
       coordinator: parseThinking(data.coordinatorThinking),
       implementer: parseThinking(data.implementerThinking),
-      reviewers: parseThinking(data.reviewersThinking),
     });
-    setReviewers(null);
   }, [data, busy]);
 
   const apply = async (call: () => Promise<unknown>, onSuccess?: () => void) => {
@@ -117,7 +113,7 @@ function ReasoningAndRoles({ sessionId, live }: { sessionId: string; live: boole
     }
   };
 
-  const chooseLevel = (role: ThinkingRole, level: ThinkingLevel) => {
+  const chooseLevel = (role: SessionRole, level: ThinkingLevel) => {
     if (busy || !levels || level === levels[role]) return;
     track.action("session_settings.thinking", "click", { role, level });
     void apply(
@@ -126,7 +122,7 @@ function ReasoningAndRoles({ sessionId, live }: { sessionId: string; live: boole
     );
   };
 
-  const setRoleModel = (field: "coordinator" | "implementer", name: string) => {
+  const setRoleModel = (field: SessionRole, name: string) => {
     if (!data || name === data[field]) return;
     track.action("session_settings.role", "click", { role: field });
     void apply(() => client.setRoleConfig({ sessionId, [field]: name }), () =>
@@ -141,13 +137,9 @@ function ReasoningAndRoles({ sessionId, live }: { sessionId: string; live: boole
   if (!live) return null;
   if (models.isPending) return <p className="muted">Loading settings…</p>;
   if (models.isError || !data) return <p className="error" role="alert">{errorMessage(models.error, "Couldn’t load models.")}</p>;
-  const shownReviewers = reviewers ?? data.reviewers;
-  const reviewersChanged =
-    reviewers !== null &&
-    (reviewers.length !== data.reviewers.length || reviewers.some((r) => !data.reviewers.includes(r)));
   // The levels follow the role's applied model(s): SetThinking targets those,
   // so the picker waits while a different model is chosen but not applied.
-  const thinkingPick = (role: ThinkingRole, title: string, supported: ThinkingLevel[], pending: boolean) => (
+  const thinkingPick = (role: SessionRole, title: string, supported: ThinkingLevel[], pending: boolean) => (
     <label className="settings-row">
       <span className="muted small">{pending ? "Reasoning · apply the model first" : "Reasoning"}</span>
       <ThinkingSelect
@@ -160,7 +152,7 @@ function ReasoningAndRoles({ sessionId, live }: { sessionId: string; live: boole
       />
     </label>
   );
-  const pendingModel = (field: "coordinator" | "implementer") => !!roleModels[field] && roleModels[field] !== data[field];
+  const pendingModel = (field: SessionRole) => !!roleModels[field] && roleModels[field] !== data[field];
 
   return (
     <>
@@ -197,44 +189,9 @@ function ReasoningAndRoles({ sessionId, live }: { sessionId: string; live: boole
         <button type="button" className="btn small" disabled={busy || !roleModels.implementer || roleModels.implementer === data.implementer} onClick={() => setRoleModel("implementer", roleModels.implementer!)}>
           Apply implementer model
         </button>
-        <fieldset className="settings-reviewers" disabled={busy}>
-          <legend>Reviewers</legend>
-          {roleModelChoices(data.models, data.reviewers).map((m) => (
-            <label key={m.name} className="check">
-              <input
-                type="checkbox"
-                checked={shownReviewers.includes(m.name)}
-                onChange={(e) =>
-                  setReviewers(
-                    e.target.checked ? [...shownReviewers, m.name] : shownReviewers.filter((r) => r !== m.name),
-                  )
-                }
-              />
-              {m.name}
-              {m.disabled ? " (disabled)" : ""}
-            </label>
-          ))}
-          {reviewersChanged && (
-            <div className="settings-actions">
-              <button type="button" className="btn ghost small" onClick={() => setReviewers(null)}>
-                Reset
-              </button>
-              <button
-                type="button"
-                className="btn primary small"
-                disabled={!reviewers?.length}
-                data-track="session_settings.reviewers"
-                onClick={() => void apply(() => client.setRoleConfig({ sessionId, reviewers: reviewers ?? [] }))}
-              >
-                Apply reviewers
-              </button>
-            </div>
-          )}
-        </fieldset>
-        {thinkingPick("reviewers", "Reviewers", levelsAnyOf(data.reviewers, data.models), reviewersChanged)}
         <p className="muted small">
           Changes apply to this session only, from its next turn; your defaults in Settings stay unchanged. Roles that share a model share its
-          reasoning level.
+          reasoning level. Reviewers are configured under <Link to={paths.settings("reviews")}>Code review</Link>.
         </p>
       </section>
     </>

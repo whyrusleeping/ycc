@@ -23,7 +23,7 @@ import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { MenuButton } from "../../ui/Menu";
 import { toast } from "../../ui/toast";
 import { track } from "../../app/analytics";
-import { levelsAnyOf, levelsNamed, parseThinking, roleModelChoices, type ThinkingLevel } from "../session/settings";
+import { levelsNamed, parseThinking, roleModelChoices, type ThinkingLevel } from "../session/settings";
 import { ThinkingSelect } from "../session/ThinkingSelect";
 import { budgetRows } from "../usage/model";
 import { openAnthropicLogin, openGoogleLogin, openOpenAILogin } from "./AnthropicLogin";
@@ -33,8 +33,8 @@ import { SECTION_ALIASES, SETTINGS_SECTIONS as SECTIONS } from "./sections";
 import { NotificationControls } from "../notify/NotifyControls";
 import { QuickRepliesForm } from "../quickReplies/QuickRepliesEditor";
 import { HealthPanel } from "../health/HealthPanel";
-import { draftFromConfig, modelStatus, pricingLine, rolesOf, sortedModels, toggleReviewer, upsertModelRequest } from "./models";
-import { draftFromTier, isRemovable, newTierDraft, tierBadge, tierPurpose, tierSummary, type TierDraft } from "./tiers";
+import { draftFromConfig, modelStatus, pricingLine, rolesOf, sortedModels, upsertModelRequest } from "./models";
+import { draftFromTier, isRemovable, newTierDraft, tierBadge, tierPurpose, tierReviewerModels, tierSummary, type TierDraft } from "./tiers";
 
 export const SETTINGS_INTENT = "settings";
 
@@ -247,17 +247,19 @@ type Role = "coordinator" | "implementer";
 const ROLE_TEXT = {
   coordinator: { title: "Main agent", hint: "Talks with you, plans, and writes the code in every session." },
   implementer: { title: "Implementer", hint: "Writes the code instead when work sessions hand it off (below)." },
-  reviewers: { title: "Reviewers", hint: "Check changes before they’re committed. Code review (next section) decides how many of them look at each change." },
 } as const;
 
-const THINKING_FIELD = { coordinator: "coordinatorThinking", implementer: "implementerThinking", reviewers: "reviewersThinking" } as const;
+const THINKING_FIELD = { coordinator: "coordinatorThinking", implementer: "implementerThinking" } as const;
 
 function RolesSection({ data }: { data: ModelsData }) {
   const qc = useQueryClient();
-  const { busy, error, setError, run } = useApply("settings.roles");
+  const { busy, error, run } = useApply("settings.roles");
   const [roleModels, setRoleModels] = useState<Partial<Record<Role, string>>>({});
   const enabled = data.models.filter((m) => !m.disabled);
-  const refresh = () => qc.invalidateQueries({ queryKey: queryKeys.models("") });
+  const refresh = async () => {
+    await qc.invalidateQueries({ queryKey: queryKeys.models("") });
+    await qc.invalidateQueries({ queryKey: queryKeys.reviewTiers });
+  };
   const setRole = (field: Role, name: string) => {
     if (name === data[field]) return;
     track.action("settings.role", "click", { role: field });
@@ -269,16 +271,6 @@ function RolesSection({ data }: { data: ModelsData }) {
         return next;
       });
     });
-  };
-  const toggle = (name: string) => {
-    const { next, error: why } = toggleReviewer(data.reviewers, name);
-    if (why) {
-      track.error("settings.roles", "invalid");
-      setError(why);
-      return;
-    }
-    track.action("settings.role", "click", { role: "reviewers" });
-    void run("reviewers", () => client.setRoleConfig({ sessionId: "", reviewers: next }), refresh);
   };
   // While a chosen model is unapplied, or any assignment is saving and
   // refreshing, a row's reasoning would target a model other than the one shown.
@@ -306,7 +298,7 @@ function RolesSection({ data }: { data: ModelsData }) {
     );
   };
   return (
-    <Section id="roles" title="Who does what" intro="Each job in a session can use a different model. New sessions use these choices.">
+    <Section id="roles" title="Who does what" intro="Each job in a session can use a different model. New sessions use these choices; reviewers are configured in Code review below.">
       {error && <p className="error settings-error" role="alert">{error}</p>}
       {enabled.length === 0 ? (
         <p className="muted">Add or enable a model above first.</p>
@@ -315,19 +307,6 @@ function RolesSection({ data }: { data: ModelsData }) {
           <RoleRow role="coordinator">
             {modelPick("coordinator")}
             <ReasoningPick data={data} role="coordinator" hold={hold("coordinator")} />
-          </RoleRow>
-          <RoleRow role="reviewers">
-            <fieldset className="settings-reviewers" disabled={!!busy}>
-              <legend className="sr-only">Reviewer models</legend>
-              {roleModelChoices(sortedModels(data.models), data.reviewers).map((m) => (
-                <label key={m.name} className="check">
-                  <input type="checkbox" checked={data.reviewers.includes(m.name)} onChange={() => toggle(m.name)} />
-                  {m.name}
-                  {m.disabled ? " (disabled)" : ""}
-                </label>
-              ))}
-            </fieldset>
-            <ReasoningPick data={data} role="reviewers" hold={busy ? "saving" : null} />
           </RoleRow>
           <RoleRow role="implementer">
             {modelPick("implementer")}
@@ -366,7 +345,7 @@ function ReasoningPick({ data, role, hold = null }: { data: ModelsData; role: ke
   // Optimistic: a picked level shows at once; a failure reverts it.
   const [pending, setPending] = useState<ThinkingLevel | null>(null);
   const current = parseThinking(data[THINKING_FIELD[role]]);
-  const supported = role === "reviewers" ? levelsAnyOf(data.reviewers, data.models) : levelsNamed(data[role], data.models);
+  const supported = levelsNamed(data[role], data.models);
   const choose = async (level: ThinkingLevel) => {
     if (busy || level === current) return;
     track.action("settings.thinking", "click", { role, level });
@@ -556,9 +535,11 @@ function ReviewTiersSection({ models }: { models: readonly ModelInfo[] }) {
 function ModelsSection({ data, onEdit }: { data: ModelsData; onEdit: (t: EditorTarget) => void }) {
   const qc = useQueryClient();
   const health = useHealth();
+  const tiers = useReviewTiers();
   const { busy, error, run } = useApply("settings.models");
   const [removing, setRemoving] = useState<string | null>(null);
-  const roles = { coordinator: data.coordinator, implementer: data.implementer, reviewers: data.reviewers };
+  const reviewerModels = useMemo(() => tierReviewerModels(tiers.data?.tiers ?? []), [tiers.data]);
+  const roles = { coordinator: data.coordinator, implementer: data.implementer, reviewers: reviewerModels };
   const toggleEnabled = async (m: ModelInfo) => {
     // Flip availability through the full record so nothing else changes.
     await run(
@@ -645,7 +626,7 @@ function ModelsSection({ data, onEdit }: { data: ModelsData; onEdit: (t: EditorT
                           label: "Remove…",
                           danger: true,
                           disabled: !!busy,
-                          title: assigned.length ? "Models assigned to a role can’t be removed" : undefined,
+                          title: assigned.length ? "Models assigned to a role or review tier can’t be removed" : undefined,
                           onSelect: () => setRemoving(m.name),
                         },
                       ]}
@@ -664,7 +645,7 @@ function ModelsSection({ data, onEdit }: { data: ModelsData; onEdit: (t: EditorT
       <ConfirmDialog
         open={removing !== null}
         title={`Remove ${removing}?`}
-        body={`Remove “${removing}” from the daemon and its ycc.toml? Models assigned to a role can’t be removed; usage history keeps its name.`}
+        body={`Remove “${removing}” from the daemon and its ycc.toml? Models assigned to a role or review tier can’t be removed; usage history keeps its name.`}
         confirmLabel="Remove model"
         danger
         action="settings.remove_model"

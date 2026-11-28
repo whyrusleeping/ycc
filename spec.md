@@ -1445,7 +1445,9 @@ separate measured value and anchors subsequent growth estimates when available, 
 remains cumulative per token class. Media estimates are explicitly uncertain: dimensions use rough
 provider-shaped pixel/tile formulas, while undecodable or remote media use byte-size/placeholders;
 model tokenizers, image detail/resizing, and document page processing can differ substantially.
-Roles select a coordinator, implementer, and reviewer models. Several logical
+Roles select a coordinator and implementer model; review tiers (§13.1) are the single source of truth
+for reviewers (optional legacy `roles.reviewers` entries remain supported only as fallback defaults
+for un-overridden built-in tiers). Several logical
 models may share one endpoint/credential while selecting different model ids. Config is discovered workspace-first and otherwise from the user config directory; the
 active files are not merged. Optional `[transport]` fields `response_header_seconds` (default 60:
 a streaming model request that gets no response headers in time fails as a retryable stall),
@@ -1512,7 +1514,8 @@ disabled without deleting its connection, credential reference, pricing, reasoni
 references. Disabled models remain visible in backend settings but are omitted from new model and
 role choices, and explicit attempts to construct or select one for new inference fail clearly;
 already-constructed live clients are not torn down by the toggle. Removing a model still referenced
-by a role is rejected. Provider model discovery is only a listing probe; settings clients separately
+by a role or review tier is rejected (pruning any unused legacy `roles.reviewers` reference once no
+effective tier depends on it). Provider model discovery is only a listing probe; settings clients separately
 offer a real model test that sends one small, bounded, potentially billed inference request using the
 current unsaved model draft. Draft tests resolve credentials daemon-side, do not install or persist
 the draft, and report provider authentication/request failures as diagnostics rather than confusing
@@ -1526,8 +1529,10 @@ than a prohibition: every reviewer still checks the acceptance criteria and repo
 outside its assigned specialty.
 
 The built-in tiers are `self-review`, `standard`, and `comprehensive`. Self-review spawns no
-reviewer agent, standard uses the first configured reviewer and is the default, and comprehensive
-fans out to all configured reviewers. Projects may override them or add named tiers. The legacy
+reviewer agent; un-overridden `standard` (the default) uses the first legacy `roles.reviewers` entry
+or falls back to the coordinator model, and un-overridden `comprehensive` fans out to all legacy
+`roles.reviewers` entries (or the coordinator model). Projects and settings clients override them or
+add named tiers directly, so reviewers are configured in one place. The legacy
 names `simple`, `single-opus`, and `high-powered` remain accepted as aliases for those respective
 built-ins, but effective listings and new persisted edits use canonical names. An invalid configured
 tier is rejected; a stale tier name at runtime falls back visibly to the configured default, then to

@@ -236,8 +236,8 @@ function TierEditor({
               + Add reviewer
             </button>
             <p className="muted small">
-              One reviewer per slot; a model may appear several times with different focuses. A slot’s thinking overrides the reviewers’
-              level for that slot only.
+              One reviewer per slot; a model may appear several times with different focuses. Leaving thinking on Inherit uses that
+              model’s own default level.
             </p>
           </fieldset>
         </>

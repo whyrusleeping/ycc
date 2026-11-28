@@ -374,15 +374,3 @@ export function modelStatus(check: HealthCheck | undefined): ModelStatus {
       return { label: "not checked", tone: "muted" };
   }
 }
-
-/**
- * Toggle a default reviewer. The final reviewer cannot be removed: an empty
- * list means "leave unchanged" on the wire.
- */
-export function toggleReviewer(current: readonly string[], name: string): { next: string[]; error: string | null } {
-  if (current.includes(name)) {
-    if (current.length <= 1) return { next: [...current], error: "At least one reviewer must remain selected." };
-    return { next: current.filter((r) => r !== name), error: null };
-  }
-  return { next: [...current, name], error: null };
-}

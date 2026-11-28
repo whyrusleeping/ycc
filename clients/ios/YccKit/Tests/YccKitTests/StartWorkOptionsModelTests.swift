@@ -86,58 +86,38 @@ final class StartWorkOptionsModelTests: XCTestCase {
     func testThinkingPicksApplyToTheStartedSession() async {
         let (model, source) = await makeModel()
         XCTAssertEqual(model.defaultThinking(for: .coordinator), .medium)
-        XCTAssertEqual(model.defaultThinking(for: .reviewers), .low)
         model.implementer = "c"
         model.chooseThinking(.max, for: .coordinator)
         model.chooseThinking(.off, for: .implementer)
-        model.chooseThinking(.xhigh, for: .reviewers)
         model.separateWorkstream = true
         let started = await model.start()
         XCTAssertEqual(started, StartedWork(sessionID: "s_ws", roleError: nil))
         XCTAssertEqual(source.spawnArgs?.thinking, "max")
         XCTAssertNil(model.defaultThinking(for: .implementer), "a changed model's default level is unknown")
-        XCTAssertEqual(source.calls, ["role", "thinking:implementer", "thinking:reviewers"])
-        XCTAssertEqual(source.thinkingCalls.map(\.sessionId), ["s_ws", "s_ws"])
-        XCTAssertEqual(source.thinkingCalls.map(\.level), ["off", "xhigh"])
+        XCTAssertEqual(source.calls, ["role", "thinking:implementer"])
+        XCTAssertEqual(source.thinkingCalls.map(\.sessionId), ["s_ws"])
+        XCTAssertEqual(source.thinkingCalls.map(\.level), ["off"])
     }
 
     /// The daemon keeps one level per model, so a pick reaches every role
     /// sharing the model; the last pick is what all of them show and run.
     func testPickReachesRolesSharingTheModel() async {
         let (model, source) = await makeModel()
-        model.chooseThinking(.high, for: .reviewers) // "b"
-        model.toggleReviewer("a") // reviewers now share "a" with the coordinator and implementer
-        XCTAssertEqual(model.reviewersThinking, .high)
-        model.chooseThinking(.low, for: .coordinator) // "a", shared with implementer and reviewers
+        model.chooseThinking(.low, for: .coordinator) // "a", shared with implementer
         XCTAssertEqual(model.implementerThinking, .low)
-        XCTAssertEqual(model.reviewersThinking, .low)
         XCTAssertNil(model.thinkingConflict)
         _ = await model.start()
         XCTAssertEqual(source.startThinking, "low")
-        XCTAssertEqual(source.thinkingCalls.map(\.level), ["low", "low"])
+        XCTAssertEqual(source.thinkingCalls.map(\.level), ["low"])
     }
 
     func testModelChangeAdoptsTheSharedModelsPick() async {
         let (model, _) = await makeModel()
-        model.chooseThinking(.medium, for: .reviewers) // "b" only
+        model.implementer = "b"
+        model.chooseThinking(.medium, for: .implementer) // "b" only
         XCTAssertNil(model.coordinatorThinking)
         model.coordinator = "b"
         XCTAssertEqual(model.coordinatorThinking, .medium)
-    }
-
-    func testConflictingPicksOnASharedModelBlockStarting() async {
-        let (model, _) = await makeModel()
-        model.implementer = "b"
-        model.chooseThinking(.high, for: .implementer) // also reviewers ("b")
-        model.chooseThinking(.low, for: .coordinator) // "a" alone
-        XCTAssertNil(model.thinkingConflict)
-        // A new reviewer set sharing both models now carries two levels.
-        model.toggleReviewer("a")
-        XCTAssertNotNil(model.thinkingConflict)
-        XCTAssertFalse(model.canStart)
-        model.chooseThinking(.high, for: .reviewers)
-        XCTAssertNil(model.thinkingConflict)
-        XCTAssertTrue(model.canStart)
     }
 
     func testModelChangeMovesThinkingToASupportedLevel() async {
@@ -155,7 +135,8 @@ final class StartWorkOptionsModelTests: XCTestCase {
     func testThinkingFailureStillReportsTheStartedSession() async {
         let (model, source) = await makeModel()
         source.thinkingError = YccError.rpc(message: "bad level")
-        model.chooseThinking(.high, for: .reviewers)
+        model.implementer = "b"
+        model.chooseThinking(.high, for: .implementer)
         let started = await model.start()
         XCTAssertEqual(source.startThinking, "")
         XCTAssertEqual(started, StartedWork(sessionID: "s_new", roleError: "bad level"))
@@ -173,15 +154,16 @@ final class StartWorkOptionsModelTests: XCTestCase {
         XCTAssertEqual(source.roleCalls.count, 1)
         XCTAssertEqual(source.roleCalls.first?.sessionId, "s_ws")
         XCTAssertEqual(source.roleCalls.first?.implementer, "c")
-        XCTAssertEqual(source.roleCalls.first?.reviewers, [], "unchanged reviewers stay untouched")
+        XCTAssertEqual(source.roleCalls.first?.reviewers, [], "reviewers stay untouched")
     }
 
     func testRoleFailureStillReportsTheStartedSession() async {
         let (model, source) = await makeModel()
         source.roleError = YccError.rpc(message: "unknown model")
-        model.toggleReviewer("c")
+        model.implementer = "c"
         let started = await model.start()
-        XCTAssertEqual(source.roleCalls.first?.reviewers, ["b", "c"])
+        XCTAssertEqual(source.roleCalls.first?.implementer, "c")
+        XCTAssertEqual(source.roleCalls.first?.reviewers, [])
         XCTAssertEqual(started, StartedWork(sessionID: "s_new", roleError: "unknown model"))
     }
 }

@@ -1779,13 +1779,17 @@ func (s *Session) resolveReviewTier(requested string) orchestrator.ReviewPlan {
 	return plan
 }
 
-// currentReviewers is the session's live reviewer role assignment expressed as
-// plain (unfocused) reviewer slots — the fallback whenever a tier names no
-// reviewers of its own.
+// currentReviewers is the session's live reviewer fallback expressed as plain
+// (unfocused) reviewer slots — used only if a tier names no reviewers of its
+// own or none of its models can be built.
 func (s *Session) currentReviewers() []config.ResolvedReviewer {
 	s.mu.Lock()
 	names := append([]string(nil), s.reviewers...)
+	coord := s.coordinator
 	s.mu.Unlock()
+	if len(names) == 0 && coord != "" {
+		names = []string{coord}
+	}
 	out := make([]config.ResolvedReviewer, 0, len(names))
 	for _, n := range names {
 		out = append(out, config.ResolvedReviewer{Label: n, Model: n})

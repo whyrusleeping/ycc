@@ -92,20 +92,19 @@ final class SessionSettingsModelTests: XCTestCase {
 
     // MARK: - Role config
 
-    func testApplyRoleConfigSendsFullSelection() async {
+    func testApplyRoleConfigSendsCoordinatorAndImplementerOnly() async {
         let source = MockSettingsSource()
         source.response = listModelsResponse()
         let model = SessionSettingsModel(source: source, sessionId: "s1")
         await model.load()
 
         model.coordinator = "gpt"
-        model.toggleReviewer("claude") // add
         await model.applyRoleConfig()
 
         XCTAssertEqual(source.roleArgs?.sessionId, "s1")
         XCTAssertEqual(source.roleArgs?.coordinator, "gpt")
         XCTAssertEqual(source.roleArgs?.implementer, "gpt")
-        XCTAssertEqual(source.roleArgs?.reviewers, ["glm", "claude"])
+        XCTAssertEqual(source.roleArgs?.reviewers, [])
     }
 
     func testToggleReviewerAddsAndRemoves() async {

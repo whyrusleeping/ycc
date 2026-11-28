@@ -19,7 +19,6 @@ import {
   suggestName,
   testModelRequest,
   toggleThinkingLevel,
-  toggleReviewer,
   upsertModelRequest,
   validateDraft,
   type ModelDraft,
@@ -34,6 +33,7 @@ import {
   tierBadge,
   tierPayload,
   tierProblem,
+  tierReviewerModels,
 } from "../src/features/settings/tiers";
 import {
   callbackProblem,
@@ -152,10 +152,13 @@ describe("model drafts", () => {
     expect(pricingLine(create(ModelInfoSchema, { priced: true, priceInput: 3, priceOutput: 15 }))).toBe("$3 in · $15 out /Mtok");
   });
 
-  it("never removes the final default reviewer", () => {
-    expect(toggleReviewer(["a"], "a")).toEqual({ next: ["a"], error: expect.stringMatching(/At least one/) });
-    expect(toggleReviewer(["a", "b"], "a")).toEqual({ next: ["b"], error: null });
-    expect(toggleReviewer(["a"], "b")).toEqual({ next: ["a", "b"], error: null });
+  it("collects distinct reviewer models from non-self-review tiers", () => {
+    const list = [
+      create(ReviewTierInfoSchema, { name: "self-review", strategy: "coordinator", models: ["ignored"] }),
+      create(ReviewTierInfoSchema, { name: "standard", models: ["a"] }),
+      create(ReviewTierInfoSchema, { name: "comprehensive", reviewers: [{ name: "r1", model: "a" }, { name: "r2", model: "b" }] }),
+    ];
+    expect(tierReviewerModels(list)).toEqual(["a", "b"]);
   });
 });
 

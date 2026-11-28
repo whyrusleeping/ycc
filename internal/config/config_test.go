@@ -586,13 +586,13 @@ func TestSaveRejectsInvalidConfigWithoutWriting(t *testing.T) {
 		t.Fatalf("Save wrote a file for an invalid config (err=%v)", err)
 	}
 
-	// Empty reviewers list is also invalid.
+	// Missing implementer role is also invalid.
 	bad2 := &Config{
 		Models: map[string]Model{"a": {Backend: "anthropic"}},
-		Roles:  Roles{Coordinator: "a", Implementer: "a"},
+		Roles:  Roles{Coordinator: "a"},
 	}
 	if err := Save(path, bad2); err == nil {
-		t.Fatal("expected Save to reject config with empty reviewers")
+		t.Fatal("expected Save to reject config with empty implementer")
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatalf("Save wrote a file for an invalid config (err=%v)", err)
@@ -684,6 +684,66 @@ func TestRemoveModel(t *testing.T) {
 	// Removing a missing model errors.
 	if err := reg.RemoveModel("nope", false); err == nil {
 		t.Fatal("expected error removing unknown model")
+	}
+}
+
+func TestRemoveModelReviewTierReferencesAndLegacyPruning(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ycc.toml")
+	cfg := Config{
+		Models: map[string]Model{
+			"coord": {Backend: "anthropic", Model: "claude-opus-4-6"},
+			"rev":   {Backend: "openai", Model: "gpt-5"},
+			"alt":   {Backend: "openai", Model: "gpt-5-mini"},
+		},
+		Roles: Roles{Coordinator: "coord", Implementer: "coord", Reviewers: []string{"rev"}},
+	}
+	reg := NewRegistry(&cfg)
+	reg.SetPath(path)
+
+	// Built-in standard/comprehensive currently inherit "rev" from legacy roles.reviewers.
+	err := reg.RemoveModel("rev", true)
+	if err == nil {
+		t.Fatal("expected error removing model referenced by built-in tiers")
+	}
+	if !strings.Contains(err.Error(), "standard") || !strings.Contains(err.Error(), "comprehensive") {
+		t.Fatalf("error %q should name referencing review tiers", err)
+	}
+
+	// Once both built-in tiers explicitly point at "alt", removing "rev" must
+	// succeed even though legacy roles.reviewers still listed it, and the saved
+	// config must reload cleanly.
+	if err := reg.UpsertReviewTier("standard", ReviewTier{Models: []string{"alt"}}); err != nil {
+		t.Fatalf("UpsertReviewTier(standard): %v", err)
+	}
+	if err := reg.UpsertReviewTier("comprehensive", ReviewTier{Reviewers: []Reviewer{{Name: "deep", Model: "alt"}}}); err != nil {
+		t.Fatalf("UpsertReviewTier(comprehensive): %v", err)
+	}
+	if err := reg.RemoveModel("rev", true); err != nil {
+		t.Fatalf("RemoveModel(rev) once replaced in tiers: %v", err)
+	}
+	if reg.Has("rev") {
+		t.Fatal("rev should be removed")
+	}
+	loaded, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load after removing legacy reviewer model: %v", err)
+	}
+	if len(loaded.Roles.Reviewers) != 0 {
+		t.Fatalf("persisted roles.reviewers = %v, want empty", loaded.Roles.Reviewers)
+	}
+
+	// Removing "alt" is now rejected because explicit tiers reference it.
+	err = reg.RemoveModel("alt", true)
+	if err == nil || !strings.Contains(err.Error(), "standard") {
+		t.Fatalf("RemoveModel(alt) err = %v, want review tier reference", err)
+	}
+
+	// Reverting standard with empty roles.reviewers falls back cleanly to coordinator.
+	if err := reg.RemoveReviewTier("standard"); err != nil {
+		t.Fatalf("RemoveReviewTier(standard): %v", err)
+	}
+	if got := reg.ReviewTier("standard"); len(got.Reviewers) != 1 || got.Reviewers[0].Model != "coord" {
+		t.Fatalf("reverted standard with empty roles.reviewers = %+v, want [coord]", got.Reviewers)
 	}
 }
 

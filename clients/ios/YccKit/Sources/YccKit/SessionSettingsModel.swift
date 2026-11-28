@@ -124,7 +124,6 @@ public final class SessionSettingsModel {
     // corresponding picker back to reality rather than lie about the state.
     private var committedCoordinator = ""
     private var committedImplementer = ""
-    private var committedReviewers: [String] = []
 
     public init(source: SessionSettingsSource, sessionId: String) {
         self.source = source
@@ -147,7 +146,6 @@ public final class SessionSettingsModel {
             reviewers = response.reviewers
             committedCoordinator = response.coordinator
             committedImplementer = response.implementer
-            committedReviewers = response.reviewers
             applyThinking(from: response)
             errorMessage = nil
         } catch {
@@ -210,16 +208,14 @@ public final class SessionSettingsModel {
                 sessionId: self.sessionId,
                 coordinator: self.coordinator,
                 implementer: self.implementer,
-                reviewers: self.reviewers)
+                reviewers: [])
             await self.refreshThinking()
         } onSuccess: {
             self.committedCoordinator = self.coordinator
             self.committedImplementer = self.implementer
-            self.committedReviewers = self.reviewers
         } onFailure: {
             self.coordinator = self.committedCoordinator
             self.implementer = self.committedImplementer
-            self.reviewers = self.committedReviewers
         }
     }
 
