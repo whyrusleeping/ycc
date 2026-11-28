@@ -43,6 +43,7 @@ struct ScopeChipBar: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
             }
+            .fadesAtHorizontalSafeArea()
             // A scope chosen elsewhere (drawer, deep link, new chat) may sit
             // off-screen; bring it into view.
             .onAppear { proxy.scrollTo(model.selectedProject ?? Self.recentID, anchor: .center) }

@@ -120,8 +120,10 @@ public enum ToolPreview {
 
     /// Collapse whitespace to a single line and cap the length, so a heredoc or
     /// a multi-line commit message can't blow up the row. Also used for the
-    /// collapsed one-line preview of a reasoning block.
-    public static func oneLine(_ value: String, limit: Int = 90) -> String {
+    /// collapsed one-line preview of a reasoning block. The cap only bounds the
+    /// work; the row truncates the line to its width, so the cap must exceed
+    /// what fits in the widest row.
+    public static func oneLine(_ value: String, limit: Int = 200) -> String {
         let single = value
             .split(whereSeparator: { $0.isNewline || $0 == "\t" })
             .joined(separator: " ")
@@ -130,7 +132,7 @@ public enum ToolPreview {
         return String(single.prefix(limit)) + "…"
     }
 
-    private static func condense(_ value: String, limit: Int = 90) -> String {
-        oneLine(value, limit: limit)
+    private static func condense(_ value: String) -> String {
+        oneLine(value)
     }
 }

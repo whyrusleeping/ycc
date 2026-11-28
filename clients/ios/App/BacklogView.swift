@@ -797,6 +797,7 @@ private struct BacklogBoard: View {
         .contentMargins(.vertical, 10, for: .scrollContent)
         .scrollTargetBehavior(.viewAligned)
         .scrollPosition(id: $focusedLane, anchor: .leading)
+        .fadesAtHorizontalSafeArea()
         .background(Color(.systemGroupedBackground))
         .background {
             GeometryReader { geometry in

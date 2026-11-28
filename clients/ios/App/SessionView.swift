@@ -232,6 +232,10 @@ struct SessionView: View {
     private let focusTasks: [String]
     private static let bottomAnchor = "transcript-bottom"
     private static let transcriptCoordinateSpace = "transcript-scroll"
+    /// The widest the transcript and the input bar below it get (about 720 pt
+    /// of text inside the transcript's 16 pt margins), centred, so lines stay
+    /// readable on a wide display. Phones are narrower and never reach it.
+    private static let columnWidth: CGFloat = 752
     private static let dragQuietPeriod: TimeInterval = 0.35
     private static let dragActivityStalePeriod: TimeInterval = 1.0
     /// How close to the top of the mounted history (points) scrolling must
@@ -608,6 +612,8 @@ struct SessionView: View {
             }
             inputBar
         }
+        .frame(maxWidth: Self.columnWidth)
+        .frame(maxWidth: .infinity)
         // Ride the keyboard by measured overlap (KeyboardObserver) rather than
         // the automatic keyboard safe area — see `.ignoresSafeArea(.keyboard)`
         // above. Padding sits *inside* the bar background so the material
@@ -740,7 +746,10 @@ struct SessionView: View {
                 banner("Waiting on background jobs — resumes when they finish",
                        systemImage: "hourglass", tint: Theme.info)
             case .idle:
-                banner("Session idle", systemImage: "moon.zzz.fill", tint: .secondary)
+                // Only a status line; while typing, the transcript needs the room.
+                if !composerFocused {
+                    banner("Session idle", systemImage: "moon.zzz.fill", tint: .secondary)
+                }
             case .error(let message, let retryable):
                 let retryAction: (title: String, run: () -> Void)? =
                     retryable ? ("Retry", {
@@ -1091,6 +1100,8 @@ struct SessionView: View {
                     }
             }
             .padding()
+            .frame(maxWidth: Self.columnWidth)
+            .frame(maxWidth: .infinity)
             // Content growth below leaves this top edge fixed while unpinned;
             // user scrolling changes it. That lets the reconciler distinguish a
             // deliberate scroll away from streaming layout growth.
@@ -2377,7 +2388,7 @@ struct TranscriptRowView: View, Equatable {
                 title: "Thinking",
                 systemImage: "brain",
                 tint: .secondary,
-                preview: ToolPreview.oneLine(text, limit: 70),
+                preview: ToolPreview.oneLine(text),
                 detail: text,
                 detailIsAside: true,
                 loadDetail: detailLoader

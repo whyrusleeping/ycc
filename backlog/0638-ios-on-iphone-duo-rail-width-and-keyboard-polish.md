@@ -1,7 +1,7 @@
 ---
 id: "0638"
 title: 'iOS on iPhone Duo: rail, width and keyboard polish'
-status: todo
+status: done
 priority: 3
 created: "2026-11-28"
 updated: "2026-11-28"
@@ -10,6 +10,7 @@ spec_refs: []
 ---
 
 ## Description
+
 Status: proposed; nothing implemented. Smaller findings from the 2026-11-28 iPhone Duo simulator review (harness and screenshots in untracked `.ycc/tmp/duo/`). Independent of the two-pane layout task proposed the same day; items 2 and 3 matter less once that lands.
 
 On the Duo the status items and toolbar buttons form a vertical rail on the trailing edge (84 pt safe-area inset) on the cover display and on the inner display in landscape.
@@ -25,4 +26,8 @@ On the Duo the status items and toolbar buttons form a vertical rail on the trai
 
 - [ ] Each item fixed or dropped with a reason, checked on both Duo displays and an ordinary iPhone simulator.
 
-## Work log
+## Outcome
+
+Items 1–5 fixed, item 6 dropped. (1) The home chip row and the backlog board are masked to the horizontal safe area with a 12 pt fade on a side that has an inset, so nothing draws under the rail; edges without an inset are unchanged. (2) The transcript and input bar are capped at a 752 pt centred column; tool and Thinking previews are cut by the row's width instead of at 90/70 characters. (3) The project pickers rest at half the available height but at least 450 pt, which shows four rows on both Duo displays (ordinary iPhone: 13 pt taller than before). (4) The "Session idle" line hides while the composer has focus. (5) Connect: Return moves Name→URL→token and connects from the token field; the focused row, and Connect from the token field, scroll above the keyboard. (6) Dropped: cover margins are 16 pt as on other iPhones and a width rule would also hit 375 pt phones for a 2–4% gain. Verified on the iPhone Duo simulator (cover, cover landscape, inner landscape and portrait) and an iPhone 18 Pro simulator in portrait; app tests and 715 YccKit tests pass; 0636 behaviour re-checked. Not verified: ordinary iPhone in landscape, where the two scrollers now fade at the side insets; a long Bash command row (the mock model only issues short ones).
+
+Commit: iOS: iPhone Duo polish for the status rail, wide transcripts, pickers, keyboard and connect screen

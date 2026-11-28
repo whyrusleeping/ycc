@@ -17,9 +17,9 @@ final class ToolPreviewTests: XCTestCase {
     }
 
     func testOverlongArgumentsAreTruncated() {
-        let command = String(repeating: "x", count: 200)
+        let command = String(repeating: "x", count: 500)
         let summary = ToolPreview.summary(tool: "Bash", args: #"{"command":"\#(command)"}"#)
-        XCTAssertEqual(summary.count, 91)
+        XCTAssertEqual(summary.count, 201)
         XCTAssertTrue(summary.hasSuffix("…"))
     }
 

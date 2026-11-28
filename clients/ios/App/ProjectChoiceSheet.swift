@@ -72,7 +72,7 @@ struct ProjectChoiceSheet: View {
             }
             .safeAreaInset(edge: .bottom) { actionBar }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.custom(PickerDetent.self), .large])
         .presentationDragIndicator(.visible)
         .trackedFlow(flow)
     }
@@ -146,5 +146,15 @@ struct ProjectChoiceSheet: View {
         guard project.hasGit else { return nil }
         let parts = [project.git.branch, gitSyncBadge(project.git) ?? ""].filter { !$0.isEmpty }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+}
+
+/// The sheet's resting height: half the available height, as `.medium`, but
+/// not less than shows four rows above the action button. On a short display
+/// (a foldable's cover, or its inner display in landscape) `.medium` showed
+/// three, and dragging the list there resizes the sheet instead of scrolling.
+private struct PickerDetent: CustomPresentationDetent {
+    static func height(in context: Context) -> CGFloat? {
+        min(context.maxDetentValue, max(context.maxDetentValue * 0.5, 450))
     }
 }

@@ -16,90 +16,125 @@ struct ConnectView: View {
     @State private var token = ""
     @State private var errorMessage: String?
     @State private var isConnecting = false
-    @FocusState private var tokenFocused: Bool
+    @FocusState private var focus: Row?
+
+    /// The form's text fields (focusable) and the Connect button, as scroll
+    /// targets.
+    private enum Row: Hashable { case name, url, token, connect }
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    brandHeader
-                        .listRowBackground(Color.clear)
-                        .listRowInsets(EdgeInsets(top: 24, leading: 16, bottom: 20, trailing: 16))
-                }
+            ScrollViewReader { proxy in
+                Form {
+                    Section {
+                        brandHeader
+                            .listRowBackground(Color.clear)
+                            .listRowInsets(EdgeInsets(top: 24, leading: 16, bottom: 20, trailing: 16))
+                    }
 
-                if !model.store.profiles.isEmpty {
-                    Section("Saved servers") {
-                        ForEach(model.store.profiles) { profile in
-                            Button {
-                                name = profile.name
-                                baseURL = profile.baseURL.absoluteString
-                                token = model.store.token(for: profile.id) ?? ""
-                                tokenFocused = token.isEmpty
-                            } label: {
-                                HStack {
-                                    // Color.primary/.secondary, not the
-                                    // hierarchical styles: inside a Form button
-                                    // those resolve to the accent tint.
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(profile.name)
-                                            .foregroundStyle(Color.primary)
-                                        Text(profile.baseURL.absoluteString)
-                                            .font(.caption.monospaced())
-                                            .foregroundStyle(Color.secondary)
-                                            .lineLimit(1)
-                                            .truncationMode(.middle)
+                    if !model.store.profiles.isEmpty {
+                        Section("Saved servers") {
+                            ForEach(model.store.profiles) { profile in
+                                Button {
+                                    name = profile.name
+                                    baseURL = profile.baseURL.absoluteString
+                                    token = model.store.token(for: profile.id) ?? ""
+                                    focus = token.isEmpty ? .token : nil
+                                } label: {
+                                    HStack {
+                                        // Color.primary/.secondary, not the
+                                        // hierarchical styles: inside a Form button
+                                        // those resolve to the accent tint.
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(profile.name)
+                                                .foregroundStyle(Color.primary)
+                                            Text(profile.baseURL.absoluteString)
+                                                .font(.caption.monospaced())
+                                                .foregroundStyle(Color.secondary)
+                                                .lineLimit(1)
+                                                .truncationMode(.middle)
+                                        }
+                                        Spacer()
+                                        Image(systemName: "arrow.up.left.circle")
+                                            .foregroundStyle(.tint)
                                     }
-                                    Spacer()
-                                    Image(systemName: "arrow.up.left.circle")
-                                        .foregroundStyle(.tint)
                                 }
                             }
                         }
                     }
-                }
 
-                Section {
-                    TextField("Name (optional)", text: $name)
-                        .textInputAutocapitalization(.never)
-                    TextField("http://daemon.tailnet:7777", text: $baseURL)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .keyboardType(.URL)
-                    SecureField("Bearer token", text: $token)
-                        .focused($tokenFocused)
-                } header: {
-                    Text("Server")
-                } footer: {
-                    Text("The address of a `ycc daemon`, reachable over your tailnet or VPN, plus its bearer token.")
-                }
-
-                if let errorMessage {
                     Section {
-                        Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
-                            .foregroundStyle(Theme.danger)
-                            .font(.callout)
-                    }
-                }
-
-                Section {
-                    Button(action: connect) {
-                        HStack {
-                            Spacer()
-                            if isConnecting {
-                                ProgressView()
-                            } else {
-                                Text("Connect").fontWeight(.semibold)
+                        TextField("Name (optional)", text: $name)
+                            .textInputAutocapitalization(.never)
+                            .focused($focus, equals: .name)
+                            .submitLabel(.next)
+                            .onSubmit { focus = .url }
+                            .id(Row.name)
+                        TextField("http://daemon.tailnet:7777", text: $baseURL)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .keyboardType(.URL)
+                            .focused($focus, equals: .url)
+                            .submitLabel(.next)
+                            .onSubmit { focus = .token }
+                            .id(Row.url)
+                        SecureField("Bearer token", text: $token)
+                            .focused($focus, equals: .token)
+                            .submitLabel(.go)
+                            .onSubmit {
+                                if isValidInput && !isConnecting { connect() }
                             }
-                            Spacer()
+                            .id(Row.token)
+                    } header: {
+                        Text("Server")
+                    } footer: {
+                        Text("The address of a `ycc daemon`, reachable over your tailnet or VPN, plus its bearer token.")
+                    }
+
+                    if let errorMessage {
+                        Section {
+                            Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
+                                .foregroundStyle(Theme.danger)
+                                .font(.callout)
                         }
                     }
-                    .disabled(isConnecting || !isValidInput)
+
+                    Section {
+                        Button(action: connect) {
+                            HStack {
+                                Spacer()
+                                if isConnecting {
+                                    ProgressView()
+                                } else {
+                                    Text("Connect").fontWeight(.semibold)
+                                }
+                                Spacer()
+                            }
+                        }
+                        .disabled(isConnecting || !isValidInput)
+                        .id(Row.connect)
+                    }
+                    .listRowBackground(isValidInput && !isConnecting ? Theme.accentFill : Color(.tertiarySystemFill))
+                    .foregroundStyle(isValidInput && !isConnecting ? Theme.onAccentFill : Color.secondary)
                 }
-                .listRowBackground(isValidInput && !isConnecting ? Theme.accentFill : Color(.tertiarySystemFill))
-                .foregroundStyle(isValidInput && !isConnecting ? Theme.onAccentFill : Color.secondary)
+                // The form's own keyboard avoidance only brings the field's text
+                // to the keyboard's edge, and not again when the next field's
+                // keyboard is taller. Once the keyboard settles, show the whole
+                // focused row; from the token field, show Connect below it too.
+                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+                    revealFocusedRow(proxy)
+                }
+                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidChangeFrameNotification)) { _ in
+                    revealFocusedRow(proxy)
+                }
             }
             .navigationBarTitleDisplayMode(.inline)
         }
+    }
+
+    private func revealFocusedRow(_ proxy: ScrollViewProxy) {
+        guard let focus else { return }
+        withAnimation { proxy.scrollTo(focus == .token ? Row.connect : focus) }
     }
 
     /// The app's mark and a one-line explanation of what this screen is for.
