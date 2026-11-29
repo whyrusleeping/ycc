@@ -1483,11 +1483,16 @@ private struct SessionCell<Content: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background {
                 if isSelected {
+                    // The marker is a pill inset from the cell's edges: a
+                    // full-height edge bar got clipped by the section card's
+                    // rounded corners on the first and last rows.
                     Color.accentColor.opacity(0.14)
                         .overlay(alignment: .leading) {
-                            Rectangle()
+                            Capsule()
                                 .fill(Color.accentColor)
-                                .frame(width: 3)
+                                .frame(width: 4)
+                                .padding(.vertical, 14)
+                                .padding(.leading, 5)
                         }
                 }
                 if isRunning { RunningGlow(isFirst: isFirst, isLast: isLast) }
