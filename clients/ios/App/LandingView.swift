@@ -121,7 +121,7 @@ struct LandingView: View {
 
     /// Regular width and height: the iPhone Duo's inner display. The session
     /// list moves into a sidebar beside the open screen, and the sidebar takes
-    /// over the drawer and the scope chips. A regular-width iPhone in landscape
+    /// over the drawer. A regular-width iPhone in landscape
     /// (compact height) keeps the phone layout.
     private var twoPane: Bool {
         horizontalSizeClass == .regular && verticalSizeClass == .regular
@@ -548,10 +548,11 @@ struct LandingView: View {
     }
 
     /// The scoped session list with its toolbar: the phone stack's root, or
-    /// the two-pane sidebar's session page (no scope chips: the workspace list
-    /// behind it picks the scope).
+    /// the two-pane sidebar's session page. Both carry the scope chips; the
+    /// sidebar's workspace list behind its page picks the scope too.
     private func home(inSidebar: Bool) -> some View {
-        Group {
+        let showsChips = model?.showsProjectFilter ?? false
+        return Group {
             if let model {
                 if let project = model.selectedProject, let search {
                     messageSearchable(model, project: project, search: search, inSidebar: inSidebar)
@@ -563,7 +564,7 @@ struct LandingView: View {
             }
         }
         .topBar {
-            if !inSidebar, let model, model.showsProjectFilter {
+            if let model, model.showsProjectFilter {
                 ScopeChipBar(model: model) { project, position in
                     // Tapping the selected chip again flips its scope
                     // between latest and live; another chip switches scope
@@ -584,10 +585,18 @@ struct LandingView: View {
         // Inline, not large: a large title expanding back on scroll-to-top
         // animates behind the pinned chip bar and the bar jumps down, so the
         // title flickers behind the toolbar buttons. The selected chip
-        // already names the scope. The sidebar has no chips, and its narrow
-        // bar leaves an inline title almost no room beside the buttons.
-        .navigationBarTitleDisplayMode(inSidebar ? .large : .inline)
+        // already names the scope. A sidebar without chips (a single
+        // project) keeps the large title: its narrow bar leaves an inline
+        // title almost no room beside the buttons.
+        .navigationBarTitleDisplayMode(inSidebar && !showsChips ? .large : .inline)
         .toolbar {
+            if inSidebar && showsChips {
+                // The chip row replaces the title: squeezed between the
+                // sidebar's buttons it truncated to a letter or two.
+                ToolbarItem(placement: .principal) {
+                    Color.clear.frame(width: 1, height: 1).accessibilityHidden(true)
+                }
+            }
             ToolbarItem(placement: .topBarLeading) {
                 Button {
                     if inSidebar {
@@ -705,9 +714,9 @@ struct LandingView: View {
                         Label("Workstreams", systemImage: "arrow.triangle.branch")
                     }
                 }
-                if inSidebar, let model {
-                    // The scope chip's second tap, which the sidebar has no
-                    // chips for.
+                if inSidebar, let model, !model.showsProjectFilter {
+                    // The scope chip's second tap, for a sidebar without
+                    // chips (a single project).
                     Divider()
                     Button {
                         Analytics.action("scope.toggle_live",

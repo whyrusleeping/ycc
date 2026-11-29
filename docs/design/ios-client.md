@@ -233,13 +233,15 @@ iPhone in landscape), keep the phone stack and drawer described above; the Duo's
 compact in both orientations.
 
 On a regular-by-regular display the home screen has two columns: a sidebar with the session list and
-a detail column with the open screen. The sidebar replaces both the drawer and the scope chip row.
-Its first page is the drawer's workspace list (Recent sessions, projects with their badges, Add
-project, Usage, Settings, Disconnect). Picking a scope pushes the scoped session list, whose
-Workspaces button (still badged with the loudest question or unread count) goes back. The list's
-toolbar and overflow menu stay the same; the overflow menu also switches between the latest and live
-views, which is what a second chip tap does on a phone. Everything the sidebar opens lands in the
-detail column: a session row, search hit, the loop status line, the backlog, overflow destinations,
+a detail column with the open screen. The sidebar replaces the drawer. Its first page is the drawer's
+workspace list (Recent sessions, projects with their badges, Add project, Usage, Settings,
+Disconnect). Picking a scope pushes the scoped session list, whose Workspaces button (still badged
+with the loudest question or unread count) goes back. The list keeps the phone's toolbar, overflow
+menu and scope chip row, so switching scope stays one tap; the chip row stands in for the title,
+which the narrow sidebar bar could only show truncated, and costs no more height than the large title
+did. With a single project (no chips) the overflow menu switches between the latest and live views
+instead. Everything the sidebar opens lands in the detail column: a session row, search hit, the
+loop status line, the backlog, overflow destinations,
 Usage and Settings each replace the detail stack (`HomeRouter.select`) rather than push or swap
 within it; new sessions and deep links land the same way. The detail column has a placeholder root
 and its first screen has no Back; drill-ins inside it (backlog → task, history → diff) push as
