@@ -34,6 +34,8 @@ struct LandingView: View {
     @State private var drawerOpen = false
     /// Whether the two-pane sidebar is shown beside the detail column.
     @State private var sidebarVisible = true
+    /// The shell is taller than wide (the inner display held upright).
+    @State private var isPortrait = false
     /// The two-pane sidebar's own stack: empty shows the workspace list (the
     /// drawer's contents), `.sessions` the scoped session list.
     @State private var sidebarPath: [SidebarPage] = [.sessions]
@@ -117,6 +119,7 @@ struct LandingView: View {
             }
         }
         .environment(router)
+        .onGeometryChange(for: Bool.self) { $0.size.height > $0.size.width } action: { isPortrait = $0 }
     }
 
     /// Regular width and height: the iPhone Duo's inner display. The session
@@ -130,6 +133,14 @@ struct LandingView: View {
     /// Whether the two-pane sidebar is currently on screen.
     private var showsSidebar: Bool {
         twoPane && sidebarVisible
+    }
+
+    /// In the two-pane layout in landscape, New chat sits in the detail
+    /// column's bar, which is the trailing rail there: within the right
+    /// hand's reach, and on screen while the sidebar is hidden. In portrait
+    /// that bar is the title's, so New chat stays in the sidebar's bar.
+    private var newChatInRail: Bool {
+        twoPane && !isPortrait
     }
 
     /// The session list is on screen: the root of the phone stack, or visible
@@ -500,6 +511,7 @@ struct LandingView: View {
             Group {
                 if twoPane {
                     detailPlaceholder
+                        .toolbar { railNewChat }
                 } else {
                     home(inSidebar: false)
                 }
@@ -529,11 +541,28 @@ struct LandingView: View {
                                 }
                             }
                         }
+                        railNewChat
                     }
             }
         }
         // Links inside a file viewer on this stack push the next file here.
         .environment(\.fileNavigator, FileNavigator { router.path.append(.file($0)) })
+    }
+
+    /// New chat in the trailing rail (see ``newChatInRail``), set apart from
+    /// the open screen's own buttons that follow it.
+    @ToolbarContentBuilder
+    private var railNewChat: some ToolbarContent {
+        if newChatInRail {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { beginNewSession() } label: {
+                    Label("New chat", systemImage: "square.and.pencil")
+                }
+            }
+            if #available(iOS 26.0, *) {
+                ToolbarSpacer(.fixed, placement: .topBarTrailing)
+            }
+        }
     }
 
     private var detailPlaceholder: some View {
@@ -628,9 +657,11 @@ struct LandingView: View {
                 }
             }
             projectDestinations(inSidebar: inSidebar)
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { beginNewSession() } label: {
-                    Label("New chat", systemImage: "square.and.pencil")
+            if !newChatInRail {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { beginNewSession() } label: {
+                        Label("New chat", systemImage: "square.and.pencil")
+                    }
                 }
             }
         }

@@ -17,6 +17,8 @@ struct SessionView: View {
     @Environment(HomeRouter.self) private var router
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.isCompactDetailBar) private var compactDetailToolbar
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     @State private var model: SessionViewModel
     @State private var composerFocused = false
@@ -68,6 +70,8 @@ struct SessionView: View {
     @State private var dragActivity = DragActivity()
     /// The content's width, which caps the title's (see `titleLabel`).
     @State private var contentWidth: CGFloat = 0
+    /// The trailing safe-area inset beside the content.
+    @State private var trailingInset: CGFloat = 0
     /// Geometry measured during layout. Nothing in `body` reads these, so they
     /// deliberately live outside view state: they are written from preference
     /// and GeometryReader callbacks, which run mid-layout, and a `@State` write
@@ -367,6 +371,7 @@ struct SessionView: View {
             // opaque bar its text bleeds through behind the status bar and title.
             .toolbarBackground(.visible, for: .navigationBar)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { contentWidth = $0 }
+            .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.trailing } action: { trailingInset = $0 }
             .toolbar { titleToolbar }
             .toolbar { trailingToolbar }
             .navigationDestination(item: $commitTarget) { target in
@@ -626,6 +631,7 @@ struct SessionView: View {
         }
         .frame(maxWidth: Self.columnWidth)
         .frame(maxWidth: .infinity)
+        .padding(.trailing, -railReach)
         // Ride the keyboard by measured overlap (KeyboardObserver) rather than
         // the automatic keyboard safe area — see `.ignoresSafeArea(.keyboard)`
         // above. Padding sits *inside* the bar background so the material
@@ -636,6 +642,21 @@ struct SessionView: View {
         .animation(.easeOut(duration: 0.25), value: composerFocused)
         .background(.bar)
     }
+
+    /// How far the bottom chrome runs into the trailing rail of the iPhone
+    /// Duo's inner display in landscape. The rail's buttons sit at its top, so
+    /// the input bar takes the free width below them, up to where the send
+    /// button lines up under them, while the bar is narrower than the column.
+    /// Not over the keyboard, which lifts the bar to just under the buttons.
+    private var railReach: CGFloat {
+        guard horizontalSizeClass == .regular, verticalSizeClass == .regular,
+              !(composerFocused && keyboard.overlap > 0) else { return 0 }
+        return max(0, min(trailingInset - Self.railSendMargin, Self.columnWidth - contentWidth))
+    }
+
+    /// The bottom chrome's trailing edge, from the screen edge, that centres
+    /// the send button under the rail's buttons.
+    private static let railSendMargin: CGFloat = 23
 
     /// The transcript stream gave up (a server error that kept repeating, a
     /// terminal status, a failed load): say why and offer a fresh start.

@@ -250,6 +250,14 @@ so diffs, backlog lanes, and transcripts can use the full inner display width; r
 empty placeholder restores the sidebar automatically. The sidebar marks the row of the open session
 even after drilling into a session from another detail screen.
 
+In landscape the inner display's toolbar buttons and status items form a rail down the trailing
+edge. New chat moves there from the sidebar's toolbar, as its own button above the open screen's, so
+it is under the right hand and stays available while the sidebar is hidden; in portrait it stays in
+the sidebar's toolbar. The rail's buttons sit at its top, so a session's input bar runs on under
+them until the send button lines up below them. It keeps to the content width while the keyboard is
+up, which lifts the bar to just under the buttons, and while the sidebar is hidden, when the bar is
+already as wide as the transcript column gets.
+
 The detail column is the same navigation stack in both layouts, and the sidebar is added beside it,
 so folding and unfolding keep the open screen with its scroll position and composer draft. Opened
 on the cover, a session becomes the detail when unfolded; open in the detail, it is the top of the
