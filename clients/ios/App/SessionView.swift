@@ -301,6 +301,12 @@ struct SessionView: View {
                         guard ready else { return }
                         await pinInitialTranscript(proxy: proxy)
                     }
+                    // Two-pane: a search hit in the session already shown
+                    // keeps this screen and only changes the row to open at.
+                    .onChange(of: focusRowID) { _, rowID in
+                        guard let rowID, model.hasCompletedInitialReplay else { return }
+                        Task { await openAtRow(rowID, proxy: proxy) }
+                    }
                     .onChange(of: model.resumeCatchUpCount) { _, count in
                         reseekFocusRowAfterCatchUp(proxy: proxy)
                         if let rowID = heldOpeningPromptRowID, !isSeekingOpeningPrompt,

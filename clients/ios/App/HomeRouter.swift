@@ -67,6 +67,17 @@ final class HomeRouter {
         }
     }
 
+    /// A screen's own project picker: point the top screen, when it is
+    /// `from`, at `to`, so the route matches what the screen shows (and a
+    /// later sidebar pick of `from` is a real change). Returns false, leaving
+    /// the path alone, when the top screen is something else.
+    @discardableResult
+    func retargetTop(_ from: HomeDestination, to: HomeDestination) -> Bool {
+        guard let top = path.last, top == from else { return false }
+        if top != to { path[path.count - 1] = to }
+        return true
+    }
+
     func popToRoot() {
         path.removeAll()
     }
@@ -104,18 +115,20 @@ extension HomeDestination {
     }
 
     /// The same project-wide screen for another project, or nil for a screen
-    /// about one item (a session, task, watch, file, commit) or none.
+    /// about one item (a session, task, watch, file, commit) or none, and for
+    /// the all-projects workstreams and usage views.
     func rescoped(to project: String) -> HomeDestination? {
         switch self {
         case .backlog: return .backlog(project: project)
         case .workLoop: return .workLoop(project: project)
-        case .workstreams: return .workstreams(project: project)
+        case .workstreams(let current) where !current.isEmpty: return .workstreams(project: project)
         case .liveSessions: return .liveSessions(project: project)
         case .watches: return .watches(project: project)
-        case .usage: return .usage(project: project)
+        case .usage(let current) where !current.isEmpty: return .usage(project: project)
         case .memory: return .memory(project: project)
         case .history: return .history(project: project)
-        case .session, .taskDetail, .watch, .file, .commitDiff, .settings: return nil
+        case .workstreams, .usage, .session, .taskDetail, .watch, .file, .commitDiff, .settings:
+            return nil
         }
     }
 

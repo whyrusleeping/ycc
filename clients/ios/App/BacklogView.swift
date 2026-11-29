@@ -627,9 +627,17 @@ struct BacklogView: View {
     }
 
     private func projectFilter(_ model: BacklogModel) -> some View {
-        @Bindable var model = model
+        // A pick retargets this screen's route, which rebuilds the screen for
+        // that project; the in-place switch is only a fallback.
+        let selection = Binding(
+            get: { model.selectedProject },
+            set: { project in
+                if !router.retargetTop(.backlog(project: initialProject), to: .backlog(project: project)) {
+                    model.selectedProject = project
+                }
+            })
         return Menu {
-            Picker("Project", selection: $model.selectedProject) {
+            Picker("Project", selection: selection) {
                 ForEach(model.projects, id: \.name) { project in
                     Text(project.name).tag(project.name)
                 }

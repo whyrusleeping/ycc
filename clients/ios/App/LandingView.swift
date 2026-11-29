@@ -363,9 +363,14 @@ struct LandingView: View {
             await pollProjectLoop()
         }
         // The drawer has no place in the two-pane layout; one left open while
-        // unfolding must not reappear on the next fold.
+        // unfolding must not reappear on the next fold. A sidebar hidden
+        // before folding must come back when unfolding to the placeholder,
+        // which has no button to show it.
         .onChange(of: twoPane) { _, isTwoPane in
-            if isTwoPane { drawerOpen = false }
+            if isTwoPane {
+                drawerOpen = false
+                if router.path.isEmpty { sidebarVisible = true }
+            }
         }
     }
 
@@ -491,7 +496,14 @@ struct LandingView: View {
             .navigationDestination(for: HomeDestination.self) { destination in
                 // Only the top screen's bar shows, and it is the first one
                 // exactly when the stack holds one screen.
+                // Screens build their models once from the route. A route
+                // replaced in place (a lateral task → dependency task or
+                // session → session move, a sidebar pick or project switch
+                // in two-pane) would otherwise keep the old screen's @State
+                // under the new value; the screen identity rebuilds it, while
+                // display-only changes (title, live) keep it.
                 self.destination(destination)
+                    .id(destination.screenID)
                     .navigationBarBackButtonHidden(twoPane && router.path.count <= 1)
                     .toolbar {
                         if twoPane {
@@ -727,39 +739,31 @@ struct LandingView: View {
                     focusRowID: focusRow.isEmpty ? nil : focusRow,
                     focusTasks: tasks,
                     models: app.dataCache.sessionModels, sessionList: model)
-                    // A lateral session → session move (a session id linked
-                    // in a coordination notice) swaps this screen in place:
-                    // without a per-session identity SwiftUI keeps the old
-                    // session's @State model under the new title.
-                    .id(id)
             case let .taskDetail(project, taskID, title):
                 TaskDetailView(
                     client: client, project: project,
                     taskID: taskID, taskTitle: title,
                     cache: app.dataCache)
-            // Project-wide screens build their model from the project once;
-            // a per-project identity rebuilds them when a sidebar scope
-            // switch retargets the route in place (see `rescoped(to:)`).
             case let .backlog(project):
-                BacklogView(initialProject: project).id(project)
+                BacklogView(initialProject: project)
             case let .workLoop(project):
-                WorkLoopView(project: project).id(project)
+                WorkLoopView(project: project)
             case let .workstreams(project):
-                WorkstreamsView(initialProject: project).id(project)
+                WorkstreamsView(initialProject: project)
             case let .liveSessions(project):
-                LiveSessionsView(client: client, project: project, cache: app.dataCache).id(project)
+                LiveSessionsView(client: client, project: project, cache: app.dataCache)
             case let .watches(project):
-                WatchesView(client: client, project: project).id(project)
+                WatchesView(client: client, project: project)
             case let .watch(project, name):
                 WatchDetailView(client: client, project: project, name: name, sessionList: model)
             case let .usage(project):
-                UsageView(initialProject: project).id(project)
+                UsageView(initialProject: project)
             case let .memory(project):
-                MemoryView(client: client, project: project).id(project)
+                MemoryView(client: client, project: project)
             case let .file(route):
                 FileScreen(route: route)
             case let .history(project):
-                CommitHistoryView(client: client, project: project, sessionList: model).id(project)
+                CommitHistoryView(client: client, project: project, sessionList: model)
             case let .commitDiff(project, sha):
                 DiffView(title: "Commit \(CommitFormat.shortSha(sha))", content: .commit(project: project, sha: sha))
             case .settings:
