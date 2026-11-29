@@ -103,6 +103,22 @@ extension HomeDestination {
         screenID.prefix(while: { $0 != ":" })
     }
 
+    /// The same project-wide screen for another project, or nil for a screen
+    /// about one item (a session, task, watch, file, commit) or none.
+    func rescoped(to project: String) -> HomeDestination? {
+        switch self {
+        case .backlog: return .backlog(project: project)
+        case .workLoop: return .workLoop(project: project)
+        case .workstreams: return .workstreams(project: project)
+        case .liveSessions: return .liveSessions(project: project)
+        case .watches: return .watches(project: project)
+        case .usage: return .usage(project: project)
+        case .memory: return .memory(project: project)
+        case .history: return .history(project: project)
+        case .session, .taskDetail, .watch, .file, .commitDiff, .settings: return nil
+        }
+    }
+
     /// The value to keep when this destination lands on `existing` (same
     /// ``screenID``) already on the stack: this destination's parameters, but
     /// never trading useful context for an empty one.

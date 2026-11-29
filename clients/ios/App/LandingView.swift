@@ -393,7 +393,14 @@ struct LandingView: View {
         // Remember the scope the user actually browses, so Backlog from the
         // unscoped feed preselects where they were.
         .onChange(of: model?.selectedProject) { _, project in
-            if let project, !project.isEmpty { lastViewedProject = project }
+            if let project, !project.isEmpty {
+                lastViewedProject = project
+                // Two-pane: a project-wide screen in the detail column (the
+                // backlog board, work loop, …) follows the sidebar's scope.
+                if twoPane, let next = router.path.last?.rescoped(to: project) {
+                    router.select(next)
+                }
+            }
             // The unscoped feed has no search field to show the query in.
             if project == nil { searchText = "" }
         }
@@ -730,26 +737,29 @@ struct LandingView: View {
                     client: client, project: project,
                     taskID: taskID, taskTitle: title,
                     cache: app.dataCache)
+            // Project-wide screens build their model from the project once;
+            // a per-project identity rebuilds them when a sidebar scope
+            // switch retargets the route in place (see `rescoped(to:)`).
             case let .backlog(project):
-                BacklogView(initialProject: project)
+                BacklogView(initialProject: project).id(project)
             case let .workLoop(project):
-                WorkLoopView(project: project)
+                WorkLoopView(project: project).id(project)
             case let .workstreams(project):
-                WorkstreamsView(initialProject: project)
+                WorkstreamsView(initialProject: project).id(project)
             case let .liveSessions(project):
-                LiveSessionsView(client: client, project: project, cache: app.dataCache)
+                LiveSessionsView(client: client, project: project, cache: app.dataCache).id(project)
             case let .watches(project):
-                WatchesView(client: client, project: project)
+                WatchesView(client: client, project: project).id(project)
             case let .watch(project, name):
                 WatchDetailView(client: client, project: project, name: name, sessionList: model)
             case let .usage(project):
-                UsageView(initialProject: project)
+                UsageView(initialProject: project).id(project)
             case let .memory(project):
-                MemoryView(client: client, project: project)
+                MemoryView(client: client, project: project).id(project)
             case let .file(route):
                 FileScreen(route: route)
             case let .history(project):
-                CommitHistoryView(client: client, project: project, sessionList: model)
+                CommitHistoryView(client: client, project: project, sessionList: model).id(project)
             case let .commitDiff(project, sha):
                 DiffView(title: "Commit \(CommitFormat.shortSha(sha))", content: .commit(project: project, sha: sha))
             case .settings:
