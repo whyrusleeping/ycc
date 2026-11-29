@@ -7,15 +7,21 @@ import SwiftUI
 /// `showsSidebar` is false and only the detail shows, which is then either the
 /// whole home navigation stack or the full-width detail column.
 ///
-/// The detail is always the container's last child, so its identity — and
+/// The detail is always the container's first child, so its identity — and
 /// with it the navigation stack and every pushed screen's state (a session's
 /// scroll position and draft) — survives folding, unfolding, and toggling the
 /// sidebar; only the sidebar comes and goes.
+///
+/// Toggling the sidebar slides it over the leading edge while the detail
+/// takes its new width in one step: animating the detail's width relays out
+/// its whole navigation stack (an eager transcript, the bar) on every frame,
+/// which ran the slide at about 15 fps.
 struct TwoPaneLayout<Sidebar: View, Detail: View>: View {
     var showsSidebar: Bool
     @ViewBuilder var sidebar: Sidebar
     @ViewBuilder var detail: Detail
 
+    @Environment(\.displayScale) private var displayScale
     @State private var size: CGSize = .zero
     /// The x of the fold's centre, while the device is partly folded with the
     /// fold running top to bottom (a book); nil when flat or in portrait.
@@ -44,18 +50,27 @@ struct TwoPaneLayout<Sidebar: View, Detail: View>: View {
     }
 
     var body: some View {
-        HStack(spacing: 0) {
-            if showsSidebar {
-                sidebar
-                    .frame(width: Self.sidebarWidth(containerWidth: size.width, bookFold: bookFold))
-                    .transition(.move(edge: .leading))
-                Divider()
-                    .ignoresSafeArea()
-            }
+        let sidebarWidth = Self.sidebarWidth(containerWidth: size.width, bookFold: bookFold)
+        ZStack(alignment: .leading) {
             detail
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .environment(\.isTwoPaneSidebarOpen, showsSidebar)
                 .environment(\.isCompactDetailBar, compactDetailBar)
+                // The sidebar and its hairline divider.
+                .padding(.leading, showsSidebar ? sidebarWidth + 1 / displayScale : 0)
+                .transaction(value: showsSidebar) { $0.animation = nil }
+            if showsSidebar {
+                HStack(spacing: 0) {
+                    sidebar
+                        .frame(width: sidebarWidth)
+                    Divider()
+                        .ignoresSafeArea()
+                }
+                .transition(.move(edge: .leading))
+                // Above the detail while sliding out, too: a removed view
+                // otherwise drops behind its siblings.
+                .zIndex(1)
+            }
         }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
         .modifier(BookFoldReader(fold: $bookFold, enabled: showsSidebar))
