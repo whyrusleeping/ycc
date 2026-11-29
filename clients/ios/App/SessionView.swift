@@ -535,6 +535,12 @@ struct SessionView: View {
             // returning (e.g. from a diff) to a model that is still streaming.
             // A persisted session is re-opened transparently by its first send.
             .task { model.present() }
+            // The same session opened again from a live listing keeps this
+            // screen (two-pane sidebar row, a link to it): check whether the
+            // persisted transcript shown here went live elsewhere.
+            .onChange(of: listedLive) { _, live in
+                if live { model.probeListedLive() }
+            }
             .task(id: project) {
                 quickReplies = (try? await client.getQuickReplies(project: project)) ?? []
             }

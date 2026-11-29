@@ -610,6 +610,39 @@ final class SessionModelCacheTests: XCTestCase {
         presentation.end()
     }
 
+    func testPresentedPersistedSessionListedLiveIsProbedLive() async {
+        let source = CachedSessionSource(view: view(through: 20, rows: [10, 20]))
+        let model = makeModel(source, mode: .persisted)
+        let presentation = show(model)
+        await waitUntil { model.state == .finished }
+
+        // Re-opened elsewhere; the screen still showing it is opened again
+        // from a live list row.
+        source.view = view(through: 25, rows: [10, 20, 25])
+        model.probeListedLive()
+        await waitUntil { source.activeStreams == 1 }
+        XCTAssertEqual(source.viewRequests, 2)
+        XCTAssertEqual(model.mode, .live, "a moved-on log is subscribed live")
+        XCTAssertEqual(source.fromSeqs(), [25])
+        presentation.end()
+    }
+
+    func testPresentedPersistedSessionWithStaleLiveListingStaysPersisted() async {
+        let source = CachedSessionSource(view: view(through: 20, rows: [10, 20]))
+        let model = makeModel(source, mode: .persisted)
+        let presentation = show(model)
+        await waitUntil { model.state == .finished }
+
+        model.probeListedLive()
+        await waitUntil { source.viewRequests == 2 && model.state == .finished }
+        try? await Task.sleep(nanoseconds: 20_000_000)
+        XCTAssertEqual(model.mode, .persisted)
+        XCTAssertEqual(source.activeStreams, 0)
+        XCTAssertTrue(source.fromSeqs().isEmpty, "an unchanged log is not subscribed")
+        XCTAssertEqual(model.durableRows.map(\.id), ["seq-10", "seq-20"])
+        presentation.end()
+    }
+
     func testOversizedCursorCatchUpFallsBackToBoundedSnapshot() async {
         let source = CachedSessionSource(view: view(through: 20, rows: [10, 20]))
         let model = makeModel(source)

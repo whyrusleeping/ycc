@@ -382,6 +382,15 @@ struct LandingView: View {
         .onChange(of: router.path, initial: true) { _, path in
             UsageAnalytics.shared.setScreen(path.last?.analyticsView ?? "home")
         }
+        // Two-pane, the other way: a project-wide screen switched to another
+        // project by its own picker carries a project-scoped sidebar along.
+        .onChange(of: router.path.last) { old, new in
+            guard twoPane, let old, let new, old.screenKind == new.screenKind,
+                  let project = new.projectScope, !project.isEmpty,
+                  old.projectScope != project,
+                  let model, let scope = model.selectedProject, scope != project else { return }
+            model.selectedProject = project
+        }
         .onChange(of: workspacesVisible) { _, open in
             if open { UsageAnalytics.shared.present("drawer") } else { UsageAnalytics.shared.dismiss("drawer") }
         }
@@ -400,10 +409,12 @@ struct LandingView: View {
         .onChange(of: model?.selectedProject) { _, project in
             if let project, !project.isEmpty {
                 lastViewedProject = project
-                // Two-pane: a project-wide screen in the detail column (the
-                // backlog board, work loop, …) follows the sidebar's scope.
-                if twoPane, let next = router.path.last?.rescoped(to: project) {
-                    router.select(next)
+                // Two-pane: the detail column's project-wide screens (the
+                // backlog board, work loop, …), including any under a pushed
+                // task, follow the sidebar's scope.
+                if twoPane {
+                    let rescoped = router.path.map { $0.rescoped(to: project) ?? $0 }
+                    if rescoped != router.path { router.path = rescoped }
                 }
             }
             // The unscoped feed has no search field to show the query in.
@@ -501,9 +512,9 @@ struct LandingView: View {
                 // session → session move, a sidebar pick or project switch
                 // in two-pane) would otherwise keep the old screen's @State
                 // under the new value; the screen identity rebuilds it, while
-                // display-only changes (title, live) keep it.
+                // parameter changes (title, live, a search hit's row) keep it.
                 self.destination(destination)
-                    .id(destination.screenID)
+                    .id(destination.viewIdentity)
                     .navigationBarBackButtonHidden(twoPane && router.path.count <= 1)
                     .toolbar {
                         if twoPane {

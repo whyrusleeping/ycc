@@ -10,10 +10,14 @@ import YccProto
 /// failure routes back to the connect screen via ``AppModel/handleUnauthorized()``.
 struct UsageView: View {
     @Environment(AppModel.self) private var app
+    @Environment(HomeRouter.self) private var router
 
     @State private var model: UsageModel?
 
-    /// The initial project scope; empty opens the all-projects rollup.
+    /// The route's project scope; empty opens the all-projects rollup. The
+    /// screen keeps its identity across a project change (see
+    /// ``HomeDestination/viewIdentity``) and switches the model in place, so
+    /// the grouping and date filter survive it.
     private let initialProject: String
 
     init(initialProject: String) {
@@ -37,9 +41,18 @@ struct UsageView: View {
             }
         }
         .task { await ensureLoaded() }
+        .onChange(of: initialProject) { _, project in
+            switchProject(to: project)
+        }
         .onChange(of: model?.unauthorized ?? false) { _, isUnauthorized in
             if isUnauthorized { app.handleUnauthorized() }
         }
+    }
+
+    private func switchProject(to project: String) {
+        guard let model, model.selectedProject != project else { return }
+        model.selectedProject = project
+        Task { await model.reloadUsage() }
     }
 
     @ViewBuilder
@@ -261,9 +274,17 @@ struct UsageView: View {
     }
 
     private func projectFilter(_ model: UsageModel) -> some View {
-        @Bindable var model = model
+        // A pick retargets this screen's route, whose change switches the
+        // model; the direct switch is only a fallback.
+        let selection = Binding(
+            get: { model.selectedProject },
+            set: { project in
+                if !router.retargetTop(.usage(project: initialProject), to: .usage(project: project)) {
+                    switchProject(to: project)
+                }
+            })
         return Menu {
-            Picker("Project", selection: $model.selectedProject) {
+            Picker("Project", selection: selection) {
                 Text("All projects").tag("")
                 ForEach(model.projects, id: \.name) { project in
                     Text(project.name).tag(project.name)
@@ -273,9 +294,6 @@ struct UsageView: View {
             Label(
                 model.selectedProject.isEmpty ? "All projects" : model.selectedProject,
                 systemImage: "line.3.horizontal.decrease.circle")
-        }
-        .onChange(of: model.selectedProject) { _, _ in
-            Task { await model.reloadUsage() }
         }
     }
 

@@ -29,8 +29,8 @@ final class HomeRouter {
     ///
     /// Parameters are merged with any existing copy of the screen on the stack
     /// (see ``HomeDestination/merging(into:)``): a session reopened live must
-    /// rebuild the screen, but an empty incoming title must not clobber a good
-    /// one the stack already has.
+    /// carry the flag (its screen then probes the session live), but an empty
+    /// incoming title must not clobber a good one the stack already has.
     func open(_ destination: HomeDestination) {
         var merged = destination
         if let index = path.lastIndex(where: { $0.screenID == destination.screenID }) {
@@ -39,9 +39,9 @@ final class HomeRouter {
         if let top = path.last, top.screenKind == merged.screenKind {
             // Lateral move (task → task) or a re-open of the current screen:
             // swap the top so Back still returns to whatever sits beneath.
-            // Only write when the value actually changed: replacing a path
-            // element rebuilds that destination's view, which is wanted for a
-            // live-flag flip and pure waste otherwise.
+            // Only write when the value actually changed: another screen
+            // rebuilds the view, and a re-open with new parameters (a live
+            // flag, a search hit's row) is handed to the screen kept.
             if top != merged {
                 path[path.count - 1] = merged
             }
@@ -112,6 +112,28 @@ extension HomeDestination {
     /// between them replaces the screen rather than resetting the stack.
     var screenKind: Substring {
         screenID.prefix(while: { $0 != ":" })
+    }
+
+    /// The identity LandingView gives the destination's screen, so a route
+    /// replaced in place by another screen rebuilds it: the ``screenID``,
+    /// except that Usage switches project in place (a rebuild would reset its
+    /// grouping and date filter).
+    var viewIdentity: String {
+        if case .usage = self { return "usage" }
+        return screenID
+    }
+
+    /// The project a project-wide screen shows ("" for an all-projects
+    /// view), nil for a screen about one item or none.
+    var projectScope: String? {
+        switch self {
+        case .backlog(let project), .workLoop(let project), .workstreams(let project),
+             .liveSessions(let project), .watches(let project), .usage(let project),
+             .memory(let project), .history(let project):
+            return project
+        case .session, .taskDetail, .watch, .file, .commitDiff, .settings:
+            return nil
+        }
     }
 
     /// The same project-wide screen for another project, or nil for a screen

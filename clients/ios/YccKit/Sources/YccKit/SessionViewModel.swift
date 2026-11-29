@@ -992,6 +992,18 @@ public final class SessionViewModel {
         mode = .live
     }
 
+    /// A presented, persisted, fully loaded transcript whose session is
+    /// opened again from a live listing (a list row or link while this screen
+    /// shows it): revalidate and, if the log moved on or a question waits,
+    /// subscribe as live — the probe a parked model gets on resume. The
+    /// listing may be stale, so it is checked, not trusted.
+    public func probeListedLive() {
+        guard hasStarted, parkedAt == nil, mode == .persisted, streamTask == nil,
+              hasCompletedInitialReplay, !stoppedByOwner, !unauthorized,
+              source.supportsIndexedSessionView else { return }
+        startIndexedLoop(stream: false, revalidate: true, probeLive: true)
+    }
+
     /// See ``SessionPresentation``.
     func beginPresentation() -> UInt64 {
         nextPresentationToken &+= 1
