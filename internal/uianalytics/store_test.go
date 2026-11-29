@@ -158,7 +158,12 @@ func TestReportSummarisesUsage(t *testing.T) {
 	}
 	// A second client without a catalog, and an idle client's catalog that
 	// must not produce gaps.
-	if _, _, err := s.Record(&v1.RecordUiEventsRequest{Client: "ios", VisitId: "i1", Events: []*v1.UiEvent{ev("view", "home", "", "", 0, nil)}}); err != nil {
+	if _, _, err := s.Record(&v1.RecordUiEventsRequest{Client: "ios", VisitId: "i1", Events: []*v1.UiEvent{
+		ev("view", "home", "", "", 0, nil),
+		ev("view", "session", "", "", 6000, map[string]string{"display": "inner", "orientation": "landscape", "from": "home"}),
+		ev("view", "backlog", "", "", 2000, map[string]string{"display": "inner", "orientation": "landscape"}),
+		ev("view", "session", "", "", 1000, map[string]string{"display": "outer", "orientation": "portrait"}),
+	}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := s.Record(&v1.RecordUiEventsRequest{Client: "tui", Catalog: []*v1.UiCatalogEntry{{Kind: "view", Name: "home"}}}); err != nil {
@@ -197,6 +202,18 @@ func TestReportSummarisesUsage(t *testing.T) {
 	}
 	if e := find("web", "error", "backlog.update"); e.Breakdown["unavailable"] != 1 || e.Contexts["task"] != 1 {
 		t.Fatalf("error: %+v", e)
+	}
+	inner := find("ios", "display", "inner.landscape")
+	if inner.Count != 2 || inner.TotalDurationMs != 8000 || inner.Contexts["session"] != 1 || inner.Contexts["backlog"] != 1 {
+		t.Fatalf("inner display: %+v", inner)
+	}
+	if outer := find("ios", "display", "outer.portrait"); outer.Count != 1 || outer.TotalDurationMs != 1000 {
+		t.Fatalf("outer display: %+v", outer)
+	}
+	for _, r := range resp.Rows {
+		if r.Kind == "display" && r.Client == "web" {
+			t.Fatalf("display row without display attrs: %+v", r)
+		}
 	}
 	if len(resp.Flows) != 1 || resp.Flows[0].Name != "new_session" || resp.Flows[0].Opened != 2 || resp.Flows[0].Submitted != 1 {
 		t.Fatalf("flows: %+v", resp.Flows)

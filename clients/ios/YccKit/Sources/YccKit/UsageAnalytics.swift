@@ -51,6 +51,9 @@ public final class UsageAnalytics: @unchecked Sendable {
     private var current: String?
     private var currentFrom: String?
     private var currentSince: TimeInterval = 0
+    /// Attrs describing the display the app is on (`display`, `orientation`),
+    /// stamped on every `view` event; see ``setDisplayContext(_:)``.
+    private var displayContext: [String: String] = [:]
 
     public init(
         clientVersion: String = UsageAnalytics.bundleVersion(),
@@ -149,6 +152,27 @@ public final class UsageAnalytics: @unchecked Sendable {
             updateCurrentLocked()
         }
         lock.unlock()
+    }
+
+    /// The display the app is on, or its orientation, changed. The current
+    /// view's dwell so far is closed under the old context, so each `view`
+    /// event's dwell happened on one display in one orientation. The
+    /// continuing stretch carries no `from`, so the navigation path is
+    /// counted only once. The first context is not a change: it covers the
+    /// dwell since launch.
+    public func setDisplayContext(_ attrs: [String: String]) {
+        var next: [String: String] = [:]
+        for (key, value) in attrs {
+            next[UsageAnalytics.token(key, max: 32)] = UsageAnalytics.token(value, max: 64)
+        }
+        lock.lock()
+        defer { lock.unlock() }
+        guard next != displayContext else { return }
+        if foreground, current != nil, !displayContext.isEmpty {
+            closeCurrentLocked()
+            currentFrom = nil
+        }
+        displayContext = next
     }
 
     /// The view the user is looking at right now.
@@ -276,7 +300,7 @@ public final class UsageAnalytics: @unchecked Sendable {
     private func closeCurrentLocked() {
         guard let current else { return }
         let dwell = max(0, uptime() - currentSince)
-        var attrs: [String: String] = [:]
+        var attrs = displayContext
         if let currentFrom { attrs["from"] = currentFrom }
         appendLocked(kind: "view", name: current, durationMS: Int64(dwell * 1000), attrs: attrs)
         currentSince = uptime()

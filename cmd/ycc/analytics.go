@@ -102,7 +102,7 @@ func renderAnalytics(w io.Writer, msg *v1.GetUiAnalyticsResponse, top int) {
 		if len(c.VisitAttrs) > 0 {
 			fmt.Fprintf(w, "visit context: %s\n", fmtCounts(c.VisitAttrs, 0))
 		}
-		var views, actions, errs, navs []*v1.UiAnalyticsRow
+		var views, actions, errs, navs, displays []*v1.UiAnalyticsRow
 		for _, r := range msg.Rows {
 			if r.Client != c.Client {
 				continue
@@ -116,7 +116,29 @@ func renderAnalytics(w io.Writer, msg *v1.GetUiAnalyticsResponse, top int) {
 				errs = append(errs, r)
 			case "nav":
 				navs = append(navs, r)
+			case "display":
+				displays = append(displays, r)
 			}
+		}
+		if len(displays) > 0 {
+			// Ranked by time on screen, the question this section answers.
+			sort.SliceStable(displays, func(i, j int) bool { return displays[i].TotalDurationMs > displays[j].TotalDurationMs })
+			var total int64
+			for _, r := range displays {
+				total += r.TotalDurationMs
+			}
+			fmt.Fprintf(w, "\nDisplays (display.orientation)\n")
+			tw := tabwriter.NewWriter(w, 0, 2, 2, ' ', 0)
+			fmt.Fprintln(tw, "  display\ttime\tshare\tdays\tlast\tscreens")
+			for _, r := range displays {
+				share := "-"
+				if total > 0 {
+					share = fmt.Sprintf("%.0f%%", float64(r.TotalDurationMs)*100/float64(total))
+				}
+				fmt.Fprintf(tw, "  %s\t%s\t%s\t%d\t%s\t%s\n", r.Name, fmtDur(r.TotalDurationMs), share, r.ActiveDays,
+					fmtDay(r.LastMs), fmtCounts(r.Contexts, 4))
+			}
+			tw.Flush()
 		}
 		if len(views) > 0 {
 			fmt.Fprintf(w, "\nScreens\n")

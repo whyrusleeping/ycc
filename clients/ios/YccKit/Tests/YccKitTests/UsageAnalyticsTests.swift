@@ -123,6 +123,27 @@ final class UsageAnalyticsTests: XCTestCase {
         XCTAssertEqual(sent[1].events.count, 1)
     }
 
+    func testDisplayContextSplitsDwell() {
+        let (recorder, clock, _) = makeRecorder()
+        recorder.enterForeground()
+        clock.advance(1)
+        // The first context covers the dwell since launch: no split.
+        recorder.setDisplayContext(["display": "outer", "orientation": "portrait"])
+        recorder.setScreen("session")
+        clock.advance(3)
+        recorder.setDisplayContext(["display": "outer", "orientation": "portrait"]) // unchanged: no split
+        recorder.setDisplayContext(["display": "inner", "orientation": "landscape"])
+        clock.advance(7)
+        recorder.setScreen("backlog")
+        let views = recorder.pendingEvents.filter { $0.kind == "view" }
+        XCTAssertEqual(views.map(\.name), ["home", "session", "session"])
+        XCTAssertEqual(views.map(\.durationMs), [1000, 3000, 7000])
+        XCTAssertEqual(views.map { $0.attrs["display"] ?? "" }, ["outer", "outer", "inner"])
+        XCTAssertEqual(views.map { $0.attrs["orientation"] ?? "" }, ["portrait", "portrait", "landscape"])
+        // The stretch after the split is not a second arrival from home.
+        XCTAssertEqual(views.map { $0.attrs["from"] ?? "" }, ["", "home", ""])
+    }
+
     func testFlowsRecordOpenSubmitOrCancel() {
         let (recorder, _, _) = makeRecorder()
         recorder.beginFlow("new_session")

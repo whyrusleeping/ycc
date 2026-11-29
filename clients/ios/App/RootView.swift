@@ -18,8 +18,9 @@ struct RootView: View {
                     .onAppear { UsageAnalytics.shared.setScreen("connect") }
             }
         }
-        // Usage analytics: send through whichever daemon is active, and treat
-        // each foreground as a visit.
+        // Usage analytics: send through whichever daemon is active, treat
+        // each foreground as a visit, and tag dwell with the display in use.
+        .reportsDisplayContext()
         .onChange(of: model.client.map { ObjectIdentifier($0) }, initial: true) { _, _ in
             Analytics.bind(model.client)
         }

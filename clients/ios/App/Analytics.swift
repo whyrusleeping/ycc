@@ -106,6 +106,62 @@ extension HomeDestination {
     }
 }
 
+/// Tags every `view` event with the display the app is on, so the report can
+/// say which iPhone Duo interfaces get used: `display` is `outer` while the
+/// hinge is closed, `inner` while it is open, and `main` on a device without
+/// a hinge; `orientation` follows the window's aspect. Nothing is reported
+/// until the hinge has been read, so a Duo's first screen is not split into a
+/// moment on `main` and the rest on `inner`; and a change is reported only
+/// once it has held for a second, since closing the hinge reports the outer
+/// display before the window takes its portrait size.
+private struct DisplayContextReporter: ViewModifier {
+    @State private var display: String?
+    @State private var landscape = false
+
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: Bool.self) { $0.size.width > $0.size.height } action: { landscape = $0 }
+            .modifier(HingeDisplayReader(display: $display))
+            .task(id: DisplayContext(display: display, landscape: landscape)) {
+                guard let display else { return }
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled else { return }
+                UsageAnalytics.shared.setDisplayContext([
+                    "display": display, "orientation": landscape ? "landscape" : "portrait",
+                ])
+            }
+    }
+
+    private struct DisplayContext: Equatable {
+        var display: String?
+        var landscape: Bool
+    }
+}
+
+/// Reads which display is in use from the hinge, available from iOS 27.1;
+/// earlier systems have no hinged device, so they are always `main`.
+private struct HingeDisplayReader: ViewModifier {
+    @Binding var display: String?
+
+    func body(content: Content) -> some View {
+        if #available(iOS 27.1, *) {
+            content.onHingeChange { _, context in
+                // Called continuously while the hinge moves; only a change
+                // of display matters.
+                let next: String
+                if let hinge = context.hinge {
+                    next = hinge.status == .closed ? "outer" : "inner"
+                } else {
+                    next = "main"
+                }
+                if next != display { display = next }
+            }
+        } else {
+            content.onAppear { display = "main" }
+        }
+    }
+}
+
 private struct TrackedSurface: ViewModifier {
     let name: String
     let flow: Bool
@@ -122,6 +178,12 @@ private struct TrackedSurface: ViewModifier {
 }
 
 extension View {
+    /// Report the display the app is on and its orientation to analytics
+    /// (see ``DisplayContextReporter``). Apply once, at the root.
+    func reportsDisplayContext() -> some View {
+        modifier(DisplayContextReporter())
+    }
+
     /// Count a sheet or pushed surface as view `name` while it is on screen.
     func trackedView(_ name: String) -> some View {
         modifier(TrackedSurface(name: name, flow: false))

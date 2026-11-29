@@ -18,6 +18,8 @@ func TestRenderAnalytics(t *testing.T) {
 			{Client: "web", Kind: "action", Name: "session.interrupt", Count: 2, Breakdown: map[string]int64{"click": 2}, Contexts: map[string]int64{"session": 2}},
 			{Client: "web", Kind: "nav", Name: "home>session", Count: 4},
 			{Client: "web", Kind: "error", Name: "backlog.update", Count: 1, Breakdown: map[string]int64{"unavailable": 1}},
+			{Client: "web", Kind: "display", Name: "outer.portrait", Count: 2, TotalDurationMs: 60_000, Contexts: map[string]int64{"home": 2}},
+			{Client: "web", Kind: "display", Name: "inner.landscape", Count: 3, TotalDurationMs: 180_000, Contexts: map[string]int64{"session": 3}},
 		},
 		Flows: []*v1.UiFlow{{Client: "web", Name: "new_session", Opened: 5, Submitted: 3, Cancelled: 1}},
 		Gaps: []*v1.UiCatalogGap{
@@ -41,6 +43,10 @@ func TestRenderAnalytics(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in:\n%s", want, out)
 		}
+	}
+	// Displays rank by time on screen, not by row order or count.
+	if i, o := strings.Index(out, "inner.landscape  3m    75%"), strings.Index(out, "outer.portrait   1m    25%"); i < 0 || o < 0 || i > o {
+		t.Errorf("displays section:\n%s", out)
 	}
 
 	buf.Reset()

@@ -50,7 +50,13 @@ load / app foreground; groups events into visits), and an optional `catalog`.
   (`narrow`/`wide`), `theme`, `input` (`touch`/`mouse`).
 - **`view`** — a screen or modal surface was shown. Emitted when it is *left* (navigation, close,
   hide/background) so `duration_ms` is the visible dwell; `attrs.from` is the previous view. The
-  daemon derives navigation paths (`from → name`) from these.
+  daemon derives navigation paths (`from → name`) from these. The iOS client also stamps
+  `display` (`outer` while the iPhone Duo's hinge is closed, `inner` while open, `main` on a
+  device without a hinge) and `orientation` (`portrait`/`landscape`, from the window's aspect),
+  and closes the current view's dwell when either changes (once the change has held for a second),
+  so each event's dwell happened on one display; the continuing stretch has no `from`. The report
+  totals dwell per `display.orientation` as `display` rows (`contexts` counts the screens seen
+  there).
 - **`action`** — the user did something. `name` is `<area>.<verb>` (`session.interrupt`,
   `backlog.promote`, `composer.attach_image`). `via` is one of `shortcut`, `palette`, `click`,
   `tap`, `menu`, `context_menu`, `swipe`, `gesture`, `keyboard`, `link`, `pull` (pull-to-refresh),
@@ -90,6 +96,7 @@ catalog by hand in `clients/ios/App/Analytics.swift`.
 
 ## Report contents
 
-Per client: visits, active days, versions seen; views by count and total/median dwell; actions by
-count with `via` breakdown and the views they happen on; top navigation paths; errors by code;
-abandoned flows (`*.open` without a matching `*.submit`); never-used catalog entries.
+Per client: visits, active days, versions seen; time per display and orientation; views by count
+and total/median dwell; actions by count with `via` breakdown and the views they happen on; top
+navigation paths; errors by code; abandoned flows (`*.open` without a matching `*.submit`);
+never-used catalog entries.

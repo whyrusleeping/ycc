@@ -9,7 +9,20 @@ import (
 )
 
 // kindOrder sorts report rows by kind, then by count.
-var kindOrder = map[string]int{"view": 0, "action": 1, "error": 2, "nav": 3}
+var kindOrder = map[string]int{"view": 0, "action": 1, "error": 2, "nav": 3, "display": 4}
+
+// displayName is the "display" row a view event's dwell counts toward, from
+// the display context clients stamp on view events (`display=inner`,
+// `orientation=landscape` → "inner.landscape"); "" when it has none.
+func displayName(attrs map[string]string) string {
+	var parts []string
+	for _, k := range []string{"display", "orientation"} {
+		if v := attrs[k]; v != "" {
+			parts = append(parts, v)
+		}
+	}
+	return strings.Join(parts, ".")
+}
 
 type rowAcc struct {
 	row       *v1.UiAnalyticsRow
@@ -96,6 +109,19 @@ func Summarize(recs []Record, catalogs map[string]Catalog) *v1.GetUiAnalyticsRes
 				if rec.Time > n.row.LastMs {
 					n.row.LastMs = rec.Time
 				}
+			}
+			if name := displayName(rec.Attrs); name != "" {
+				d := row(rec.Client, "display", name)
+				d.row.Count++
+				d.days[day] = true
+				if rec.Time > d.row.LastMs {
+					d.row.LastMs = rec.Time
+				}
+				if rec.Duration > 0 {
+					d.row.TotalDurationMs += rec.Duration
+					d.durations = append(d.durations, rec.Duration)
+				}
+				bump(&d.row.Contexts, rec.Name)
 			}
 		case "action":
 			via := rec.Via
