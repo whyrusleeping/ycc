@@ -243,7 +243,10 @@ detail column: a session row, search hit, the loop status line, the backlog, ove
 Usage and Settings each replace the detail stack (`HomeRouter.select`) rather than push or swap
 within it; new sessions and deep links land the same way. The detail column has a placeholder root
 and its first screen has no Back; drill-ins inside it (backlog → task, history → diff) push as
-before. The sidebar marks the row of the session the detail shows.
+before. A sidebar toggle (`sidebar.leading`) in the detail toolbar collapses or restores the sidebar
+so diffs, backlog lanes, and transcripts can use the full inner display width; returning to the
+empty placeholder restores the sidebar automatically. The sidebar marks the row of the open session
+even after drilling into a session from another detail screen.
 
 The detail column is the same navigation stack in both layouts, and the sidebar is added beside it,
 so folding and unfolding keep the open screen with its scroll position and composer draft. Opened

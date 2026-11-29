@@ -32,6 +32,8 @@ struct LandingView: View {
     @State private var router = HomeRouter()
     /// Whether the workspace drawer is revealed.
     @State private var drawerOpen = false
+    /// Whether the two-pane sidebar is shown beside the detail column.
+    @State private var sidebarVisible = true
     /// The two-pane sidebar's own stack: empty shows the workspace list (the
     /// drawer's contents), `.sessions` the scoped session list.
     @State private var sidebarPath: [SidebarPage] = [.sessions]
@@ -108,7 +110,7 @@ struct LandingView: View {
                 workspaces(inSidebar: false)
             }
         } content: {
-            TwoPaneLayout(twoPane: twoPane) {
+            TwoPaneLayout(showsSidebar: showsSidebar) {
                 sidebar
             } detail: {
                 navigation
@@ -125,16 +127,21 @@ struct LandingView: View {
         horizontalSizeClass == .regular && verticalSizeClass == .regular
     }
 
-    /// The session list is on screen: the root of the phone stack, or always
-    /// in the two-pane sidebar.
-    private var homeListVisible: Bool {
-        twoPane ? sidebarPath == [.sessions] : router.path.isEmpty
+    /// Whether the two-pane sidebar is currently on screen.
+    private var showsSidebar: Bool {
+        twoPane && sidebarVisible
     }
 
-    /// The workspace list is on screen: the open drawer, or the sidebar's
-    /// first page.
+    /// The session list is on screen: the root of the phone stack, or visible
+    /// in the two-pane sidebar.
+    private var homeListVisible: Bool {
+        twoPane ? (sidebarVisible && sidebarPath == [.sessions]) : router.path.isEmpty
+    }
+
+    /// The workspace list is on screen: the open drawer, or the visible
+    /// sidebar's first page.
     private var workspacesVisible: Bool {
-        twoPane ? sidebarPath.isEmpty : drawerOpen
+        twoPane ? (sidebarVisible && sidebarPath.isEmpty) : drawerOpen
     }
 
     /// The sheets, dialogs, and alerts hung off the shell.
@@ -341,6 +348,9 @@ struct LandingView: View {
         // the agent has usually moved on while the user was inside a session.
         .onChange(of: router.path.isEmpty) { _, isAtRoot in
             if isAtRoot {
+                if twoPane && !sidebarVisible {
+                    withAnimation(.snappy) { sidebarVisible = true }
+                }
                 Task { await model?.refreshIfStale() }
                 Task { await health?.refresh() }
             }
@@ -399,6 +409,8 @@ struct LandingView: View {
             WorkspaceDrawer(
                 serverName: app.store.activeProfile?.name ?? "",
                 model: model,
+                activeDestination: inSidebar ? router.path.first : nil,
+                onReturnToSessions: inSidebar ? { sidebarPath = [.sessions] } : nil,
                 onSelectProject: { project in
                     Analytics.action("drawer.select_project")
                     Analytics.action("scope.select", attrs: ["from": inSidebar ? "sidebar" : "drawer"])
@@ -474,6 +486,20 @@ struct LandingView: View {
                 // exactly when the stack holds one screen.
                 self.destination(destination)
                     .navigationBarBackButtonHidden(twoPane && router.path.count <= 1)
+                    .toolbar {
+                        if twoPane {
+                            ToolbarItem(placement: .topBarLeading) {
+                                Button {
+                                    Analytics.action(sidebarVisible ? "sidebar.hide" : "sidebar.show")
+                                    withAnimation(.snappy) { sidebarVisible.toggle() }
+                                } label: {
+                                    Label(
+                                        sidebarVisible ? "Hide sidebar" : "Show sidebar",
+                                        systemImage: "sidebar.leading")
+                                }
+                            }
+                        }
+                    }
             }
         }
         // Links inside a file viewer on this stack push the next file here.
@@ -498,7 +524,7 @@ struct LandingView: View {
         Group {
             if let model {
                 if let project = model.selectedProject, let search {
-                    messageSearchable(model, project: project, search: search)
+                    messageSearchable(model, project: project, search: search, inSidebar: inSidebar)
                 } else {
                     content(model)
                 }
@@ -830,7 +856,7 @@ struct LandingView: View {
     /// A project's session list with its message search field: once the field
     /// holds a searchable query, the list gives way to the matching messages.
     private func messageSearchable(
-        _ model: SessionListModel, project: String, search: SessionSearchModel
+        _ model: SessionListModel, project: String, search: SessionSearchModel, inSidebar: Bool
     ) -> some View {
         Group {
             if SessionSearchModel.searchableQuery(searchText).isEmpty {
@@ -839,7 +865,10 @@ struct LandingView: View {
                 messageResults(project: project, search: search)
             }
         }
-        .searchable(text: $searchText, prompt: "Search messages")
+        .searchable(
+            text: $searchText,
+            placement: inSidebar ? .navigationBarDrawer(displayMode: .automatic) : .automatic,
+            prompt: "Search messages")
         .autocorrectionDisabled()
         .textInputAutocapitalization(.never)
     }
@@ -1061,11 +1090,12 @@ struct LandingView: View {
         // No row tint for needs-answer: the section header and
         // the gutter bell already carry the one attention cue.
         // Running sessions breathe instead (RunningGlow).
+        let activeSessionID = router.path.last(where: { $0.screenKind == "session" })?.screenID
         SessionCell(
             isRunning: SessionListModel.lifecycleLabel(for: session) == "running",
             isFirst: session.sessionID == section.sessions.first?.sessionID,
             isLast: session.sessionID == section.sessions.last?.sessionID,
-            isSelected: twoPane && router.path.first?.screenID == destination.screenID,
+            isSelected: twoPane && activeSessionID == destination.screenID,
             // A drill-in pushes, as a NavigationLink would.
             open: { openFromList(destination) }
         ) {
@@ -1387,7 +1417,14 @@ private struct SessionCell<Content: View>: View {
             .padding(Self.padding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background {
-                if isSelected { Color.accentColor.opacity(0.14) }
+                if isSelected {
+                    Color.accentColor.opacity(0.14)
+                        .overlay(alignment: .leading) {
+                            Rectangle()
+                                .fill(Color.accentColor)
+                                .frame(width: 3)
+                        }
+                }
                 if isRunning { RunningGlow(isFirst: isFirst, isLast: isLast) }
             }
         }

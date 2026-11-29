@@ -16,6 +16,7 @@ struct SessionView: View {
     @Environment(AppModel.self) private var app
     @Environment(HomeRouter.self) private var router
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.isCompactDetailBar) private var compactDetailToolbar
 
     @State private var model: SessionViewModel
     @State private var composerFocused = false
@@ -361,8 +362,7 @@ struct SessionView: View {
             .toolbarBackground(.visible, for: .navigationBar)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { contentWidth = $0 }
             .toolbar { titleToolbar }
-            .toolbar { backlogShortcut }
-            .toolbar { actionMenu }
+            .toolbar { trailingToolbar }
             .navigationDestination(item: $commitTarget) { target in
                 DiffView(
                     title: "Commit \(target.shortSha)",
@@ -617,8 +617,11 @@ struct SessionView: View {
         // Ride the keyboard by measured overlap (KeyboardObserver) rather than
         // the automatic keyboard safe area — see `.ignoresSafeArea(.keyboard)`
         // above. Padding sits *inside* the bar background so the material
-        // covers the gap while the keyboard animates.
-        .padding(.bottom, keyboard.overlap)
+        // covers the gap while the keyboard animates. Gated on `composerFocused`
+        // so opening the keyboard in the two-pane sidebar's search field does
+        // not lift this pane's input bar.
+        .padding(.bottom, composerFocused ? keyboard.overlap : 0)
+        .animation(.easeOut(duration: 0.25), value: composerFocused)
         .background(.bar)
     }
 
@@ -1632,40 +1635,54 @@ struct SessionView: View {
                 // opening prompt, so the front of the string is the part
                 // that identifies the session.
                 .truncationMode(.tail)
-            HStack(spacing: 4) {
-                if !project.isEmpty {
-                    Text(project)
-                }
-                // The task(s) the session focuses, as the web header's
-                // task chips: "wheeler · 0466 · opus".
-                if !headerTasks.isEmpty {
-                    if !project.isEmpty { Text("·") }
-                    Text(headerTasks)
-                        .monospacedDigit()
-                        .accessibilityLabel(
-                            (headerTaskIDs.count == 1 ? "task " : "tasks ")
-                                + headerTaskIDs.joined(separator: ", "))
-                }
-                // Which model is doing the work. Folded from the event log,
-                // so a per-session model override (or a mid-session role
-                // change) is reflected rather than the global default.
-                if !model.coordinatorModel.isEmpty {
-                    if !project.isEmpty || !headerTasks.isEmpty { Text("·") }
-                    Text(model.coordinatorModel)
-                }
-                sessionDuration
-                connectionState
+            ViewThatFits(in: .horizontal) {
+                subtitleRow(showTasks: true, showModel: true, showDuration: true)
+                    .fixedSize(horizontal: true, vertical: false)
+                subtitleRow(showTasks: true, showModel: true, showDuration: false)
+                    .fixedSize(horizontal: true, vertical: false)
+                subtitleRow(showTasks: true, showModel: false, showDuration: false)
+                    .fixedSize(horizontal: true, vertical: false)
+                subtitleRow(showTasks: false, showModel: false, showDuration: false)
             }
             .font(.caption2)
             .foregroundStyle(.secondary)
             .lineLimit(1)
         }
         // Capped by the content's width rather than a constant, so the title
-        // uses a wide bar, and so the cap changes with the display or
-        // orientation: the bar otherwise keeps the width it gave the title
-        // before (seen narrower than the bar after a fold and unfold).
-        .frame(maxWidth: max(250, contentWidth - 32))
+        // uses a wide bar with breathing room beside the rail, and so the cap
+        // changes with the display or orientation: the bar otherwise keeps the
+        // width it gave the title before (seen narrower after a fold/unfold).
+        .frame(maxWidth: contentWidth > 0 ? max(80, contentWidth - 48) : 250)
         .accessibilityElement(children: .combine)
+    }
+
+    /// One candidate density for the header subtitle. Earlier candidates fix
+    /// their horizontal size so `ViewThatFits` drops whole secondary tokens
+    /// cleanly on narrow bars instead of truncating every token to one letter.
+    private func subtitleRow(showTasks: Bool, showModel: Bool, showDuration: Bool) -> some View {
+        let hasTasks = showTasks && !headerTasks.isEmpty
+        let hasModel = showModel && !model.coordinatorModel.isEmpty
+        return HStack(spacing: 4) {
+            if !project.isEmpty {
+                Text(project)
+            }
+            if hasTasks {
+                if !project.isEmpty { Text("·") }
+                Text(headerTasks)
+                    .monospacedDigit()
+                    .accessibilityLabel(
+                        (headerTaskIDs.count == 1 ? "task " : "tasks ")
+                            + headerTaskIDs.joined(separator: ", "))
+            }
+            if hasModel {
+                if !project.isEmpty || hasTasks { Text("·") }
+                Text(model.coordinatorModel)
+            }
+            if showDuration {
+                sessionDuration
+            }
+            connectionState
+        }
     }
 
     /// "Task 0612 · Header jumps", or the bare id until its title loads.
@@ -1798,13 +1815,19 @@ struct SessionView: View {
     /// screen's drawer. Routed through ``HomeRouter`` (not a bare
     /// `NavigationLink`) so the jump replaces the stack — one Back from the
     /// backlog returns to Recent, not back through this session.
+    /// Trailing session toolbar: the overflow menu, plus Backlog alongside it
+    /// except in cramped two-pane inner portrait (where Backlog moves into the
+    /// menu and is already one tap away in the sidebar).
     @ToolbarContentBuilder
-    private var backlogShortcut: some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) {
-            Button {
-                router.open(.backlog(project: project))
-            } label: {
-                Label("Backlog", systemImage: "checklist")
+    private var trailingToolbar: some ToolbarContent {
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            actionMenuButton
+            if !compactDetailToolbar {
+                Button {
+                    router.open(.backlog(project: project))
+                } label: {
+                    Label("Backlog", systemImage: "checklist")
+                }
             }
         }
     }
@@ -1883,10 +1906,8 @@ struct SessionView: View {
     /// project destinations and the per-session usage sheet are just as
     /// useful on a finished session; only the live controls (settings,
     /// interrupt / resume / stop) are gated on `mode == .live`.
-    @ToolbarContentBuilder
-    private var actionMenu: some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) {
-            Menu {
+    private var actionMenuButton: some View {
+        Menu {
                 Button { toggleFollowUp() } label: {
                     Label(isFlaggedForFollowUp ? "Remove follow-up flag" : "Flag for follow-up",
                         systemImage: isFlaggedForFollowUp ? "flag.fill" : "flag")
@@ -1910,6 +1931,13 @@ struct SessionView: View {
                     showActivity = true
                 } label: {
                     Label("Activity", systemImage: "point.3.connected.trianglepath.dotted")
+                }
+                if compactDetailToolbar {
+                    Button {
+                        router.open(.backlog(project: project))
+                    } label: {
+                        Label("Backlog", systemImage: "checklist")
+                    }
                 }
                 Button {
                     router.open(.workLoop(project: project))
@@ -1982,7 +2010,6 @@ struct SessionView: View {
             } label: {
                 Label("Session actions", systemImage: "ellipsis.circle")
             }
-        }
     }
 }
 

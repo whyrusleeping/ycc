@@ -117,6 +117,9 @@ struct ConnectView: View {
                     .listRowBackground(isValidInput && !isConnecting ? Theme.accentFill : Color(.tertiarySystemFill))
                     .foregroundStyle(isValidInput && !isConnecting ? Theme.onAccentFill : Color.secondary)
                 }
+                .frame(maxWidth: 580)
+                .frame(maxWidth: .infinity)
+                .background(Color(.systemGroupedBackground).ignoresSafeArea())
                 // The form's own keyboard avoidance only brings the field's text
                 // to the keyboard's edge, and not again when the next field's
                 // keyboard is taller. Once the keyboard settles, show the whole

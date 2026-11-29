@@ -3,19 +3,20 @@ import SwiftUI
 /// The home screen's column layout on a regular-by-regular display (the
 /// iPhone Duo's inner display): the session list in a leading sidebar beside
 /// the detail stack. Everywhere else (the cover display, ordinary iPhones in
-/// either orientation) `twoPane` is false and only the detail shows, which is
-/// then the whole home navigation stack.
+/// either orientation) — or while the user has collapsed the sidebar —
+/// `showsSidebar` is false and only the detail shows, which is then either the
+/// whole home navigation stack or the full-width detail column.
 ///
 /// The detail is always the container's last child, so its identity — and
 /// with it the navigation stack and every pushed screen's state (a session's
-/// scroll position and draft) — survives folding and unfolding; only the
-/// sidebar comes and goes.
+/// scroll position and draft) — survives folding, unfolding, and toggling the
+/// sidebar; only the sidebar comes and goes.
 struct TwoPaneLayout<Sidebar: View, Detail: View>: View {
-    var twoPane: Bool
+    var showsSidebar: Bool
     @ViewBuilder var sidebar: Sidebar
     @ViewBuilder var detail: Detail
 
-    @State private var width: CGFloat = 0
+    @State private var size: CGSize = .zero
     /// The x of the fold's centre, while the device is partly folded with the
     /// fold running top to bottom (a book); nil when flat or in portrait.
     @State private var bookFold: CGFloat?
@@ -35,20 +36,54 @@ struct TwoPaneLayout<Sidebar: View, Detail: View>: View {
         return min(max(containerWidth * 0.38, 280), 360)
     }
 
+    /// True in portrait with the sidebar open (Duo inner portrait): the detail
+    /// column has no side rail and shares its narrow top bar with the system
+    /// status items, so secondary detail toolbar items fold into overflow.
+    private var compactDetailBar: Bool {
+        showsSidebar && size.height > size.width
+    }
+
     var body: some View {
         HStack(spacing: 0) {
-            if twoPane {
+            if showsSidebar {
                 sidebar
-                    .frame(width: Self.sidebarWidth(containerWidth: width, bookFold: bookFold))
+                    .frame(width: Self.sidebarWidth(containerWidth: size.width, bookFold: bookFold))
+                    .transition(.move(edge: .leading))
                 Divider()
                     .ignoresSafeArea()
             }
             detail
                 .frame(maxWidth: .infinity)
+                .environment(\.isTwoPaneSidebarOpen, showsSidebar)
+                .environment(\.isCompactDetailBar, compactDetailBar)
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .modifier(BookFoldReader(fold: $bookFold, enabled: twoPane))
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+        .modifier(BookFoldReader(fold: $bookFold, enabled: showsSidebar))
         .animation(.snappy, value: bookFold)
+    }
+}
+
+private struct TwoPaneSidebarOpenKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+private struct CompactDetailBarKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// True while the two-pane layout is showing its leading sidebar beside
+    /// the detail column.
+    var isTwoPaneSidebarOpen: Bool {
+        get { self[TwoPaneSidebarOpenKey.self] }
+        set { self[TwoPaneSidebarOpenKey.self] = newValue }
+    }
+
+    /// True while the two-pane sidebar is open in portrait, leaving the detail
+    /// navigation bar narrow and sharing its top edge with the status items.
+    var isCompactDetailBar: Bool {
+        get { self[CompactDetailBarKey.self] }
+        set { self[CompactDetailBarKey.self] = newValue }
     }
 }
 

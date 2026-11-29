@@ -199,6 +199,12 @@ struct WorkspaceDrawer: View {
     /// The active server profile's display name, shown under the wordmark.
     let serverName: String
     let model: SessionListModel
+    /// The detail column's current root destination when shown inside the
+    /// two-pane sidebar, so Usage and Settings reflect active selection.
+    var activeDestination: HomeDestination? = nil
+    /// Shown in the two-pane sidebar header to step straight back to the
+    /// current scope's session list without changing projects.
+    var onReturnToSessions: (() -> Void)? = nil
 
     /// Select the daemon-wide feed (`nil`) or a named project.
     let onSelectProject: (String?) -> Void
@@ -261,17 +267,37 @@ struct WorkspaceDrawer: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text("ycc")
-                .font(.title2.monospaced().weight(.bold))
-            HStack(spacing: 5) {
-                Image(systemName: "antenna.radiowaves.left.and.right")
-                    .font(.caption2)
-                Text(serverName.isEmpty ? "connected" : serverName)
-                    .font(.caption.monospaced())
-                    .lineLimit(1)
+        HStack(alignment: .center, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("ycc")
+                    .font(.title2.monospaced().weight(.bold))
+                HStack(spacing: 5) {
+                    Image(systemName: "antenna.radiowaves.left.and.right")
+                        .font(.caption2)
+                    Text(serverName.isEmpty ? "connected" : serverName)
+                        .font(.caption.monospaced())
+                        .lineLimit(1)
+                }
+                .foregroundStyle(.secondary)
             }
-            .foregroundStyle(.secondary)
+            Spacer(minLength: 4)
+            if let onReturnToSessions {
+                Button(action: onReturnToSessions) {
+                    HStack(spacing: 4) {
+                        Text(model.selectedProject ?? "Recent")
+                            .lineLimit(1)
+                        Image(systemName: "chevron.forward")
+                            .font(.caption.weight(.semibold))
+                    }
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(Color.accentColor)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Color.accentColor.opacity(0.12), in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Back to \(model.selectedProject ?? "Recent") sessions")
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 18)
@@ -281,10 +307,18 @@ struct WorkspaceDrawer: View {
 
     private var footer: some View {
         VStack(alignment: .leading, spacing: 2) {
-            DrawerRow(title: "Usage", systemImage: "chart.bar") {
+            DrawerRow(
+                title: "Usage",
+                systemImage: "chart.bar",
+                isSelected: activeDestination?.screenKind == "usage"
+            ) {
                 onOpen(.usage(project: ""))
             }
-            DrawerRow(title: "Settings", systemImage: "gearshape") {
+            DrawerRow(
+                title: "Settings",
+                systemImage: "gearshape",
+                isSelected: activeDestination?.screenKind == "settings"
+            ) {
                 onOpen(.settings)
             }
             DrawerRow(title: "Disconnect", systemImage: "rectangle.portrait.and.arrow.right", isMuted: true) {

@@ -772,12 +772,24 @@ func statusMenu(_ model: BacklogModel, task: Ycc_V1_BacklogTaskSummary) -> some 
 /// leftmost. The board initially focuses todo, while the previous lane's trailing
 /// edge peeks in on the left as a hint that the user can swipe back.
 private struct BacklogBoard: View {
+    @Environment(\.isTwoPaneSidebarOpen) private var isTwoPaneSidebarOpen
     let model: BacklogModel
 
     @State private var containerWidth: CGFloat = 375
     @State private var focusedLane: String? = TaskStatus.todo.rawValue
 
-    private var laneWidth: CGFloat { min(max(containerWidth * 0.82, 250), 340) }
+    /// Wide containers (the Duo's inner display) fit two or more full lanes
+    /// side by side without leaving a narrow sliver clipped against the
+    /// sidebar divider; narrow screens keep the single-lane width with a
+    /// leading peek to hint that `proposed` sits to the left.
+    private var isWideBoard: Bool { containerWidth >= 500 }
+
+    private var laneWidth: CGFloat {
+        if isWideBoard {
+            return min(max((containerWidth - 44) / 2, 240), 300)
+        }
+        return min(max(containerWidth * 0.82, 250), 340)
+    }
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -792,7 +804,7 @@ private struct BacklogBoard: View {
             // rather than padding for the inset.
             .scrollTargetLayout()
         }
-        .contentMargins(.leading, 30, for: .scrollContent)
+        .contentMargins(.leading, (isWideBoard || isTwoPaneSidebarOpen) ? 16 : 30, for: .scrollContent)
         .contentMargins(.trailing, 12, for: .scrollContent)
         .contentMargins(.vertical, 10, for: .scrollContent)
         .scrollTargetBehavior(.viewAligned)
