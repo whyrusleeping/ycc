@@ -800,11 +800,6 @@ struct SessionView: View {
             case .idle where model.displayAwaitingJobs:
                 banner("Waiting on background jobs — resumes when they finish",
                        systemImage: "hourglass", tint: Theme.info)
-            case .idle:
-                // Only a status line; while typing, the transcript needs the room.
-                if !composerFocused {
-                    banner("Session idle", systemImage: "moon.zzz.fill", tint: .secondary)
-                }
             case .error(let message, let retryable):
                 let retryAction: (title: String, run: () -> Void)? =
                     retryable ? ("Retry", {
@@ -820,14 +815,14 @@ struct SessionView: View {
                 )
             case .stopped:
                 banner("Session stopped", systemImage: "stop.circle.fill", tint: .secondary)
-            case .running:
+            case .idle, .running:
                 EmptyView()
             }
         }
     }
 
     /// A status strip above the composer. Icon and text share one font so the
-    /// symbol sits on the text's line. Quiet states (`.secondary`: idle,
+    /// symbol sits on the text's line. Quiet states (`.secondary`: stopping,
     /// stopped) blend into the bar in secondary text; coloured states read in
     /// primary text on a light wash of their colour, and their action button
     /// takes the same colour rather than the accent.
@@ -858,8 +853,8 @@ struct SessionView: View {
                     .disabled(actionDisabled)
             }
         }
-        // Same height with or without a button, so switching states (idle →
-        // paused) doesn't make the composer jump.
+        // Same height with or without a button, so switching banners doesn't
+        // make the composer jump.
         .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
@@ -1838,14 +1833,17 @@ struct SessionView: View {
     }
 
     /// The stream's state, rendered inline under the title rather than as its
-    /// own toolbar button.
+    /// own toolbar button. Plain idle is quiet (like a persisted session and
+    /// the web client), since sending a message resumes it automatically.
     @ViewBuilder
     private var connectionState: some View {
         switch model.state {
         case .streaming:
-            HStack(spacing: 3) {
-                Rectangle().fill(Theme.live).frame(width: 5, height: 5)
-                Text("live")
+            if model.displayPhase != .idle || model.displayAwaitingJobs {
+                HStack(spacing: 3) {
+                    Rectangle().fill(Theme.live).frame(width: 5, height: 5)
+                    Text("live")
+                }
             }
         case .reconnecting:
             Text("· reconnecting…")
