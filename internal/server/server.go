@@ -271,7 +271,7 @@ func (s *Server) ListProjectNotices(_ context.Context, req *connect.Request[v1.L
 
 // claimedPathsProto maps a live session's claims, in order. Claims are never
 // ambiguous any more (a path two sessions' shells may have written is left
-// unattributed, unclaimed), so ClaimedPath.ambiguous stays false.
+// unattributed, unclaimed), so the deprecated ClaimedPath.ambiguous stays false.
 func claimedPathsProto(claims []session.PathClaim) []*v1.ClaimedPath {
 	var out []*v1.ClaimedPath
 	for _, c := range claims {

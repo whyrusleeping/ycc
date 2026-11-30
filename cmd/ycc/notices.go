@@ -153,19 +153,12 @@ func renderNotices(out io.Writer, r *v1.ListProjectNoticesResponse, now time.Tim
 		if s.GetTitle() != "" {
 			fmt.Fprintf(&b, "    title: %s\n", clipLine(s.GetTitle(), 120))
 		}
-		var definite, ambiguous []string
+		var claims []string
 		for _, c := range s.GetClaims() {
-			if c.GetAmbiguous() {
-				ambiguous = append(ambiguous, c.GetPath())
-			} else {
-				definite = append(definite, c.GetPath())
-			}
+			claims = append(claims, c.GetPath())
 		}
-		if len(definite) > 0 {
-			fmt.Fprintf(&b, "    claims: %s\n", claimPathList(definite))
-		}
-		if len(ambiguous) > 0 {
-			fmt.Fprintf(&b, "    ambiguous claims (possibly another session's): %s\n", claimPathList(ambiguous))
+		if len(claims) > 0 {
+			fmt.Fprintf(&b, "    claims: %s\n", claimPathList(claims))
 		}
 	}
 	if len(r.GetNotices()) == 0 {

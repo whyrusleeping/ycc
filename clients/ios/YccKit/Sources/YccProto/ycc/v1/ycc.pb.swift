@@ -442,9 +442,11 @@ public nonisolated struct Ycc_V1_ClaimedPath: Sendable {
   /// RFC 3339; empty when unknown
   public var since: String = String()
 
-  /// The path changed while this session's shell and another session's shell
-  /// both ran, so either may have written it; each such session holds this
-  /// ambiguous claim (spec §7.3).
+  /// Deprecated: always false. Daemons before 0627 set it on a path that changed
+  /// while this session's shell and another session's shell both ran; such a
+  /// path is now left unattributed, so it is nobody's claim (spec §7.3).
+  ///
+  /// NOTE: This field was marked as deprecated in the .proto file.
   public var ambiguous: Bool = false
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()

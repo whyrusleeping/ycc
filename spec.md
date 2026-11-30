@@ -856,8 +856,8 @@ keeps working and their session notices stay shown when the setting is off or tu
   records only an overlap claim), and the other session's live coordinator at its next safe checkpoint.
   Unattributed paths cause no notice; the shell's result lists the paths it left unattributed. They
   are nobody's claim, so `list_sessions` and the `list_backlog` footer do not list them, and
-  `ListProjectNotices` never sets `ClaimedPath.ambiguous` (kept for older daemons, which `ycc
-  notices` and the web and iOS Live sessions views still render apart from definite claims).
+  `ListProjectNotices` never sets the deprecated `ClaimedPath.ambiguous`; `ycc notices` and the
+  web and iOS Live sessions views list every claim the same way.
   That coordinator is never woken and its `wait` does not end early; the notice simply waits for its
   next run. Each side is told only if its own session has the feature. Backlog task files and `memory.md`
   are never claimed, so they never cause one. A notice names the path, the other session, and its
