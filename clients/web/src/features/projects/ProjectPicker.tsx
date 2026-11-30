@@ -2,7 +2,7 @@
 // badges) listing every project with its live activity — waiting questions,
 // unread agent output, and work in flight — as the iOS workspace drawer does.
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { activityDescription, hasActivity, type Activity } from "../sessions/activity";
+import { activityDescription, hasActivity, working, type Activity } from "../sessions/activity";
 
 export interface ProjectOption {
   /** null is the daemon-wide Recent feed. */
@@ -30,16 +30,27 @@ export function ActivityBadges({ activity }: { activity: Activity | undefined })
         </span>
       )}
       {activity.active > 0 && (
+        // Filled squares for working sessions, then hollow ones for sessions
+        // idle and only waiting on their own background jobs.
         <span
           className="activity-squares"
           style={{ gridTemplateRows: `repeat(${Math.min(activity.active, 3)}, 5px)` }}
-          title={`${activity.active} active`}
+          title={squaresTitle(activity)}
         >
-          {Array.from({ length: activity.active }, (_, i) => <span key={i} />)}
+          {Array.from({ length: activity.active }, (_, i) => (
+            <span key={i} className={i < working(activity) ? undefined : "awaiting-jobs"} />
+          ))}
         </span>
       )}
     </span>
   );
+}
+
+function squaresTitle(a: Activity): string {
+  const parts: string[] = [];
+  if (working(a)) parts.push(`${working(a)} working`);
+  if (a.awaitingJobs) parts.push(`${a.awaitingJobs} waiting on jobs`);
+  return parts.join(" · ");
 }
 
 function optionLabel(o: ProjectOption): string {

@@ -109,7 +109,7 @@ private struct ScopeChip: View {
     @ViewBuilder
     private var cue: some View {
         if activity.active > 0 {
-            liveSquares(activity.active)
+            liveSquares(working: activity.working, awaitingJobs: activity.awaitingJobs)
         }
         if activity.needsAnswer > 0 {
             count(activity.needsAnswer, color: cueColor(Theme.attention))
@@ -120,17 +120,18 @@ private struct ScopeChip: View {
 
     /// One live square per active session, filled top to bottom in columns
     /// of three (a full column fits the label's line height), so the chip
-    /// only widens past three sessions.
-    private func liveSquares(_ active: Int) -> some View {
+    /// only widens past three sessions. Working sessions are filled; those
+    /// idle and only waiting on their own background jobs follow as hollow
+    /// squares, so a project of waiting loop sessions doesn't look busy.
+    private func liveSquares(working: Int, awaitingJobs: Int) -> some View {
+        let active = working + awaitingJobs
         let perColumn = 3
         let columns = (active + perColumn - 1) / perColumn
         return HStack(alignment: .top, spacing: 2) {
             ForEach(0..<columns, id: \.self) { column in
                 VStack(spacing: 2) {
-                    ForEach(0..<min(perColumn, active - column * perColumn), id: \.self) { _ in
-                        Rectangle()
-                            .fill(cueColor(Theme.live))
-                            .frame(width: 5, height: 5)
+                    ForEach(0..<min(perColumn, active - column * perColumn), id: \.self) { row in
+                        LiveSquare(hollow: column * perColumn + row >= working, color: cueColor(Theme.live))
                     }
                 }
             }
@@ -144,11 +145,44 @@ private struct ScopeChip: View {
     }
 
     private var accessibilityLabel: String {
-        var parts = [title]
-        if activity.needsAnswer > 0 { parts.append("\(activity.needsAnswer) waiting for an answer") }
-        if activity.unread > 0 { parts.append("\(activity.unread) with unread agent messages") }
-        if activity.active > 0 { parts.append("\(activity.active) active") }
-        return parts.joined(separator: ", ")
+        ([title] + activity.accessibilityParts).joined(separator: ", ")
+    }
+}
+
+/// A live-activity square: filled for a working session, a hollow outline
+/// for one idle and only waiting on its own background jobs.
+struct LiveSquare: View {
+    var hollow = false
+    var color: Color = Theme.live
+    var size: CGFloat = 5
+
+    var body: some View {
+        Group {
+            if hollow {
+                Rectangle().strokeBorder(color, lineWidth: 1)
+            } else {
+                Rectangle().fill(color)
+            }
+        }
+        .frame(width: size, height: size)
+    }
+}
+
+extension ProjectActivity {
+    /// "2 working", "1 waiting on jobs" — the live squares, for accessibility.
+    var liveDescription: [String] {
+        var parts: [String] = []
+        if working > 0 { parts.append("\(working) working") }
+        if awaitingJobs > 0 { parts.append("\(awaitingJobs) waiting on jobs") }
+        return parts
+    }
+
+    /// Every cue, loudest first, for accessibility labels and values.
+    var accessibilityParts: [String] {
+        var parts: [String] = []
+        if needsAnswer > 0 { parts.append("\(needsAnswer) waiting for an answer") }
+        if unread > 0 { parts.append("\(unread) with unread agent messages") }
+        return parts + liveDescription
     }
 }
 

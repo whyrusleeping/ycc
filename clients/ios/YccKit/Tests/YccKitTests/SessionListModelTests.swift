@@ -592,6 +592,12 @@ final class SessionListModelTests: XCTestCase {
         SessionListModel.accumulate(awaiting, into: &counts)
         SessionListModel.accumulate(session(id: "idle", status: "idle", live: true), into: &counts)
         XCTAssertEqual(counts.active, 1, "only the session still waiting on delegated work is active")
+        XCTAssertEqual(counts.awaitingJobs, 1, "it waits on jobs rather than working")
+        XCTAssertEqual(counts.working, 0)
+        // Running while its background jobs run is working, not waiting.
+        SessionListModel.accumulate(session(id: "busy", status: "running", live: true, awaitingJobs: true), into: &counts)
+        XCTAssertEqual(counts, ProjectActivity(active: 2, awaitingJobs: 1))
+        XCTAssertEqual(counts.working, 1)
         // A persisted (non-live) row never carries live job state.
         XCTAssertNil(SessionListModel.lifecycleLabel(for: session(id: "old", status: "idle", awaitingJobs: true)))
     }
@@ -1241,7 +1247,7 @@ final class SessionListModelTests: XCTestCase {
 
     func testActivityCountsAreTrackedPerProjectAndGlobally() async {
         let source = MockListSource()
-        source.projects = [project("one"), project("two")]
+        source.projects = [project("one"), project("two"), project("three")]
         source.sessionsByProject = [
             "one": [
                 session(id: "running", status: "running", live: true),
@@ -1249,15 +1255,25 @@ final class SessionListModelTests: XCTestCase {
                 // Not live: a persisted log's last status is history, not activity.
                 session(id: "old", status: "running", live: false),
             ],
-            "two": [session(id: "paused", status: "paused", live: true)],
+            "two": [
+                session(id: "paused", status: "paused", live: true),
+                // Waiting on its own jobs: active, but apart from working.
+                session(id: "jobs", status: "idle", live: true, awaitingJobs: true),
+                // Running while its jobs run: working.
+                session(id: "busy", status: "running", live: true, awaitingJobs: true),
+            ],
+            "three": [session(id: "only-jobs", status: "idle", live: true, awaitingJobs: true)],
         ]
         let model = SessionListModel(source: source)
         await model.refresh()
 
         XCTAssertEqual(model.activity(forProject: "one"), ProjectActivity(active: 2, needsAnswer: 1))
-        XCTAssertEqual(model.activity(forProject: "two"), ProjectActivity(active: 1, needsAnswer: 0))
+        XCTAssertEqual(model.activity(forProject: "two"), ProjectActivity(active: 3, awaitingJobs: 1))
+        XCTAssertEqual(model.activity(forProject: "two").working, 2)
+        XCTAssertEqual(model.activity(forProject: "three"), ProjectActivity(active: 1, awaitingJobs: 1))
+        XCTAssertEqual(model.activity(forProject: "three").working, 0)
         XCTAssertEqual(model.activity(forProject: "missing"), ProjectActivity())
-        XCTAssertEqual(model.totalActivity, ProjectActivity(active: 3, needsAnswer: 1))
+        XCTAssertEqual(model.totalActivity, ProjectActivity(active: 6, awaitingJobs: 2, needsAnswer: 1))
         XCTAssertFalse(model.totalActivity.isEmpty)
     }
 

@@ -92,6 +92,11 @@ dependencies cross-link. A deep link identifies a project/session but never carr
 
 A chip bar above the list switches scope in one tap (Recent, then projects by recency), each chip
 carrying a live square per session with work in flight and the loudest question/unread count.
+A working session (running or paused) has a filled square; one idle and only waiting on its own
+background jobs has a hollow one, and the drawer badges count the two apart the same way. The
+closed Workspaces button mirrors the loudest question/unread dot and, under its icon, the
+working and waiting-on-jobs counts beside a filled and a hollow square, with every count in its
+accessibility label.
 Tapping the selected chip again toggles that scope between its latest sessions and its **live**
 view, which fills the chip in the live colour and marks the title: only sessions running,
 paused, idle on their own background jobs, or asking a question, under a "Live" header with

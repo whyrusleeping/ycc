@@ -401,11 +401,7 @@ private struct DrawerRow: View {
 
     private var accessibilityLabel: String {
         guard let activity, !activity.isEmpty else { return title }
-        var parts = [title]
-        if activity.needsAnswer > 0 { parts.append("\(activity.needsAnswer) waiting for an answer") }
-        if activity.unread > 0 { parts.append("\(activity.unread) with unread agent messages") }
-        if activity.active > 0 { parts.append("\(activity.active) active") }
-        return parts.joined(separator: ", ")
+        return ([title] + activity.accessibilityParts).joined(separator: ", ")
     }
 }
 
@@ -433,16 +429,27 @@ struct ActivityBadge: View {
                     .font(.caption.monospaced().weight(.semibold))
                     .foregroundStyle(Color.accentColor)
             }
-            if activity.active > 0 {
-                HStack(spacing: 3) {
-                    Rectangle()
-                        .fill(Theme.live)
-                        .frame(width: 5, height: 5)
-                    Text("\(activity.active)")
-                        .font(.caption.monospaced())
-                        .foregroundStyle(.secondary)
-                }
+            if activity.working > 0 {
+                liveCount(activity.working, hollow: false)
             }
+            // Idle and only waiting on its own background jobs: a hollow
+            // square, so a project of waiting loop sessions doesn't look busy.
+            if activity.awaitingJobs > 0 {
+                liveCount(activity.awaitingJobs, hollow: true)
+            }
+        }
+        // Read the counts' meaning, not bare numerals (the new-chat chooser
+        // has no row label of its own that explains them).
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(activity.accessibilityParts.joined(separator: ", "))
+    }
+
+    private func liveCount(_ count: Int, hollow: Bool) -> some View {
+        HStack(spacing: 3) {
+            LiveSquare(hollow: hollow)
+            Text("\(count)")
+                .font(.caption.monospaced())
+                .foregroundStyle(.secondary)
         }
     }
 }

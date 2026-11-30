@@ -133,6 +133,10 @@ public struct ProjectActivity: Sendable, Equatable {
     /// Live sessions currently running or paused, or idle while delegated work
     /// will still resume them — work in flight.
     public var active = 0
+    /// The part of ``active`` that is idle and only waiting on its own
+    /// background jobs (the rest is ``working``), so a project whose loop
+    /// sessions sit on long jobs doesn't look as busy as one doing work.
+    public var awaitingJobs = 0
     /// Live sessions blocked on an unanswered question. The loudest state a
     /// phone client exists to surface.
     public var needsAnswer = 0
@@ -141,13 +145,24 @@ public struct ProjectActivity: Sendable, Equatable {
     /// up while the phone was in a pocket must still say so.
     public var unread = 0
 
-    public init(active: Int = 0, needsAnswer: Int = 0, unread: Int = 0) {
+    public init(active: Int = 0, awaitingJobs: Int = 0, needsAnswer: Int = 0, unread: Int = 0) {
         self.active = active
+        self.awaitingJobs = awaitingJobs
         self.needsAnswer = needsAnswer
         self.unread = unread
     }
 
+    /// Active sessions doing work: running or paused.
+    public var working: Int { active - awaitingJobs }
+
     public var isEmpty: Bool { active == 0 && needsAnswer == 0 && unread == 0 }
+
+    mutating func add(_ other: ProjectActivity) {
+        active += other.active
+        awaitingJobs += other.awaitingJobs
+        needsAnswer += other.needsAnswer
+        unread += other.unread
+    }
 }
 
 /// A grouped list of sessions for display. Pinned sections (needs-answer in a
@@ -455,18 +470,12 @@ public final class SessionListModel {
             Self.accumulate(session, into: &own)
             if listed && readMarks.isUnread(session) { own.unread += 1 }
             guard listed || own.active > 0 else { continue }
-            total.active += own.active
-            total.needsAnswer += own.needsAnswer
-            total.unread += own.unread
+            total.add(own)
             guard let project = sessionProjects[session.sessionID] else { continue }
             if listed, let date = Self.recencyDate(session), date > (latest[project] ?? .distantPast) {
                 latest[project] = date
             }
-            var activity = counts[project] ?? ProjectActivity()
-            activity.active += own.active
-            activity.needsAnswer += own.needsAnswer
-            activity.unread += own.unread
-            counts[project] = activity
+            counts[project, default: ProjectActivity()].add(own)
         }
         let value = ActivitySnapshot(
             revision: revision, marksRevision: marksRevision, byProject: counts, total: total,
@@ -1188,8 +1197,11 @@ public final class SessionListModel {
         if session.waitingInput { counts.needsAnswer += 1 }
         switch SessionStatusKind(status: session.status) {
         case .running, .paused: counts.active += 1
-        // Idle while delegated work will still resume it: active, not finished.
-        case .idle where session.awaitingJobs: counts.active += 1
+        // Idle while delegated work will still resume it: active, not
+        // finished, but waiting on jobs rather than working.
+        case .idle where session.awaitingJobs:
+            counts.active += 1
+            counts.awaitingJobs += 1
         default: break
         }
     }

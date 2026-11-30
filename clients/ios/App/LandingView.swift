@@ -573,6 +573,56 @@ struct LandingView: View {
         }
     }
 
+    /// The closed Workspaces menu mirrors the drawer's loudest badge, so a
+    /// question — or unread agent output — in another project is visible
+    /// without opening anything.
+    @ViewBuilder
+    private var workspacesAttentionCue: some View {
+        let activity = model?.totalActivity ?? ProjectActivity()
+        if activity.needsAnswer > 0 {
+            Circle()
+                .fill(Theme.attention)
+                .frame(width: 8, height: 8)
+                .offset(x: 7, y: -6)
+        } else if activity.unread > 0 {
+            Circle()
+                .fill(Color.accentColor)
+                .frame(width: 8, height: 8)
+                .offset(x: 7, y: -6)
+        }
+    }
+
+    /// Live counts under the closed Workspaces menu, as the drawer's Recent
+    /// row shows them: a filled square and count for working sessions, a
+    /// hollow one for sessions only waiting on their jobs.
+    @ViewBuilder
+    private var workspacesLiveCue: some View {
+        let activity = model?.totalActivity ?? ProjectActivity()
+        if activity.active > 0 {
+            HStack(spacing: 4) {
+                if activity.working > 0 { workspacesLiveCount(activity.working, hollow: false) }
+                if activity.awaitingJobs > 0 { workspacesLiveCount(activity.awaitingJobs, hollow: true) }
+            }
+            .font(.system(size: 8, weight: .semibold, design: .monospaced))
+            .foregroundStyle(Color.secondary)
+            .fixedSize()
+            .offset(y: 11)
+        }
+    }
+
+    private func workspacesLiveCount(_ count: Int, hollow: Bool) -> some View {
+        HStack(spacing: 2) {
+            LiveSquare(hollow: hollow)
+            Text("\(count)")
+        }
+    }
+
+    /// The Workspaces button's spoken name, carrying every cue's counts
+    /// (iOS 26+ toolbars drop an accessibility value).
+    private var workspacesAccessibilityLabel: String {
+        (["Workspaces"] + (model?.totalActivity ?? ProjectActivity()).accessibilityParts).joined(separator: ", ")
+    }
+
     private var detailPlaceholder: some View {
         ContentUnavailableView {
             Label("No session open", systemImage: "bubble.left.and.bubble.right")
@@ -645,23 +695,13 @@ struct LandingView: View {
                         drawerOpen = true
                     }
                 } label: {
-                    Label("Workspaces", systemImage: "line.3.horizontal")
-                }
-                .overlay(alignment: .topTrailing) {
-                    // Mirror the drawer's loudest badge on the closed menu
-                    // button so a question — or unread agent output — in
-                    // another project is visible without opening anything.
-                    if (model?.totalActivity.needsAnswer ?? 0) > 0 {
-                        Circle()
-                            .fill(Theme.attention)
-                            .frame(width: 8, height: 8)
-                            .offset(x: 3, y: -2)
-                    } else if (model?.totalActivity.unread ?? 0) > 0 {
-                        Circle()
-                            .fill(Color.accentColor)
-                            .frame(width: 8, height: 8)
-                            .offset(x: 3, y: -2)
-                    }
+                    // A plain image plus the cue, not a Label: iOS 26+
+                    // toolbars render a Label's icon alone and drop overlays.
+                    Image(systemName: "line.3.horizontal")
+                        .overlay(alignment: .topTrailing) { workspacesAttentionCue }
+                        .overlay(alignment: .bottom) { workspacesLiveCue }
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(workspacesAccessibilityLabel)
                 }
             }
             projectDestinations(inSidebar: inSidebar)

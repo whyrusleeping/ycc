@@ -7,7 +7,7 @@ import { SessionSummarySchema, type SessionSummary } from "../src/gen/ycc/v1/ycc
 import { claimNotification, detectEvents, shouldNotify, NOTIFIED_KEY, type NotifyContext } from "../src/features/notify/policy";
 import type { KeyValueStorage } from "../src/features/sessions/readStore";
 import { adjacentSession, nextNeedsAnswer } from "../src/features/sessions/navigation";
-import { activityDescription, projectActivity } from "../src/features/sessions/activity";
+import { activityDescription, projectActivity, working } from "../src/features/sessions/activity";
 import { currentToasts, dismissToast, toast } from "../src/ui/toast";
 
 const ts = (m: number) => `2026-01-01T00:${String(m).padStart(2, "0")}:00.000Z`;
@@ -134,9 +134,9 @@ describe("session navigation", () => {
   it("counts waiting and unread sessions per project", () => {
     const all = [...list.map((r) => ({ ...r, project: r.session.sessionId === "d" ? "beta" : "alpha" }))];
     const { total, byProject } = projectActivity(all, (r) => r.session.sessionId === "a" || r.session.sessionId === "b");
-    expect(total).toEqual({ needsAnswer: 2, unread: 1, active: 0 });
-    expect(byProject.get("alpha")).toEqual({ needsAnswer: 1, unread: 1, active: 0 });
-    expect(byProject.get("beta")).toEqual({ needsAnswer: 1, unread: 0, active: 0 });
+    expect(total).toEqual({ needsAnswer: 2, unread: 1, active: 0, awaitingJobs: 0 });
+    expect(byProject.get("alpha")).toEqual({ needsAnswer: 1, unread: 1, active: 0, awaitingJobs: 0 });
+    expect(byProject.get("beta")).toEqual({ needsAnswer: 1, unread: 0, active: 0, awaitingJobs: 0 });
     expect(activityDescription(byProject.get("alpha"))).toBe("1 waiting for an answer, 1 unread");
     expect(activityDescription(undefined)).toBe("");
   });
@@ -145,13 +145,23 @@ describe("session navigation", () => {
       s("run", 6, { live: true, status: "running" }),
       s("pause", 5, { live: true, status: "paused" }),
       s("bg", 4, { live: true, status: "idle", awaitingJobs: true }),
+      s("busy", 4, { live: true, status: "running", awaitingJobs: true }), // running with jobs: working
       s("idle", 3, { live: true, status: "idle" }),
       s("log", 2, { status: "running" }), // a persisted log's last status is history
+      s("oldbg", 2, { status: "idle", awaitingJobs: true }), // not live: neither
       s("ask", 1, waiting), // waiting counts once, as waiting
     );
     const { total } = projectActivity(live, (r) => r.session.sessionId === "run");
-    expect(total).toEqual({ needsAnswer: 1, unread: 1, active: 3 });
-    expect(activityDescription(total)).toBe("1 waiting for an answer, 1 unread, 3 active");
+    expect(total).toEqual({ needsAnswer: 1, unread: 1, active: 4, awaitingJobs: 1 });
+    expect(working(total)).toBe(3);
+    expect(activityDescription(total)).toBe("1 waiting for an answer, 1 unread, 3 working, 1 waiting on jobs");
+  });
+  it("counts a project whose only session waits on jobs as waiting, not working", () => {
+    const bg = rows(s("bg", 1, { live: true, status: "idle", awaitingJobs: true }));
+    const { total } = projectActivity(bg, () => false);
+    expect(total).toEqual({ needsAnswer: 0, unread: 0, active: 1, awaitingJobs: 1 });
+    expect(working(total)).toBe(0);
+    expect(activityDescription(total)).toBe("1 waiting on jobs");
   });
 });
 

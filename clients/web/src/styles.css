@@ -708,6 +708,12 @@ h1.brand {
   background: var(--ok);
 }
 
+/* Idle and only waiting on its own background jobs: hollow, apart from working. */
+.activity-squares > span.awaiting-jobs {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--ok);
+}
+
 .sidebar-heading {
   display: flex;
   align-items: center;
