@@ -982,7 +982,7 @@ struct LandingView: View {
                 }
             }
         }
-        .listStyle(.insetGrouped)
+        .sessionListStyle(flat: twoPane)
         .overlay {
             if search.hits.isEmpty {
                 if search.isSearching || search.query.isEmpty {
@@ -1111,7 +1111,7 @@ struct LandingView: View {
                 .disabled(model.isLoadingMoreHistory)
             }
         }
-        .listStyle(.insetGrouped)
+        .sessionListStyle(flat: twoPane)
         // Animate the optimistic (un)flag and any rollback: both land in the
         // same update that adds/removes the id from followUpUpdatingIDs.
         // Unanimated, the row snaps out from under the closing swipe action.
@@ -1169,6 +1169,7 @@ struct LandingView: View {
             isFirst: session.sessionID == section.sessions.first?.sessionID,
             isLast: session.sessionID == section.sessions.last?.sessionID,
             isSelected: twoPane && activeSessionID == destination.screenID,
+            flat: twoPane,
             // A drill-in pushes, as a NavigationLink would.
             open: { openFromList(destination) }
         ) {
@@ -1453,6 +1454,20 @@ private struct NewSessionRequest: Identifiable {
     let id = UUID()
 }
 
+private extension View {
+    /// The session list's style: inset-grouped cards on a phone; flat in the
+    /// narrow two-pane sidebar, where the cards' margins took about a third
+    /// of the column's width from the rows' titles.
+    @ViewBuilder
+    func sessionListStyle(flat: Bool) -> some View {
+        if flat {
+            listStyle(.plain)
+        } else {
+            listStyle(.insetGrouped)
+        }
+    }
+}
+
 /// A session row laid out edge to edge in its list cell, with its own
 /// disclosure chevron and, while running, the glow behind it.
 ///
@@ -1470,24 +1485,33 @@ private struct SessionCell<Content: View>: View {
     var isLast: Bool
     /// The row's session is the two-pane detail column's screen.
     var isSelected = false
+    /// The row sits in the two-pane sidebar's flat (plain) list: no
+    /// disclosure chevron, since a pick opens beside the list rather than
+    /// drilling in, and the selected row's marker already shows what is open.
+    var flat = false
     var open: () -> Void
     @ViewBuilder var content: Content
 
     /// The system row's content margins (matched against the default
-    /// NavigationLink row on the iOS 27 simulator).
-    private static var padding: EdgeInsets { EdgeInsets(top: 15, leading: 16, bottom: 15, trailing: 18) }
+    /// NavigationLink row on the iOS 27 simulator); a flat row, with no
+    /// chevron to balance, keeps its sides even.
+    private var padding: EdgeInsets {
+        EdgeInsets(top: 15, leading: 16, bottom: 15, trailing: flat ? 16 : 18)
+    }
 
     var body: some View {
         Button(action: open) {
             HStack(spacing: 10) {
                 content
-                Image(systemName: "chevron.forward")
-                    .font(.body.weight(.semibold))
-                    .imageScale(.small)
-                    .foregroundStyle(Color(.tertiaryLabel))
-                    .accessibilityHidden(true)
+                if !flat {
+                    Image(systemName: "chevron.forward")
+                        .font(.body.weight(.semibold))
+                        .imageScale(.small)
+                        .foregroundStyle(Color(.tertiaryLabel))
+                        .accessibilityHidden(true)
+                }
             }
-            .padding(Self.padding)
+            .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background {
                 if isSelected {
@@ -1503,11 +1527,14 @@ private struct SessionCell<Content: View>: View {
                                 .padding(.leading, 5)
                         }
                 }
-                if isRunning { RunningGlow(isFirst: isFirst, isLast: isLast) }
+                if isRunning { RunningGlow(isFirst: isFirst, isLast: isLast, flat: flat) }
             }
         }
         .buttonStyle(PressHighlight())
         .listRowInsets(EdgeInsets())
+        // A flat list's separator would run through the gap between two
+        // running rows' glows, which already outline each row.
+        .listRowSeparator(flat && isRunning ? .hidden : .automatic)
     }
 
     /// Leaves the label's own colours alone (a default-styled List button
@@ -1533,9 +1560,12 @@ private struct SessionCell<Content: View>: View {
 /// The outline follows the cell's own shape: in an inset-grouped list only a
 /// section's first row has rounded (top) corners and its last row rounded
 /// (bottom) corners, concentric with the section card; other corners are square.
+/// A flat list has no card to follow, so each running row glows as its own
+/// rounded rectangle.
 private struct RunningGlow: View {
     var isFirst: Bool
     var isLast: Bool
+    var flat = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// The inset-grouped section card's corner radius (continuous): fitted to
@@ -1543,6 +1573,8 @@ private struct RunningGlow: View {
     private static let sectionRadius: CGFloat = 26
     /// How far the glow's outline sits inside the cell.
     private static let inset: CGFloat = 6
+    /// A flat row's glow corner radius.
+    private static let flatRadius: CGFloat = 14
 
     var body: some View {
         glow.accessibilityHidden(true)
@@ -1555,9 +1587,12 @@ private struct RunningGlow: View {
                 : (sin(context.date.timeIntervalSinceReferenceDate * 2 * .pi / 3) + 1) / 2
             let r = Self.sectionRadius - Self.inset
             let outline = UnevenRoundedRectangle(
-                cornerRadii: .init(
-                    topLeading: isFirst ? r : 0, bottomLeading: isLast ? r : 0,
-                    bottomTrailing: isLast ? r : 0, topTrailing: isFirst ? r : 0),
+                cornerRadii: flat
+                    ? .init(topLeading: Self.flatRadius, bottomLeading: Self.flatRadius,
+                            bottomTrailing: Self.flatRadius, topTrailing: Self.flatRadius)
+                    : .init(
+                        topLeading: isFirst ? r : 0, bottomLeading: isLast ? r : 0,
+                        bottomTrailing: isLast ? r : 0, topTrailing: isFirst ? r : 0),
                 style: .continuous)
             ZStack {
                 ZStack {
