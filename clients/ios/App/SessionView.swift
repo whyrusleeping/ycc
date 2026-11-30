@@ -72,6 +72,8 @@ struct SessionView: View {
     @State private var contentWidth: CGFloat = 0
     /// The trailing safe-area inset beside the content.
     @State private var trailingInset: CGFloat = 0
+    /// The screen's bottom safe-area inset, below the bottom chrome.
+    @State private var bottomInset: CGFloat = 0
     /// Geometry measured during layout. Nothing in `body` reads these, so they
     /// deliberately live outside view state: they are written from preference
     /// and GeometryReader callbacks, which run mid-layout, and a `@State` write
@@ -411,6 +413,7 @@ struct SessionView: View {
             // pad itself by the observed keyboard overlap instead.
             .ignoresSafeArea(.keyboard, edges: .bottom)
             .keyboardHost(keyboard)
+            .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { bottomInset = $0 }
     }
 
     /// Sheets, alerts and dialogs, plus the gates that present them.
@@ -637,11 +640,27 @@ struct SessionView: View {
         // above. Padding sits *inside* the bar background so the material
         // covers the gap while the keyboard animates. Gated on `composerFocused`
         // so opening the keyboard in the two-pane sidebar's search field does
-        // not lift this pane's input bar.
-        .padding(.bottom, composerFocused ? keyboard.overlap : 0)
+        // not lift this pane's input bar. Without the keyboard the bar sinks
+        // part way into the bottom safe area instead (see `bottomSink`).
+        .padding(.bottom, keyboardRaised ? keyboard.overlap : -bottomSink)
         .animation(.easeOut(duration: 0.25), value: composerFocused)
         .background(.bar)
     }
+
+    /// The keyboard is up under the composer.
+    private var keyboardRaised: Bool { composerFocused && keyboard.overlap > 0 }
+
+    /// How far the bottom chrome dips into the bottom safe area while the
+    /// keyboard is down. Above the full 34 pt home-indicator inset the input
+    /// bar looked skewed upward (8 pt over the field, 42 pt under it, worst on
+    /// the iPhone Duo's cover display); this keeps at least
+    /// `minBottomClearance` under the bar's content and gives the transcript
+    /// the rest.
+    private var bottomSink: CGFloat {
+        max(0, min(Self.maxBottomSink, bottomInset - Self.minBottomClearance))
+    }
+    private static let maxBottomSink: CGFloat = 16
+    private static let minBottomClearance: CGFloat = 18
 
     /// How far the bottom chrome runs into the trailing rail of the iPhone
     /// Duo's inner display in landscape. The rail's buttons sit at its top, so
@@ -650,7 +669,7 @@ struct SessionView: View {
     /// Not over the keyboard, which lifts the bar to just under the buttons.
     private var railReach: CGFloat {
         guard horizontalSizeClass == .regular, verticalSizeClass == .regular,
-              !(composerFocused && keyboard.overlap > 0) else { return 0 }
+              !keyboardRaised else { return 0 }
         return max(0, min(trailingInset - Self.railSendMargin, Self.columnWidth - contentWidth))
     }
 
