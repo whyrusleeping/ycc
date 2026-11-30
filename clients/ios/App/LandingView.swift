@@ -940,7 +940,11 @@ struct LandingView: View {
         }
         .searchable(
             text: $searchText,
-            placement: inSidebar ? .navigationBarDrawer(displayMode: .automatic) : .automatic,
+            // Always shown in the sidebar: an automatic drawer field hides on
+            // scroll and reveals on the way back to the top, and the scope
+            // chip bar pinned below it then jumped up and down every frame
+            // until the reveal settled.
+            placement: inSidebar ? .navigationBarDrawer(displayMode: .always) : .automatic,
             prompt: "Search messages")
         .autocorrectionDisabled()
         .textInputAutocapitalization(.never)
