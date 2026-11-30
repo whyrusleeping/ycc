@@ -17,8 +17,6 @@ struct SessionView: View {
     @Environment(HomeRouter.self) private var router
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.isCompactDetailBar) private var compactDetailToolbar
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     @State private var model: SessionViewModel
     @State private var composerFocused = false
@@ -43,9 +41,12 @@ struct SessionView: View {
     @State private var expandedActivityRuns: Set<String> = []
     @State private var didRunInitialPin = false
     /// This device's read mark as of opening the session, captured before
-    /// leaving can advance it. The initial pin uses it to open an unread
+    /// viewing it advances the mark. The initial pin uses it to open an unread
     /// session at the agent's newest reply instead of the live edge.
     @State private var openReadMark: String?
+    /// The transcript is the visible screen (not covered by a pushed diff or
+    /// task): what loads into it counts as read (see `markRead`).
+    @State private var isOnScreen = false
     /// Set when the initial pin ran over a cached transcript that had not yet
     /// caught up with the daemon (the model's ``SessionViewModel/resumeCatchUpCount``
     /// at that moment): the unread reply may only arrive with the catch-up.
@@ -70,8 +71,6 @@ struct SessionView: View {
     @State private var dragActivity = DragActivity()
     /// The content's width, which caps the title's (see `titleLabel`).
     @State private var contentWidth: CGFloat = 0
-    /// The trailing safe-area inset beside the content.
-    @State private var trailingInset: CGFloat = 0
     /// The screen's bottom safe-area inset, below the bottom chrome.
     @State private var bottomInset: CGFloat = 0
     /// Geometry measured during layout. Nothing in `body` reads these, so they
@@ -373,7 +372,6 @@ struct SessionView: View {
             // opaque bar its text bleeds through behind the status bar and title.
             .toolbarBackground(.visible, for: .navigationBar)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { contentWidth = $0 }
-            .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.trailing } action: { trailingInset = $0 }
             .toolbar { titleToolbar }
             .toolbar { trailingToolbar }
             .navigationDestination(item: $commitTarget) { target in
@@ -534,6 +532,9 @@ struct SessionView: View {
                 if !didRunInitialPin, openReadMark == nil {
                     openReadMark = app.readMarks.mark(for: sessionID) ?? ""
                 }
+                isOnScreen = true
+                // A cached transcript is read as soon as it shows again.
+                markRead()
                 // A fork opens with its cut turn in the composer.
                 if let seeded = app.takeSeededDraft(sessionID: sessionID) {
                     draft = seeded
@@ -554,13 +555,21 @@ struct SessionView: View {
             }
             .task(id: model.pendingQuestion?.rowID) { await pollQuestionNotices() }
             .task(id: headerTaskIDs) { await loadTaskTitles(headerTaskIDs) }
+            // What is on screen is read: the loaded transcript, a resumed
+            // model's catch-up, and the session finishing while watched. The
+            // two-pane sidebar shows the row beside the transcript, so it must
+            // not stay unread until the session is left. A running session is
+            // never unread, so its streamed events need no mark each.
+            .onChange(of: model.hasCompletedInitialReplay) { markReadIfShown() }
+            .onChange(of: model.resumeCatchUpCount) { markReadIfShown() }
+            .onChange(of: model.phase) { markReadIfShown() }
             .onDisappear {
+                isOnScreen = false
                 // Leaving inside the undo window means "send it", not "drop it".
                 sendPendingQuickReply()
-                // Leaving the transcript is the moment the user has "read" it: record
-                // the newest event they were shown, so later agent activity — a turn
-                // that lands, or the session finishing while the phone is away —
-                // shows up as unread on the list.
+                // Record the newest event the user was shown, so later agent
+                // activity — a turn that lands, or the session finishing while
+                // the phone is away — shows up as unread on the list.
                 markRead()
                 historyAnchor = nil
                 invalidateScrollRequests()
@@ -616,6 +625,12 @@ struct SessionView: View {
             sessionID: sessionID, through: model.lastEventTimestamp, project: project)
     }
 
+    /// Mark read only while the user can see the transcript.
+    private func markReadIfShown() {
+        guard isOnScreen, scenePhase == .active else { return }
+        markRead()
+    }
+
     // MARK: - Bottom chrome (banner + input bar)
 
     @ViewBuilder
@@ -634,7 +649,6 @@ struct SessionView: View {
         }
         .frame(maxWidth: Self.columnWidth)
         .frame(maxWidth: .infinity)
-        .padding(.trailing, -railReach)
         // Ride the keyboard by measured overlap (KeyboardObserver) rather than
         // the automatic keyboard safe area — see `.ignoresSafeArea(.keyboard)`
         // above. Padding sits *inside* the bar background so the material
@@ -661,21 +675,6 @@ struct SessionView: View {
     }
     private static let maxBottomSink: CGFloat = 16
     private static let minBottomClearance: CGFloat = 18
-
-    /// How far the bottom chrome runs into the trailing rail of the iPhone
-    /// Duo's inner display in landscape. The rail's buttons sit at its top, so
-    /// the input bar takes the free width below them, up to where the send
-    /// button lines up under them, while the bar is narrower than the column.
-    /// Not over the keyboard, which lifts the bar to just under the buttons.
-    private var railReach: CGFloat {
-        guard horizontalSizeClass == .regular, verticalSizeClass == .regular,
-              !keyboardRaised else { return 0 }
-        return max(0, min(trailingInset - Self.railSendMargin, Self.columnWidth - contentWidth))
-    }
-
-    /// The bottom chrome's trailing edge, from the screen edge, that centres
-    /// the send button under the rail's buttons.
-    private static let railSendMargin: CGFloat = 23
 
     /// The transcript stream gave up (a server error that kept repeating, a
     /// terminal status, a failed load): say why and offer a fresh start.
