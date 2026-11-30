@@ -10,7 +10,9 @@ struct GlobalSettingsView: View {
     @State private var model: GlobalSettingsModel
     @State private var editorTarget: ModelEditorTarget?
     @State private var pendingRemoval: String?
-    @State private var showAnthropicLogin = false
+    @State private var accounts: SubscriptionAccountsModel
+    @State private var loginTarget: ClaudeLoginTarget?
+    @State private var editingAccount: SubscriptionAccountEditorTarget?
     @State private var showHealth = false
     private let client: YccClient
     /// The home screen's shared health model; nil hides the Health row.
@@ -29,6 +31,7 @@ struct GlobalSettingsView: View {
         self.onProjectSettingsChange = onProjectSettingsChange
         // A revisit renders the cached registry at once and revalidates.
         _model = State(initialValue: GlobalSettingsModel(source: client, cache: cache))
+        _accounts = State(initialValue: SubscriptionAccountsModel(source: client, provider: "anthropic"))
     }
 
     var body: some View {
@@ -43,13 +46,10 @@ struct GlobalSettingsView: View {
             if let health {
                 healthSection(health)
             }
-            Section("Provider accounts") {
-                Button {
-                    showAnthropicLogin = true
-                } label: {
-                    Label("Connect / reconnect Anthropic", systemImage: "key.fill")
-                }
-            }
+            ClaudeSubscriptionsSection(
+                model: accounts,
+                onEdit: { editingAccount = SubscriptionAccountEditorTarget(account: $0) },
+                onLogin: { loginTarget = $0 })
             rolesSection
             thinkingSection
             reviewTiersSection
@@ -63,10 +63,27 @@ struct GlobalSettingsView: View {
         }
         .disabled(model.isApplying)
         .task { await model.load() }
-        .refreshable { Analytics.action("refresh", via: .pull); await model.load() }
-        .sheet(isPresented: $showAnthropicLogin) {
-            NavigationStack { AnthropicLoginView(client: client) }
-                .trackedView("anthropic_login")
+        .task { await accounts.load() }
+        .refreshable {
+            Analytics.action("refresh", via: .pull)
+            async let settings: Void = model.load()
+            async let subscriptions: Void = accounts.load()
+            _ = await (settings, subscriptions)
+        }
+        .sheet(item: $loginTarget) { target in
+            NavigationStack {
+                AnthropicLoginView(
+                    client: client, accountID: target.accountID, displayLabel: target.displayLabel,
+                    addAccount: target.addAccount, onConnected: accountsChanged)
+            }
+            .trackedView("anthropic_login")
+        }
+        .sheet(item: $editingAccount) { target in
+            NavigationStack {
+                SubscriptionAccountEditorView(
+                    model: accounts, client: client, account: target.account, onChanged: accountsChanged)
+            }
+            .trackedView("subscription_account_editor")
         }
         .sheet(isPresented: $showHealth) {
             if let health {
@@ -99,6 +116,18 @@ struct GlobalSettingsView: View {
         }
         .onChange(of: model.unauthorized) { _, unauthorized in
             if unauthorized { app.handleUnauthorized() }
+        }
+        .onChange(of: accounts.unauthorized) { _, unauthorized in
+            if unauthorized { app.handleUnauthorized() }
+        }
+    }
+
+    /// An account was added, reconnected, edited, or removed: reload the list
+    /// and the health checks that report on subscription logins.
+    private func accountsChanged() {
+        Task {
+            await accounts.load()
+            await health?.refresh()
         }
     }
 

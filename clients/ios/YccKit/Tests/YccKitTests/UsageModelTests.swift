@@ -146,4 +146,76 @@ final class UsageModelTests: XCTestCase {
         await model.refresh()
         XCTAssertTrue(model.unauthorized)
     }
+
+    // MARK: - Subscription accounts
+
+    private func usageAccount(
+        provider: String = "anthropic", id: String, label: String = "",
+        soft: Double = 0, hard: Double = 0, status: String = "active"
+    ) -> Ycc_V1_SubscriptionUsageAccount {
+        var account = Ycc_V1_SubscriptionUsageAccount()
+        account.provider = provider
+        account.accountID = id
+        account.label = label
+        account.softLimit = soft
+        account.hardLimit = hard
+        account.poolStatus = status
+        return account
+    }
+
+    private func window(id: String, seconds: Int64 = 0) -> Ycc_V1_SubscriptionUsageWindow {
+        var window = Ycc_V1_SubscriptionUsageWindow()
+        window.id = id
+        window.windowSeconds = seconds
+        return window
+    }
+
+    func testMultipleAccountsOfOneProviderKeepDistinctIdentities() async {
+        let source = MockUsageSource()
+        source.subscriptionAccounts = [
+            usageAccount(id: "default"), usageAccount(id: "work", label: "Work"),
+            usageAccount(provider: "openai", id: ""),
+        ]
+        let model = UsageModel(source: source)
+        await model.refresh()
+        XCTAssertEqual(
+            model.subscriptionAccounts.map(\.accountIdentity),
+            ["anthropic:default", "anthropic:work", "openai:default"])
+    }
+
+    func testAccountTitles() {
+        XCTAssertEqual(usageAccount(id: "default").accountTitle, "Anthropic")
+        XCTAssertEqual(usageAccount(id: "").accountTitle, "Anthropic")
+        XCTAssertEqual(usageAccount(id: "work").accountTitle, "Anthropic · work")
+        XCTAssertEqual(usageAccount(id: "work", label: " Work ").accountTitle, "Anthropic · Work")
+        XCTAssertEqual(usageAccount(id: "default", label: "Personal").accountTitle, "Anthropic · Personal")
+        XCTAssertEqual(usageAccount(provider: "openai", id: "default").accountTitle, "OpenAI")
+    }
+
+    func testPoolBadgeOnlyForNoteworthyStates() {
+        XCTAssertNil(usageAccount(id: "a").poolBadge)
+        XCTAssertNil(usageAccount(id: "a", status: "").poolBadge)
+        XCTAssertEqual(usageAccount(id: "a", status: "soft_limit").poolBadge, .softLimit)
+        XCTAssertEqual(usageAccount(id: "a", status: "hard_limit").poolBadge?.label, "hard cap")
+        XCTAssertEqual(usageAccount(id: "a", status: "auth_failed").poolBadge?.tone, .danger)
+        XCTAssertEqual(usageAccount(id: "a", status: "no_credentials").poolBadge?.label, "no login")
+    }
+
+    func testSevenDayWindowDetection() {
+        XCTAssertTrue(UsageModel.isSevenDayWindow(window(id: "seven_day")))
+        XCTAssertTrue(UsageModel.isSevenDayWindow(window(id: "seven_day_opus")))
+        XCTAssertTrue(UsageModel.isSevenDayWindow(window(id: "weekly", seconds: 7 * 86_400)))
+        XCTAssertFalse(UsageModel.isSevenDayWindow(window(id: "five_hour", seconds: 5 * 3600)))
+    }
+
+    func testCapMarksOnlyOnSevenDayWindowsWithBounds() {
+        let bounded = usageAccount(id: "work", soft: 80, hard: 95)
+        XCTAssertEqual(
+            bounded.capMarks(for: window(id: "seven_day")),
+            SubscriptionCapMarks(soft: 0.8, hard: 0.95, legend: "Soft 80% · Hard 95%"))
+        XCTAssertNil(bounded.capMarks(for: window(id: "five_hour", seconds: 18_000)))
+        XCTAssertNil(usageAccount(id: "a").capMarks(for: window(id: "seven_day")))
+        let hardOnly = usageAccount(id: "a", hard: 150).capMarks(for: window(id: "seven_day"))
+        XCTAssertEqual(hardOnly, SubscriptionCapMarks(soft: 0, hard: 1, legend: "Hard 100%"))
+    }
 }

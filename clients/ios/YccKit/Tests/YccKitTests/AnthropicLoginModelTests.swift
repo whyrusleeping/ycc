@@ -22,20 +22,26 @@ private final class MockAnthropicLoginSource: AnthropicLoginSource {
     var beginContinuation: CheckedContinuation<Ycc_V1_BeginAnthropicLoginResponse, any Error>?
     var completed: [(String, String)] = []
     var cancelled: [String] = []
+    var begun: [(accountID: String, label: String, addAccount: Bool)] = []
+    var completeResult = AnthropicLoginResult(accountID: "default")
 
-    func beginAnthropicLogin() async throws -> Ycc_V1_BeginAnthropicLoginResponse {
+    func beginAnthropicLogin(
+        accountID: String, label: String, addAccount: Bool
+    ) async throws -> Ycc_V1_BeginAnthropicLoginResponse {
+        begun.append((accountID, label, addAccount))
         if let beginError { throw beginError }
         if suspendBegin {
             return try await withCheckedThrowingContinuation { beginContinuation = $0 }
         }
         return beginResponse
     }
-    func completeAnthropicLogin(attemptID: String, code: String) async throws {
+    func completeAnthropicLogin(attemptID: String, code: String) async throws -> AnthropicLoginResult {
         completed.append((attemptID, code))
         if suspendComplete {
             await withCheckedContinuation { completeContinuation = $0 }
         }
         if let completeError { throw completeError }
+        return completeResult
     }
     func cancelAnthropicLogin(attemptID: String) async throws {
         cancelled.append(attemptID)
@@ -192,5 +198,72 @@ final class AnthropicLoginModelTests: XCTestCase {
         XCTAssertTrue(model.unauthorized)
         XCTAssertNil(model.errorMessage)
         XCTAssertNil(model.authorizationURL)
+    }
+
+    func testDefaultLoginTargetsDefaultAccount() async {
+        let source = MockAnthropicLoginSource()
+        let model = AnthropicLoginModel(source: source)
+        XCTAssertEqual(model.title, "Anthropic login")
+        model.label = "ignored"
+        _ = await model.begin()
+        XCTAssertEqual(source.begun.count, 1)
+        XCTAssertEqual(source.begun.first?.accountID, "")
+        XCTAssertEqual(source.begun.first?.label, "")
+        XCTAssertEqual(source.begun.first?.addAccount, false)
+    }
+
+    func testAddAccountSendsTrimmedLabelAndSurfacesSavedAccount() async {
+        let source = MockAnthropicLoginSource()
+        source.completeResult = AnthropicLoginResult(
+            accountID: "personal-2", label: "Personal 2", email: "me@example.com", warning: "")
+        let model = AnthropicLoginModel(source: source, addAccount: true)
+        XCTAssertEqual(model.title, "Add Claude account")
+        model.label = "  Personal 2 \n"
+        _ = await model.begin()
+        XCTAssertEqual(source.begun.first?.accountID, "")
+        XCTAssertEqual(source.begun.first?.label, "Personal 2")
+        XCTAssertEqual(source.begun.first?.addAccount, true)
+        model.code = "code#state"
+        await model.complete()
+        XCTAssertTrue(model.isConnected)
+        XCTAssertEqual(model.connectedAccountID, "personal-2")
+        XCTAssertEqual(model.connectedLabel, "Personal 2")
+        XCTAssertEqual(model.connectedEmail, "me@example.com")
+        XCTAssertNil(model.connectedWarning)
+    }
+
+    func testReconnectByIDKeepsStoredLabel() async {
+        let source = MockAnthropicLoginSource()
+        let model = AnthropicLoginModel(source: source, accountID: "work", displayLabel: "Work Max")
+        XCTAssertEqual(model.title, "Reconnect Work Max")
+        XCTAssertFalse(model.addAccount)
+        model.label = "Typed but unused"
+        _ = await model.begin()
+        XCTAssertEqual(source.begun.first?.accountID, "work")
+        XCTAssertEqual(source.begun.first?.label, "")
+        XCTAssertEqual(source.begun.first?.addAccount, false)
+        XCTAssertEqual(AnthropicLoginModel(source: source, accountID: "work").title, "Reconnect work")
+        // A specific account is never also an add.
+        XCTAssertFalse(AnthropicLoginModel(source: source, accountID: "work", addAccount: true).addAccount)
+    }
+
+    func testDuplicateWarningIsSurfacedAndClearedByNewLogin() async {
+        let source = MockAnthropicLoginSource()
+        source.completeResult = AnthropicLoginResult(
+            accountID: "work", label: "Work", email: "",
+            warning: "this appears to be the same Claude account already connected as \"default\"")
+        let model = AnthropicLoginModel(source: source, addAccount: true)
+        model.label = "Work"
+        _ = await model.begin()
+        model.code = "code#state"
+        await model.complete()
+        XCTAssertTrue(model.isConnected)
+        XCTAssertNil(model.errorMessage)
+        XCTAssertNil(model.connectedEmail)
+        XCTAssertEqual(model.connectedWarning?.contains("already connected"), true)
+        _ = await model.begin()
+        XCTAssertFalse(model.isConnected)
+        XCTAssertNil(model.connectedWarning)
+        XCTAssertNil(model.connectedAccountID)
     }
 }

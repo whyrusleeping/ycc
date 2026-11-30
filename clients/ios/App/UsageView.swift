@@ -108,7 +108,7 @@ struct UsageView: View {
     private func subscriptionSection(_ model: UsageModel) -> some View {
         if !model.subscriptionAccounts.isEmpty {
             Section {
-                ForEach(model.subscriptionAccounts, id: \.provider) { account in
+                ForEach(model.subscriptionAccounts, id: \.accountIdentity) { account in
                     subscriptionAccount(account)
                 }
             } header: {
@@ -142,23 +142,38 @@ struct UsageView: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(account.provider.capitalized)
+                Text(account.accountTitle)
                     .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
                 if !account.plan.isEmpty {
                     Text(account.plan.capitalized)
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
-                Spacer()
+                Spacer(minLength: 4)
                 if loading {
                     ProgressView()
                         .controlSize(.mini)
                         .unredacted()
-                } else if account.state != "fresh" {
-                    Text(account.state)
-                        .font(.caption2.monospaced().weight(.medium))
-                        .foregroundStyle(account.state == "stale" ? Theme.attention : Color.secondary)
+                } else {
+                    HStack(spacing: 8) {
+                        if let badge = account.poolBadge {
+                            StatusWord(text: badge.label, color: badge.color)
+                        }
+                        if account.state != "fresh" {
+                            Text(account.state)
+                                .font(.caption2.monospaced().weight(.medium))
+                                .foregroundStyle(account.state == "stale" ? Theme.attention : Color.secondary)
+                        }
+                    }
                 }
+            }
+            if let detail = Self.accountDetail(account) {
+                Text(detail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
             if !account.models.isEmpty {
                 Text(account.models.joined(separator: ", "))
@@ -171,7 +186,7 @@ struct UsageView: View {
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(account.windows, id: \.id) { window in
-                    subscriptionWindow(window)
+                    subscriptionWindow(window, marks: account.capMarks(for: window))
                 }
             }
         }
@@ -197,7 +212,19 @@ struct UsageView: View {
         return account
     }()
 
-    private func subscriptionWindow(_ window: Ycc_V1_SubscriptionUsageWindow) -> some View {
+    /// The account email and its live session count, when either is known.
+    private static func accountDetail(_ account: Ycc_V1_SubscriptionUsageAccount) -> String? {
+        var parts: [String] = []
+        if !account.email.isEmpty { parts.append(account.email) }
+        if account.activeLeases > 0 {
+            parts.append(account.activeLeases == 1 ? "1 active session" : "\(account.activeLeases) active sessions")
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    private func subscriptionWindow(
+        _ window: Ycc_V1_SubscriptionUsageWindow, marks: SubscriptionCapMarks?
+    ) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack {
                 Text(window.label)
@@ -207,13 +234,38 @@ struct UsageView: View {
             }
             .font(.caption)
             ProgressView(value: min(max(window.usedPercent, 0), 100), total: 100)
-                .tint(window.usedPercent >= 90 ? Theme.attention : .accentColor)
-            if window.resetsAtUnix > 0 {
-                Text("Resets \(Date(timeIntervalSince1970: TimeInterval(window.resetsAtUnix)), style: .relative)")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                .tint(Self.windowTint(window, marks: marks))
+                .overlay {
+                    if let marks { CapMarkers(marks: marks) }
+                }
+            if window.resetsAtUnix > 0 || marks != nil {
+                HStack(alignment: .firstTextBaseline) {
+                    if window.resetsAtUnix > 0 {
+                        Text("Resets \(Date(timeIntervalSince1970: TimeInterval(window.resetsAtUnix)), style: .relative)")
+                    }
+                    Spacer(minLength: 8)
+                    if let marks {
+                        Text(marks.legend)
+                            .monospacedDigit()
+                    }
+                }
+                .font(.caption2)
+                .foregroundStyle(.secondary)
             }
         }
+    }
+
+    /// The bar's colour. With caps, they set the thresholds: past the hard
+    /// cap it reads as danger, past the soft cap as attention. Without caps,
+    /// 90% used reads as attention.
+    private static func windowTint(_ window: Ycc_V1_SubscriptionUsageWindow, marks: SubscriptionCapMarks?) -> Color {
+        let used = window.usedPercent / 100
+        guard let marks else {
+            return window.usedPercent >= 90 ? Theme.attention : .accentColor
+        }
+        if marks.hard > 0 && used >= marks.hard { return Theme.danger }
+        if marks.soft > 0 && used >= marks.soft { return Theme.attention }
+        return .accentColor
     }
 
     // MARK: - Budget
@@ -306,6 +358,39 @@ struct UsageView: View {
         // Appearance revalidates; the provider allowance is force-refreshed
         // only on the first load (pull-to-refresh forces it explicitly).
         await model?.load()
+    }
+}
+
+/// Soft and hard cap ticks laid over a 7-day allowance bar. An overlay, so it
+/// never changes the bar's layout.
+private struct CapMarkers: View {
+    let marks: SubscriptionCapMarks
+
+    var body: some View {
+        GeometryReader { geometry in
+            if marks.soft > 0 {
+                tick(at: marks.soft, color: Theme.attention, in: geometry.size)
+            }
+            if marks.hard > 0 {
+                tick(at: marks.hard, color: Theme.danger, in: geometry.size)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private func tick(at fraction: Double, color: Color, in size: CGSize) -> some View {
+        let x = min(max(size.width * fraction, 1), max(size.width - 1, 1))
+        // A halo in the row's background colour keeps a tick visible where
+        // the bar's fill already has the tick's colour.
+        return RoundedRectangle(cornerRadius: 1)
+            .fill(color)
+            .frame(width: 2, height: size.height + 6)
+            .padding(1)
+            .background(
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(Color(.secondarySystemGroupedBackground)))
+            .position(x: x, y: size.height / 2)
     }
 }
 

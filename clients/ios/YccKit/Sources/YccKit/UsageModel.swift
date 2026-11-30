@@ -440,3 +440,84 @@ public final class UsageModel {
         cost <= 0 ? "Unlimited" : String(format: "$%.2f", cost)
     }
 }
+
+// MARK: - Subscription allowance accounts
+
+/// Where an account's 7-day soft and hard bounds fall on a 7-day window's
+/// gauge, as fractions of the bar (0 means no mark).
+public struct SubscriptionCapMarks: Equatable, Sendable {
+    public var soft: Double
+    public var hard: Double
+    /// "Soft 80% · Hard 95%".
+    public var legend: String
+
+    public init(soft: Double, hard: Double, legend: String) {
+        self.soft = soft
+        self.hard = hard
+        self.legend = legend
+    }
+}
+
+extension Ycc_V1_SubscriptionUsageAccount {
+    /// A unique identity across a provider's several accounts.
+    public var accountIdentity: String {
+        "\(provider):\(accountID.isEmpty ? "default" : accountID)"
+    }
+
+    /// "Anthropic · Work" for a named account; the provider alone for its
+    /// default account.
+    public var accountTitle: String {
+        UsageModel.accountTitle(provider: provider, accountID: accountID, label: label)
+    }
+
+    public var status: SubscriptionPoolStatus { SubscriptionPoolStatus(wire: poolStatus) }
+
+    /// The routing badge an allowance card shows, or nil while the account
+    /// takes sessions normally.
+    public var poolBadge: SubscriptionPoolStatus? {
+        status.isNoteworthy ? status : nil
+    }
+
+    /// Cap marks for one of this account's windows (7-day windows only).
+    public func capMarks(for window: Ycc_V1_SubscriptionUsageWindow) -> SubscriptionCapMarks? {
+        UsageModel.capMarks(softLimit: softLimit, hardLimit: hardLimit, window: window)
+    }
+}
+
+extension UsageModel {
+    /// A provider's display name: "anthropic" → "Anthropic", "openai" → "OpenAI".
+    public nonisolated static func providerName(_ provider: String) -> String {
+        switch provider.lowercased() {
+        case "openai": return "OpenAI"
+        case "": return "Subscription"
+        default: return provider.capitalized
+        }
+    }
+
+    public nonisolated static func accountTitle(provider: String, accountID: String, label: String) -> String {
+        let trimmed = label.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = !trimmed.isEmpty ? trimmed : (accountID != "default" ? accountID : "")
+        let providerTitle = providerName(provider)
+        return name.isEmpty ? providerTitle : "\(providerTitle) · \(name)"
+    }
+
+    /// Whether a window is a 7-day allowance, which the account bounds measure.
+    public nonisolated static func isSevenDayWindow(_ window: Ycc_V1_SubscriptionUsageWindow) -> Bool {
+        window.id.hasPrefix("seven_day") || window.windowSeconds >= 6 * 86_400
+    }
+
+    public nonisolated static func capMarks(
+        softLimit: Double, hardLimit: Double, window: Ycc_V1_SubscriptionUsageWindow
+    ) -> SubscriptionCapMarks? {
+        guard isSevenDayWindow(window) else { return nil }
+        func clamp(_ value: Double) -> Double {
+            value.isFinite && value > 0 ? min(value, 100) : 0
+        }
+        let soft = clamp(softLimit)
+        let hard = clamp(hardLimit)
+        guard soft > 0 || hard > 0 else { return nil }
+        return SubscriptionCapMarks(
+            soft: soft / 100, hard: hard / 100,
+            legend: SubscriptionLimits.summary(soft: soft, hard: hard))
+    }
+}

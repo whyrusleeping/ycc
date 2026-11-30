@@ -3,9 +3,34 @@ import Observation
 import YccProto
 
 public protocol AnthropicLoginSource: Sendable {
-    func beginAnthropicLogin() async throws -> Ycc_V1_BeginAnthropicLoginResponse
-    func completeAnthropicLogin(attemptID: String, code: String) async throws
+    func beginAnthropicLogin(
+        accountID: String, label: String, addAccount: Bool
+    ) async throws -> Ycc_V1_BeginAnthropicLoginResponse
+    func completeAnthropicLogin(attemptID: String, code: String) async throws -> AnthropicLoginResult
     func cancelAnthropicLogin(attemptID: String) async throws
+}
+
+/// Non-secret outcome of a completed Claude login: which account the daemon
+/// saved, and any non-fatal notice (e.g. the same Claude account is already
+/// connected under another name).
+public struct AnthropicLoginResult: Equatable, Sendable {
+    public var accountID: String
+    public var label: String
+    public var email: String
+    public var warning: String
+
+    public init(accountID: String = "", label: String = "", email: String = "", warning: String = "") {
+        self.accountID = accountID
+        self.label = label
+        self.email = email
+        self.warning = warning
+    }
+
+    public init(_ response: Ycc_V1_CompleteAnthropicLoginResponse) {
+        self.init(
+            accountID: response.accountID, label: response.label,
+            email: response.email, warning: response.warning)
+    }
 }
 
 /// Sensitive, transient UI state. Never put this model in AppDataCache, session
@@ -14,20 +39,57 @@ public protocol AnthropicLoginSource: Sendable {
 @Observable
 public final class AnthropicLoginModel {
     public var code = ""
+    /// The new account's display name (add mode only); the daemon derives the
+    /// account id from it.
+    public var label = ""
+    /// The account a reconnect targets; empty means the default account, or a
+    /// new one in add mode.
+    public let accountID: String
+    /// The reconnected account's current name, for the title only. A
+    /// reconnect never sends it, so the daemon keeps the stored label.
+    public let displayLabel: String
+    public let addAccount: Bool
     public private(set) var authorizationURL: URL?
     public private(set) var expiresAt: Date?
     public private(set) var isBusy = false
     public private(set) var isConnected = false
     public private(set) var errorMessage: String?
     public private(set) var unauthorized = false
+    /// The saved account, its email, and any non-fatal notice, once connected.
+    public private(set) var connectedAccountID: String?
+    public private(set) var connectedLabel: String?
+    public private(set) var connectedEmail: String?
+    public private(set) var connectedWarning: String?
     private var attemptID: String?
     private var generation = 0
     private let source: AnthropicLoginSource
     private let now: () -> Date
 
-    public init(source: AnthropicLoginSource, now: @escaping () -> Date = Date.init) {
+    public init(
+        source: AnthropicLoginSource, accountID: String = "", displayLabel: String = "",
+        addAccount: Bool = false, now: @escaping () -> Date = Date.init
+    ) {
         self.source = source
+        self.accountID = accountID
+        self.displayLabel = displayLabel
+        self.addAccount = addAccount && accountID.isEmpty
         self.now = now
+    }
+
+    /// The screen title for this login's target.
+    public var title: String {
+        if addAccount { return "Add Claude account" }
+        if !accountID.isEmpty {
+            let name = displayLabel.trimmingCharacters(in: .whitespacesAndNewlines)
+            return "Reconnect \(name.isEmpty ? accountID : name)"
+        }
+        return "Anthropic login"
+    }
+
+    /// The label sent with a new login: the typed name in add mode, and
+    /// nothing otherwise so a reconnect keeps the stored one.
+    var requestLabel: String {
+        addAccount ? label.trimmingCharacters(in: .whitespacesAndNewlines) : ""
     }
 
     public var canSubmit: Bool {
@@ -42,10 +104,12 @@ public final class AnthropicLoginModel {
         clearAttempt()
         errorMessage = nil
         isConnected = false
+        clearConnected()
         isBusy = true
         defer { if generation == requestGeneration { isBusy = false } }
         do {
-            let response = try await source.beginAnthropicLogin()
+            let response = try await source.beginAnthropicLogin(
+                accountID: accountID, label: requestLabel, addAccount: addAccount)
             guard generation == requestGeneration else {
                 try? await source.cancelAnthropicLogin(attemptID: response.attemptID)
                 return nil
@@ -87,8 +151,12 @@ public final class AnthropicLoginModel {
         isBusy = true
         defer { if generation == requestGeneration { isBusy = false } }
         do {
-            try await source.completeAnthropicLogin(attemptID: id, code: pasted)
+            let result = try await source.completeAnthropicLogin(attemptID: id, code: pasted)
             guard generation == requestGeneration else { return }
+            connectedAccountID = result.accountID.isEmpty ? nil : result.accountID
+            connectedLabel = Self.nonEmpty(result.label)
+            connectedEmail = Self.nonEmpty(result.email)
+            connectedWarning = Self.nonEmpty(result.warning)
             isConnected = true
         } catch {
             guard generation == requestGeneration else { return }
@@ -109,6 +177,18 @@ public final class AnthropicLoginModel {
         return Task {
             if let id { try? await source.cancelAnthropicLogin(attemptID: id) }
         }
+    }
+
+    private func clearConnected() {
+        connectedAccountID = nil
+        connectedLabel = nil
+        connectedEmail = nil
+        connectedWarning = nil
+    }
+
+    private static func nonEmpty(_ value: String) -> String? {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
     }
 
     private func clearAttempt() {

@@ -3,6 +3,8 @@ import YccKit
 
 /// Browser-and-paste flow using Anthropic's registered callback page. The code
 /// goes directly to a dedicated RPC, never the chat composer or a session event.
+/// It (re)connects the default Claude account, reconnects a named one
+/// (`accountID`), or adds a new named account to the daemon's pool.
 struct AnthropicLoginView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
@@ -10,26 +12,50 @@ struct AnthropicLoginView: View {
     @State private var model: AnthropicLoginModel
     @State private var browserError: String?
     @State private var isClosing = false
+    private let onConnected: @MainActor () -> Void
 
-    init(client: YccClient) {
-        _model = State(initialValue: AnthropicLoginModel(source: client))
+    init(
+        client: YccClient, accountID: String = "", displayLabel: String = "",
+        addAccount: Bool = false, onConnected: @escaping @MainActor () -> Void = {}
+    ) {
+        _model = State(initialValue: AnthropicLoginModel(
+            source: client, accountID: accountID, displayLabel: displayLabel, addAccount: addAccount))
+        self.onConnected = onConnected
     }
 
     var body: some View {
         Form {
             if model.isConnected {
                 Section {
-                    Label("Anthropic connected", systemImage: "checkmark.circle.fill")
+                    Label(connectedTitle, systemImage: "checkmark.circle.fill")
                         .foregroundStyle(Theme.live)
                         .symbolRenderingMode(.monochrome)
+                    if let email = model.connectedEmail {
+                        LabeledContent("Signed in as", value: email)
+                    }
                     Text("Credentials were saved on the daemon. Existing Anthropic OAuth models will use them on their next request. No model settings were changed and no work loop was restarted.")
                     Text("You can close this screen and start the work loop when you’re ready.")
+                }
+                if let warning = model.connectedWarning {
+                    Section {
+                        Label(String(warning.prefix(1)).uppercased() + warning.dropFirst(), systemImage: "exclamationmark.triangle.fill")
+                            .foregroundStyle(Theme.attention)
+                        Text("To grow the pool, reconnect with a different Claude account, or remove one of the two in Settings.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             } else {
                 Section {
                     Text("Sign in with your Claude subscription in the browser, then return here and paste the full code shown on Anthropic’s page (code#state).")
-                    Text("This replaces the shared Anthropic subscription login for all projects on this daemon. Access and refresh tokens stay on the daemon.")
+                    Text(targetDescription)
                         .foregroundStyle(.secondary)
+                    if model.addAccount {
+                        TextField("Account name (e.g. Work, Personal 2)", text: $model.label)
+                            .textInputAutocapitalization(.words)
+                            .autocorrectionDisabled()
+                            .disabled(model.isBusy)
+                    }
                     Button(model.authorizationURL == nil ? "Sign in to Anthropic" : "Start a new login") {
                         browserError = nil
                         Task {
@@ -70,7 +96,7 @@ struct AnthropicLoginView: View {
                 }
             }
         }
-        .navigationTitle("Anthropic login")
+        .navigationTitle(model.title)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
                 Button(model.isConnected ? "Done" : "Cancel") {
@@ -87,6 +113,25 @@ struct AnthropicLoginView: View {
         .onChange(of: model.unauthorized) { _, unauthorized in
             if unauthorized { app.handleUnauthorized() }
         }
+        .onChange(of: model.isConnected) { _, connected in
+            if connected { onConnected() }
+        }
+    }
+
+    private var connectedTitle: String {
+        guard model.addAccount || !model.accountID.isEmpty else { return "Anthropic connected" }
+        let name = model.connectedLabel ?? model.connectedAccountID ?? ""
+        return name.isEmpty ? "Claude account connected" : "Connected “\(name)”"
+    }
+
+    private var targetDescription: String {
+        if model.addAccount {
+            return "This adds another Claude subscription to the daemon’s pool. New sessions are spread across your accounts, and an account at its 7-day limit hands work to the others. Access and refresh tokens stay on the daemon."
+        }
+        if !model.accountID.isEmpty {
+            return "This replaces the login for this account only. Its name, limits, and enabled state are kept. Access and refresh tokens stay on the daemon."
+        }
+        return "This replaces the shared Anthropic subscription login for all projects on this daemon. Access and refresh tokens stay on the daemon."
     }
 
     private func openBrowser(_ url: URL) {
