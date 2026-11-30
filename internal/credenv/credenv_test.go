@@ -8,9 +8,9 @@ import (
 
 func TestScrub(t *testing.T) {
 	Register("CREDENV_TEST_PROVIDER")
-	env := []string{"PATH=/bin", "YCC_TOKEN=secret", "ANTHROPIC_API_KEY=secret", "ANTHROPIC_AUTH_TOKEN=secret", "OPENAI_API_KEY=secret", "EXA_API_KEY=secret", "ANTHROPIC_OAUTH=secret", "OPENAI_OAUTH=secret", "CREDENV_TEST_PROVIDER=secret", "ORDINARY=a=b"}
+	env := []string{"PATH=/bin", "YCC_TOKEN=secret", "ANTHROPIC_API_KEY=secret", "ANTHROPIC_AUTH_TOKEN=secret", "OPENAI_API_KEY=secret", "EXA_API_KEY=secret", "ANTHROPIC_OAUTH=secret", "OPENAI_OAUTH=secret", "ANTHROPIC_OAUTH:work=secret", "OPENAI_OAUTH_TEAM=secret", "GOOGLE_OAUTH:x=secret", "CREDENV_TEST_PROVIDER=secret", "ANTHROPIC_OAUTHX=kept", "ORDINARY=a=b"}
 	got := Scrub(env)
-	want := []string{"PATH=/bin", "ORDINARY=a=b"}
+	want := []string{"PATH=/bin", "ANTHROPIC_OAUTHX=kept", "ORDINARY=a=b"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("Scrub = %v, want %v", got, want)
 	}
@@ -37,7 +37,7 @@ func TestRegisterConcurrent(t *testing.T) {
 }
 
 func TestValidateKeyRef(t *testing.T) {
-	for _, name := range []string{"YCC_TOKEN", "ANTHROPIC_OAUTH", "OPENAI_OAUTH"} {
+	for _, name := range []string{"YCC_TOKEN", "ANTHROPIC_OAUTH", "OPENAI_OAUTH", "GOOGLE_OAUTH", "ANTHROPIC_OAUTH:work", "ANTHROPIC_OAUTH_WORK", "OPENAI_OAUTH:a", "GOOGLE_OAUTH_B"} {
 		if ValidateKeyRef(name) == nil {
 			t.Errorf("accepted reserved reference %q", name)
 		}

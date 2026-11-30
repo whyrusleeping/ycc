@@ -24,7 +24,11 @@ const FallbackModelName = "claude"
 func MissingCredential(m Model) string {
 	switch {
 	case m.Auth == "oauth" && m.Backend == "anthropic":
-		if _, ok := anthropicauth.Load(); !ok {
+		if m.Subscription != "" {
+			if _, ok := anthropicauth.LoadAccount(m.Subscription); !ok {
+				return "no Claude subscription login for account " + m.Subscription
+			}
+		} else if !anthropicauth.HasAnyCredentials() {
 			return "no Claude subscription login"
 		}
 	case m.Auth == "oauth" && m.Backend == "openai":

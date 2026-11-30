@@ -2,6 +2,7 @@ package engine
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -214,5 +215,25 @@ func TestAnthropicResetFallback(t *testing.T) {
 				t.Fatalf("retry metadata = %+v, want duration %v present %t", got, tc.want, tc.ok)
 			}
 		})
+	}
+}
+
+type selfClassified struct{ msg string }
+
+func (e selfClassified) Error() string { return e.msg }
+func (e selfClassified) APIErrorInfo(now time.Time) APIErrorInfo {
+	return APIErrorInfo{Kind: KindRateLimit, RetryAfter: time.Hour, HasRetryAfter: true, Message: e.msg}
+}
+
+// An error that knows its own classification wins over textual heuristics, even
+// when wrapped, and its diagnostic stays bounded.
+func TestClassifyAPIErrorSelfClassified(t *testing.T) {
+	err := fmt.Errorf("turn: %w", selfClassified{msg: "status code 401: " + strings.Repeat("x", 1000)})
+	info := ClassifyAPIError(err)
+	if info.Kind != KindRateLimit || info.Retryable || !info.HasRetryAfter || info.RetryAfter != time.Hour {
+		t.Fatalf("info = %+v", info)
+	}
+	if len([]rune(info.Message)) > 301 {
+		t.Fatalf("message not bounded: %d runes", len([]rune(info.Message)))
 	}
 }

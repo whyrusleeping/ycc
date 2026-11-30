@@ -3,6 +3,8 @@ package anthropicauth
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net/http"
 	"reflect"
 	"strings"
 	"testing"
@@ -290,5 +292,254 @@ func TestIsRevokedCredential(t *testing.T) {
 		if got := IsRevokedCredential(tc.err); got != tc.want {
 			t.Errorf("IsRevokedCredential(%v) = %v, want %v", tc.err, got, tc.want)
 		}
+	}
+}
+
+// poolStep is one scripted provider reply; emit streams a delta first.
+type poolStep struct {
+	err  error
+	emit bool
+}
+
+type poolInner struct {
+	token *string
+	steps []poolStep
+	seen  []string
+}
+
+func (p *poolInner) next() poolStep {
+	p.seen = append(p.seen, *p.token)
+	if len(p.steps) == 0 {
+		return poolStep{}
+	}
+	s := p.steps[0]
+	p.steps = p.steps[1:]
+	return s
+}
+
+func (p *poolInner) TurnCtx(context.Context, gollama.RequestOptions) (*gollama.ResponseMessageGenerate, error) {
+	return nil, p.next().err
+}
+
+func (p *poolInner) TurnStreamCtx(_ context.Context, _ gollama.RequestOptions, onDelta func(string)) (*gollama.ResponseMessageGenerate, error) {
+	s := p.next()
+	if s.emit {
+		onDelta("partial")
+	}
+	return nil, s.err
+}
+
+var errPoolEmpty = errors.New("no subscription account is available")
+
+// poolFixture stands in for the account router: accounts are tried in order,
+// the pin sticks while usable, and outcomes are recorded as events.
+type poolFixture struct {
+	inner     *poolInner
+	turner    *Turner
+	onWire    string
+	accounts  []string
+	unusable  map[string]bool   // e.g. past its hard limit
+	refreshed map[string]string // account -> token a forced refresh yields ("" fails)
+	pinned    string
+	events    []string
+}
+
+func newPoolFixture(accounts []string, steps ...poolStep) *poolFixture {
+	f := &poolFixture{accounts: accounts, unusable: map[string]bool{}, refreshed: map[string]string{}}
+	f.inner = &poolInner{token: &f.onWire, steps: steps}
+	f.turner = NewPooledOAuthTurner(f.inner, PoolTokenSource{
+		Acquire: func(_ context.Context, exclude map[string]bool) (string, string, error) {
+			if f.pinned != "" && !exclude[f.pinned] && !f.unusable[f.pinned] {
+				return f.pinned, "tok-" + f.pinned, nil
+			}
+			for _, a := range f.accounts {
+				if !exclude[a] && !f.unusable[a] {
+					f.pinned = a
+					return a, "tok-" + a, nil
+				}
+			}
+			return "", "", errPoolEmpty
+		},
+		Refresh: func(_ context.Context, acct, stale string) (string, error) {
+			f.events = append(f.events, "refresh:"+acct)
+			if tok := f.refreshed[acct]; tok != "" {
+				return tok, nil
+			}
+			return "", errors.New("refresh rejected")
+		},
+		Apply:         func(tok string) { f.onWire = tok },
+		OnSuccess:     func(acct string) { f.events = append(f.events, "ok:"+acct) },
+		OnAuthFailure: func(acct string, err error) { f.events = append(f.events, "auth:"+acct) },
+		OnRateLimit: func(acct string, reset time.Time) {
+			ev := "limit:" + acct
+			if !reset.IsZero() {
+				ev += fmt.Sprintf("@%.0fm", time.Until(reset).Minutes())
+			}
+			f.events = append(f.events, ev)
+		},
+	})
+	return f
+}
+
+func (f *poolFixture) turn(stream bool) error {
+	var err error
+	if stream {
+		_, err = f.turner.TurnStreamCtx(context.Background(), gollama.RequestOptions{System: "sys"}, func(string) {})
+	} else {
+		_, err = f.turner.TurnCtx(context.Background(), gollama.RequestOptions{System: "sys"})
+	}
+	return err
+}
+
+func (f *poolFixture) expect(t *testing.T, seen, events string) {
+	t.Helper()
+	if got := fmt.Sprint(f.inner.seen); got != seen {
+		t.Errorf("tokens sent = %s, want %s", got, seen)
+	}
+	if got := fmt.Sprint(f.events); got != events {
+		t.Errorf("events = %s, want %s", got, events)
+	}
+}
+
+func rateLimited(retryAfter string, header ...string) error {
+	h := http.Header{}
+	if retryAfter != "" {
+		h.Set("Retry-After", retryAfter)
+	}
+	for i := 0; i+1 < len(header); i += 2 {
+		h.Set(header[i], header[i+1])
+	}
+	return &gollama.APIError{StatusCode: 429, Body: `{"type":"error","error":{"type":"rate_limit_error","message":"This request would exceed your account's rate limit."}}`, Header: h}
+}
+
+func TestPooledTurnerStaysOnPinnedAccount(t *testing.T) {
+	f := newPoolFixture([]string{"a", "b"})
+	for range 3 {
+		if err := f.turn(true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.expect(t, "[tok-a tok-a tok-a]", "[ok:a ok:a ok:a]")
+}
+
+func TestPooledTurnerSwitchesBeforeTurnWhenPinUnusable(t *testing.T) {
+	f := newPoolFixture([]string{"a", "b"})
+	if err := f.turn(false); err != nil {
+		t.Fatal(err)
+	}
+	f.unusable["a"] = true // e.g. a crossed its hard limit between turns
+	if err := f.turn(false); err != nil {
+		t.Fatal(err)
+	}
+	f.expect(t, "[tok-a tok-b]", "[ok:a ok:b]")
+}
+
+func TestPooledTurnerFailsOverOnPersistentAuthRejection(t *testing.T) {
+	for _, stream := range []bool{false, true} {
+		// The forced refresh fails: give up on a, finish the turn on b.
+		f := newPoolFixture([]string{"a", "b"}, poolStep{err: revoked()})
+		if err := f.turn(stream); err != nil {
+			t.Fatal(err)
+		}
+		f.expect(t, "[tok-a tok-b]", "[refresh:a auth:a ok:b]")
+
+		// The refresh yields a new token that is rejected too.
+		f = newPoolFixture([]string{"a", "b"}, poolStep{err: revoked()}, poolStep{err: errors.New("status code 401: authentication_error invalid bearer token")})
+		f.refreshed["a"] = "tok-a2"
+		if err := f.turn(stream); err != nil {
+			t.Fatal(err)
+		}
+		f.expect(t, "[tok-a tok-a2 tok-b]", "[refresh:a auth:a ok:b]")
+
+		// A successful refresh keeps the turn on a.
+		f = newPoolFixture([]string{"a", "b"}, poolStep{err: revoked()})
+		f.refreshed["a"] = "tok-a2"
+		if err := f.turn(stream); err != nil {
+			t.Fatal(err)
+		}
+		f.expect(t, "[tok-a tok-a2]", "[refresh:a ok:a]")
+	}
+}
+
+func TestPooledTurnerFailsOverOnExhaustedQuota(t *testing.T) {
+	f := newPoolFixture([]string{"a", "b"}, poolStep{err: rateLimited("3600")})
+	if err := f.turn(true); err != nil {
+		t.Fatal(err)
+	}
+	f.expect(t, "[tok-a tok-b]", "[limit:a@60m ok:b]")
+
+	// Anthropic's unified limiter rejection counts even without Retry-After.
+	reset := time.Now().Add(2 * time.Hour).Unix()
+	f = newPoolFixture([]string{"a", "b"}, poolStep{err: rateLimited("", "anthropic-ratelimit-unified-status", "rejected", "anthropic-ratelimit-unified-reset", fmt.Sprint(reset))})
+	if err := f.turn(false); err != nil {
+		t.Fatal(err)
+	}
+	f.expect(t, "[tok-a tok-b]", "[limit:a@120m ok:b]")
+}
+
+// Transient failures go back to the engine's retry loop on the same account,
+// which keeps the prompt cache warm.
+func TestPooledTurnerLeavesTransientFailuresToEngine(t *testing.T) {
+	for name, err := range map[string]error{
+		"burst 429":  rateLimited("2"),
+		"bare 429":   rateLimited(""),
+		"overloaded": &gollama.APIError{StatusCode: 529, Body: `{"type":"error","error":{"type":"overloaded_error"}}`},
+		"server":     errors.New("API returned non-200 status code 500: boom"),
+	} {
+		f := newPoolFixture([]string{"a", "b"}, poolStep{err: err})
+		if got := f.turn(true); got != err {
+			t.Errorf("%s: err = %v, want the provider error unchanged", name, got)
+		}
+		if fmt.Sprint(f.inner.seen) != "[tok-a]" || len(f.events) != 0 {
+			t.Errorf("%s: tokens = %v, events = %v", name, f.inner.seen, f.events)
+		}
+	}
+}
+
+func TestPooledTurnerNeverFailsOverAfterOutput(t *testing.T) {
+	quota := rateLimited("3600")
+	f := newPoolFixture([]string{"a", "b"}, poolStep{err: quota, emit: true})
+	if err := f.turn(true); err != quota {
+		t.Fatalf("err = %v", err)
+	}
+	f.expect(t, "[tok-a]", "[]")
+}
+
+func TestPooledTurnerSingleAccountReturnsProviderError(t *testing.T) {
+	quota := rateLimited("3600")
+	f := newPoolFixture([]string{"a"}, poolStep{err: quota})
+	if err := f.turn(false); err != quota {
+		t.Fatalf("err = %v, want the provider's rate limit", err)
+	}
+	f.expect(t, "[tok-a]", "[limit:a@60m]")
+
+	f = newPoolFixture([]string{"a"}, poolStep{err: revoked()})
+	if err := f.turn(false); err == nil || !strings.Contains(err.Error(), "revoked") {
+		t.Fatalf("err = %v, want the provider's rejection", err)
+	}
+
+	// With several accounts exhausted the pool's summary is the useful error.
+	f = newPoolFixture([]string{"a", "b"}, poolStep{err: quota}, poolStep{err: quota})
+	if err := f.turn(false); !errors.Is(err, errPoolEmpty) {
+		t.Fatalf("err = %v, want the pool error", err)
+	}
+	f.expect(t, "[tok-a tok-b]", "[limit:a@60m limit:b@60m]")
+}
+
+// Cancelling the turn while failing over reports the cancellation, not the
+// first account's provider error.
+func TestPooledTurnerFailoverHonorsCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	f := newPoolFixture([]string{"a"}, poolStep{err: rateLimited("3600")})
+	f.turner.pool.OnRateLimit = func(string, time.Time) { cancel() }
+	if _, err := f.turner.TurnCtx(ctx, gollama.RequestOptions{}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", err)
+	}
+}
+
+func TestPooledTurnerAcceptsNilDeltaCallback(t *testing.T) {
+	f := newPoolFixture([]string{"a"}, poolStep{emit: true})
+	if _, err := f.turner.TurnStreamCtx(context.Background(), gollama.RequestOptions{}, nil); err != nil {
+		t.Fatal(err)
 	}
 }

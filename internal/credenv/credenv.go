@@ -38,6 +38,21 @@ func Register(names ...string) {
 	}
 }
 
+// oauthPrefixes name per-account OAuth records ("ANTHROPIC_OAUTH:work") and
+// any future underscore-suffixed variants of the internal OAuth keys.
+var oauthPrefixes = []string{
+	"ANTHROPIC_OAUTH:", "ANTHROPIC_OAUTH_", "OPENAI_OAUTH:", "OPENAI_OAUTH_", "GOOGLE_OAUTH:", "GOOGLE_OAUTH_",
+}
+
+func isNamedOAuth(name string) bool {
+	for _, p := range oauthPrefixes {
+		if strings.HasPrefix(name, p) {
+			return true
+		}
+	}
+	return false
+}
+
 // Scrub returns a new environment with known daemon/provider credentials removed.
 func Scrub(env []string) []string {
 	credentials.RLock()
@@ -45,7 +60,7 @@ func Scrub(env []string) []string {
 	out := make([]string, 0, len(env))
 	for _, item := range env {
 		key, _, _ := strings.Cut(item, "=")
-		if !credentials.names[key] {
+		if !credentials.names[key] && !isNamedOAuth(key) {
 			out = append(out, item)
 		}
 	}
@@ -54,7 +69,7 @@ func Scrub(env []string) []string {
 
 // ValidateKeyRef rejects daemon authentication and internal OAuth records as API keys.
 func ValidateKeyRef(name string) error {
-	if reserved[name] {
+	if reserved[name] || isNamedOAuth(name) {
 		return fmt.Errorf("key_env %q is reserved for internal ycc credentials", name)
 	}
 	return nil

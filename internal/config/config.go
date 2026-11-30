@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -62,6 +63,10 @@ type Model struct {
 	// Pro/Ultra) routes through the unofficial Antigravity transport, which
 	// Google's terms forbid and which can get the account suspended.
 	Auth string `toml:"auth,omitempty"` // "" | "api-key" | "oauth"
+	// Subscription pins an auth = "oauth" model to one named subscription
+	// account ([subscriptions.<backend>.<id>]). Empty uses the backend's
+	// round-robin account pool.
+	Subscription string `toml:"subscription,omitempty"`
 
 	// Thinking / Effort / ThinkingDisplay control Anthropic extended/adaptive
 	// reasoning per-model. They are honored by the anthropic
@@ -232,6 +237,14 @@ func (m Model) validateAuth(name string) error {
 		}
 	default:
 		return fmt.Errorf("model %q: unsupported auth %q (want \"api-key\" or \"oauth\")", name, m.Auth)
+	}
+	if m.Subscription != "" {
+		if m.Auth != "oauth" {
+			return fmt.Errorf("model %q: subscription requires auth = \"oauth\"", name)
+		}
+		if err := anthropicauth.ValidateAccountID(m.Subscription); err != nil {
+			return fmt.Errorf("model %q: subscription: %w", name, err)
+		}
 	}
 	return nil
 }
@@ -754,6 +767,34 @@ type Config struct {
 	// project-tree ycc.toml [worktree] block takes precedence over this daemon
 	// configuration.
 	Worktree Worktree `toml:"worktree,omitempty"`
+	// Subscriptions configures named OAuth subscription accounts per provider
+	// ([subscriptions.<provider>.<id>]). Credentials live in secrets.json.
+	Subscriptions map[string]map[string]SubscriptionAccount `toml:"subscriptions,omitempty"`
+}
+
+// SubscriptionAccount configures one named OAuth subscription account in
+// ycc.toml under [subscriptions.<provider>.<id>]. Credentials live in secrets.json.
+// Limits are percentages of the provider's 7-day allowance; 0 means unset.
+type SubscriptionAccount struct {
+	Label    string `toml:"label,omitempty"`
+	Disabled bool   `toml:"disabled,omitempty"`
+	// SoftLimit stops new sessions from being assigned to the account.
+	SoftLimit Percent `toml:"soft_limit,omitempty"`
+	// HardLimit moves even already-assigned sessions to another account.
+	HardLimit Percent `toml:"hard_limit,omitempty"`
+}
+
+// Percent is a float64 that also decodes from a TOML integer ("80"), which
+// the TOML decoder otherwise refuses for float fields.
+type Percent float64
+
+func (p *Percent) UnmarshalText(text []byte) error {
+	v, err := strconv.ParseFloat(string(text), 64)
+	if err != nil {
+		return fmt.Errorf("invalid percentage %q", text)
+	}
+	*p = Percent(v)
+	return nil
 }
 
 // Integration configures workstream integration into a repository base branch.
@@ -1113,6 +1154,13 @@ func (c *Config) validate() error {
 		name := canonicalReviewTierName(c.Reviews.Default)
 		if !configuredReviewTier(c.Reviews.Tiers, name) && !builtinReviewTiers[name] {
 			return fmt.Errorf("reviews.default: unknown tier %q", c.Reviews.Default)
+		}
+	}
+	for provider, accounts := range c.Subscriptions {
+		for id, acct := range accounts {
+			if err := validateSubscriptionAccount(provider, id, acct); err != nil {
+				return err
+			}
 		}
 	}
 	if c.GC.IntervalSeconds < 0 || c.GC.IdleTimeoutMinutes < 0 || c.GC.LogRetentionDays < 0 {
@@ -1696,7 +1744,7 @@ func (r *Registry) DiscoverConnModels(ctx context.Context, backend, baseURL, key
 	// (discoverAnthropic recognizes the token prefix and sends bearer + beta
 	// headers). Failure just means the caller falls back to curated ids.
 	if key == "" && backend == "anthropic" {
-		if tok, err := anthropicauth.AccessToken(ctx); err == nil {
+		if tok, err := anthropicauth.FirstAvailableToken(ctx); err == nil {
 			key = tok
 		}
 	}

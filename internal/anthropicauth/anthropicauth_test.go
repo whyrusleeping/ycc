@@ -344,3 +344,157 @@ func TestAccessTokenErrors(t *testing.T) {
 		t.Fatalf("want login hint on rejected refresh, got %v", err)
 	}
 }
+
+func live(access string) *Credentials {
+	return &Credentials{AccessToken: access, RefreshToken: "rt-" + access, ExpiresAt: time.Now().Add(time.Hour).Unix(), FlowVersion: FlowVersion}
+}
+
+func TestNamedAccountsStoreListAndRemove(t *testing.T) {
+	isolate(t)
+	if HasAnyCredentials() {
+		t.Fatal("empty store reports credentials")
+	}
+	if _, err := FirstAvailableToken(context.Background()); err == nil || !strings.Contains(err.Error(), "ycc login anthropic") {
+		t.Fatalf("want login hint, got %v", err)
+	}
+	for _, id := range []string{"zeta", "work"} {
+		if err := SaveAccount(id, live("tok-"+id)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Only a named account: account-agnostic callers still find a token.
+	if tok, err := FirstAvailableToken(context.Background()); err != nil || tok != "tok-work" {
+		t.Fatalf("FirstAvailableToken = %q, %v", tok, err)
+	}
+	if err := Save(live("tok-default")); err != nil {
+		t.Fatal(err)
+	}
+	// Malformed ids and unparsable records are not accounts.
+	for key, value := range map[string]string{SecretsKey + ":Bad": `{"access_token":"x"}`, SecretsKey + ":junk": "not json", SecretsKey + "_X": `{"access_token":"x"}`, SecretsKey + ":default": `{"access_token":"x"}`} {
+		if err := secrets.Set(key, value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := ListAccounts(); fmt.Sprint(got) != "[default work zeta]" {
+		t.Fatalf("ListAccounts = %v", got)
+	}
+	if tok, err := AccessTokenFor(context.Background(), "work"); err != nil || tok != "tok-work" {
+		t.Fatalf("AccessTokenFor(work) = %q, %v", tok, err)
+	}
+	if tok, err := FirstAvailableToken(context.Background()); err != nil || tok != "tok-default" {
+		t.Fatalf("FirstAvailableToken = %q, %v; want default first", tok, err)
+	}
+	if err := SaveAccount("../evil", live("x")); err == nil {
+		t.Fatal("accepted invalid account id")
+	}
+	if err := RemoveAccount("work"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := LoadAccount("work"); ok {
+		t.Fatal("removed account still loads")
+	}
+	if c, ok := Load(); !ok || c.AccessToken != "tok-default" {
+		t.Fatal("removing a named account disturbed the default account")
+	}
+	if _, err := AccessTokenFor(context.Background(), "work"); err == nil || !strings.Contains(err.Error(), "--account work") {
+		t.Fatalf("want account-specific login hint, got %v", err)
+	}
+}
+
+// A slow refresh on one account must not hold up turns on another, and each
+// refresh persists only to its own account.
+func TestAccountRefreshesAreIndependent(t *testing.T) {
+	isolate(t)
+	entered, release := make(chan struct{}), make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]string
+		json.NewDecoder(r.Body).Decode(&body)
+		if body["refresh_token"] == "rt-a" {
+			close(entered)
+			<-release
+		}
+		json.NewEncoder(w).Encode(map[string]any{"access_token": "fresh-" + body["refresh_token"], "expires_in": 3600})
+	}))
+	defer srv.Close()
+	old := TokenEndpoint
+	TokenEndpoint = srv.URL
+	defer func() { TokenEndpoint = old }()
+	for _, id := range []string{"a", "b"} {
+		if err := SaveAccount(id, &Credentials{AccessToken: "old", RefreshToken: "rt-" + id, ExpiresAt: 1, FlowVersion: FlowVersion}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	slow := make(chan error, 1)
+	go func() {
+		tok, err := AccessTokenFor(context.Background(), "a")
+		if err == nil && tok != "fresh-rt-a" {
+			err = fmt.Errorf("account a got %q", tok)
+		}
+		slow <- err
+	}()
+	<-entered
+	fast := make(chan error, 1)
+	go func() {
+		tok, err := AccessTokenFor(context.Background(), "b")
+		if err == nil && tok != "fresh-rt-b" {
+			err = fmt.Errorf("account b got %q", tok)
+		}
+		fast <- err
+	}()
+	select {
+	case err := <-fast:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("refresh of account b blocked behind account a")
+	}
+	close(release)
+	if err := <-slow; err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]string{"a": "fresh-rt-a", "b": "fresh-rt-b"} {
+		if c, ok := LoadAccount(id); !ok || c.AccessToken != want || c.RefreshToken != "rt-"+id {
+			t.Fatalf("account %s persisted %+v", id, c)
+		}
+	}
+	if _, ok := Load(); ok {
+		t.Fatal("named-account refresh wrote the default account")
+	}
+}
+
+func TestIdentityMetadataSurvivesRefresh(t *testing.T) {
+	isolate(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]string
+		json.NewDecoder(r.Body).Decode(&body)
+		if body["grant_type"] == "authorization_code" {
+			w.Write([]byte(`{"access_token":"a1","refresh_token":"r1","expires_in":3600,"account":{"uuid":"u-1","email_address":"me@example.com"},"organization":{"name":"Acme"}}`))
+			return
+		}
+		// An unexpected identity shape must not fail the refresh.
+		w.Write([]byte(`{"access_token":"a2","refresh_token":"r2","expires_in":3600,"account":"opaque"}`))
+	}))
+	defer srv.Close()
+	old := TokenEndpoint
+	TokenEndpoint = srv.URL
+	defer func() { TokenEndpoint = old }()
+	creds, err := Exchange(context.Background(), "code#state", PKCE{Verifier: "v"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if creds.Email != "me@example.com" || creds.AccountUUID != "u-1" || creds.OrgName != "Acme" {
+		t.Fatalf("identity not captured: %+v", creds)
+	}
+	creds.ExpiresAt = 1
+	if err := SaveAccount("work", creds); err != nil {
+		t.Fatal(err)
+	}
+	if tok, err := AccessTokenFor(context.Background(), "work"); err != nil || tok != "a2" {
+		t.Fatalf("refresh = %q, %v", tok, err)
+	}
+	stored, ok := LoadAccount("work")
+	if !ok || stored.RefreshToken != "r2" || stored.Email != "me@example.com" || stored.AccountUUID != "u-1" || stored.OrgName != "Acme" {
+		t.Fatalf("metadata lost across refresh: %+v", stored)
+	}
+}

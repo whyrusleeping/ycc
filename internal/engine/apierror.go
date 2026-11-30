@@ -71,6 +71,13 @@ type APIErrorInfo struct {
 	HasRetryAfter bool
 }
 
+// classifiedAPIError lets an error that already knows its classification (for
+// example a subscription pool with no eligible account) report it directly,
+// without the engine importing the package that defines it.
+type classifiedAPIError interface {
+	APIErrorInfo(now time.Time) APIErrorInfo
+}
+
 // providerErrorMetadata is implemented by in-stream errors without coupling
 // the backend transport to the engine (the engine itself imports that backend).
 type providerErrorMetadata interface {
@@ -283,6 +290,12 @@ func ClassifyAPIErrorAt(err error, now time.Time) (result APIErrorInfo) {
 	}
 	if errors.Is(err, llmhttp.ErrStreamStalled) || errors.Is(err, llmhttp.ErrTotalTimeout) {
 		return APIErrorInfo{Kind: KindTimeout, Retryable: true}
+	}
+	var ce classifiedAPIError
+	if errors.As(err, &ce) {
+		info := ce.APIErrorInfo(now)
+		info.Code, info.Message = safeDiagnostic(info.Code), safeDiagnostic(info.Message)
+		return info
 	}
 	msg := err.Error()
 	lower := strings.ToLower(msg)

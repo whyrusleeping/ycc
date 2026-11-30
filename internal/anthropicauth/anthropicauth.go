@@ -4,8 +4,10 @@
 // `ycc login anthropic` sends the user to the browser, exchanges the pasted
 // code for an access/refresh token pair, and persists it in the machine-local
 // secrets store (internal/secrets, mode-0600 secrets.json) under the
-// ANTHROPIC_OAUTH key. At request-build time AccessToken returns a live access
-// token, transparently refreshing and re-persisting an expired one.
+// ANTHROPIC_OAUTH key. Additional named subscription accounts live under
+// ANTHROPIC_OAUTH:<id>; the unnamed key is the "default" account. At
+// request-build time AccessToken returns a live access token, transparently
+// refreshing and re-persisting an expired one.
 //
 // OAuth-authenticated requests differ from API-key requests in two ways, both
 // applied by config.Registry.Build: the credential travels as an
@@ -26,6 +28,8 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -92,6 +96,49 @@ type Credentials struct {
 	// credentials. Zero marks legacy credentials and requires a one-time login
 	// migration.
 	FlowVersion int `json:"flow_version"`
+	// Non-secret identity metadata, best-effort from the token endpoint.
+	Email       string `json:"email,omitempty"`
+	OrgName     string `json:"org_name,omitempty"`
+	AccountUUID string `json:"account_uuid,omitempty"`
+}
+
+// DefaultAccountID names the account stored under SecretsKey.
+const DefaultAccountID = "default"
+
+var accountIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
+
+// ValidateAccountID accepts "" (the default account) or a lowercase slug.
+func ValidateAccountID(id string) error {
+	if id == "" || accountIDPattern.MatchString(id) {
+		return nil
+	}
+	return fmt.Errorf("invalid account id %q: use up to 32 lowercase letters, digits, '-' or '_', starting with a letter or digit", id)
+}
+
+// NormalizeAccountID maps "" to DefaultAccountID and validates any other id.
+func NormalizeAccountID(id string) (string, error) {
+	if id == "" {
+		return DefaultAccountID, nil
+	}
+	if err := ValidateAccountID(id); err != nil {
+		return "", err
+	}
+	return id, nil
+}
+
+// SecretsKeyFor returns the secrets-store key holding an account's credentials.
+func SecretsKeyFor(accountID string) string {
+	if accountID == "" || accountID == DefaultAccountID {
+		return SecretsKey
+	}
+	return SecretsKey + ":" + accountID
+}
+
+func loginHint(accountID string) string {
+	if accountID == "" || accountID == DefaultAccountID {
+		return "`ycc login anthropic`"
+	}
+	return "`ycc login anthropic --account " + accountID + "`"
 }
 
 // Expired reports whether the access token is (about to be) unusable.
@@ -141,6 +188,10 @@ type tokenResponse struct {
 	AccessToken  string `json:"access_token"`
 	RefreshToken string `json:"refresh_token"`
 	ExpiresIn    int64  `json:"expires_in"`
+	// Identity objects are decoded separately so an unexpected shape cannot
+	// fail the token exchange.
+	Account      json.RawMessage `json:"account"`
+	Organization json.RawMessage `json:"organization"`
 }
 
 // Exchange trades the code the user pasted after browser login for
@@ -212,47 +263,168 @@ func tokenCall(ctx context.Context, body map[string]string) (*Credentials, error
 	if tr.AccessToken == "" {
 		return nil, errors.New("token endpoint: response missing access_token")
 	}
-	return &Credentials{
+	creds := &Credentials{
 		AccessToken:  tr.AccessToken,
 		RefreshToken: tr.RefreshToken,
 		ExpiresAt:    time.Now().Add(time.Duration(tr.ExpiresIn) * time.Second).Unix(),
 		FlowVersion:  FlowVersion,
-	}, nil
+	}
+	var account struct {
+		EmailAddress string `json:"email_address"`
+		UUID         string `json:"uuid"`
+	}
+	if json.Unmarshal(tr.Account, &account) == nil {
+		creds.Email, creds.AccountUUID = account.EmailAddress, account.UUID
+	}
+	var org struct {
+		Name string `json:"name"`
+	}
+	if json.Unmarshal(tr.Organization, &org) == nil {
+		creds.OrgName = org.Name
+	}
+	return creds, nil
 }
 
-// Load reads persisted credentials from the secrets store. ok is false when
-// none are stored (or the stored value is unparsable).
-func Load() (creds *Credentials, ok bool) {
-	creds, _, ok = loadRaw()
+// inheritIdentity keeps metadata a refresh response did not repeat.
+func (c *Credentials) inheritIdentity(prev *Credentials) {
+	if c.Email == "" {
+		c.Email = prev.Email
+	}
+	if c.OrgName == "" {
+		c.OrgName = prev.OrgName
+	}
+	if c.AccountUUID == "" {
+		c.AccountUUID = prev.AccountUUID
+	}
+}
+
+// Load reads the default account's persisted credentials from the secrets
+// store. ok is false when none are stored (or the stored value is unparsable).
+func Load() (creds *Credentials, ok bool) { return LoadAccount(DefaultAccountID) }
+
+// LoadAccount reads one account's persisted credentials.
+func LoadAccount(id string) (*Credentials, bool) {
+	id, err := NormalizeAccountID(id)
+	if err != nil {
+		return nil, false
+	}
+	creds, _, ok := loadRaw(id)
 	return creds, ok
 }
 
 // Decode and retain the exact same snapshot for conditional refresh persistence.
-func loadRaw() (*Credentials, string, bool) {
-	raw, ok := secrets.Lookup(SecretsKey)
+func loadRaw(id string) (*Credentials, string, bool) {
+	raw, ok := secrets.Lookup(SecretsKeyFor(id))
 	if !ok {
 		return nil, raw, false
 	}
-	var c Credentials
-	if err := json.Unmarshal([]byte(raw), &c); err != nil || c.AccessToken == "" && c.RefreshToken == "" {
-		return nil, raw, false
-	}
-	return &c, raw, true
+	c, ok := decode(raw)
+	return c, raw, ok
 }
 
-// Save replaces the saved login without waiting for an in-flight refresh.
-// Refresh persistence is conditional so an older refresh cannot overwrite it.
-func Save(c *Credentials) error {
+func decode(raw string) (*Credentials, bool) {
+	var c Credentials
+	if err := json.Unmarshal([]byte(raw), &c); err != nil || c.AccessToken == "" && c.RefreshToken == "" {
+		return nil, false
+	}
+	return &c, true
+}
+
+// Save replaces the default account's login (see SaveAccount).
+func Save(c *Credentials) error { return SaveAccount(DefaultAccountID, c) }
+
+// SaveAccount replaces an account's login without waiting for an in-flight
+// refresh. Refresh persistence is conditional so an older refresh cannot
+// overwrite it.
+func SaveAccount(id string, c *Credentials) error {
+	id, err := NormalizeAccountID(id)
+	if err != nil {
+		return err
+	}
 	data, err := json.Marshal(c)
 	if err != nil {
 		return err
 	}
-	return secrets.Set(SecretsKey, string(data))
+	return secrets.Set(SecretsKeyFor(id), string(data))
 }
 
-// mu serializes refreshes within this process so concurrent Build calls do not
-// race to redeem the same refresh token.
-var mu sync.Mutex
+// RemoveAccount deletes an account's stored credentials.
+func RemoveAccount(id string) error {
+	id, err := NormalizeAccountID(id)
+	if err != nil {
+		return err
+	}
+	return secrets.Remove(SecretsKeyFor(id))
+}
+
+// ListAccounts returns the ids of accounts with usable stored credentials:
+// DefaultAccountID first when present, then the rest sorted.
+func ListAccounts() []string {
+	store, err := secrets.Load()
+	if err != nil {
+		return nil
+	}
+	var named []string
+	hasDefault := false
+	for key, raw := range store.Tokens {
+		id, ok := strings.CutPrefix(key, SecretsKey+":")
+		if key == SecretsKey {
+			id, ok = DefaultAccountID, true
+		}
+		if !ok || id == "" || ValidateAccountID(id) != nil || id == DefaultAccountID && key != SecretsKey {
+			continue
+		}
+		if _, ok := decode(raw); !ok {
+			continue
+		}
+		if id == DefaultAccountID {
+			hasDefault = true
+		} else {
+			named = append(named, id)
+		}
+	}
+	sort.Strings(named)
+	if hasDefault {
+		named = append([]string{DefaultAccountID}, named...)
+	}
+	return named
+}
+
+// HasAnyCredentials reports whether any account has stored credentials.
+func HasAnyCredentials() bool { return len(ListAccounts()) > 0 }
+
+// FirstAvailableToken returns a live token from the first account (in
+// ListAccounts order) that can supply one, for account-agnostic callers such
+// as model discovery.
+func FirstAvailableToken(ctx context.Context) (string, error) {
+	err := fmt.Errorf("no Anthropic subscription credentials stored; run %s", loginHint(DefaultAccountID))
+	for _, id := range ListAccounts() {
+		var tok string
+		if tok, err = AccessTokenFor(ctx, id); err == nil {
+			return tok, nil
+		}
+	}
+	return "", err
+}
+
+// accountLocks serializes refreshes per account within this process so
+// concurrent Build calls do not race to redeem the same refresh token, while a
+// slow refresh on one account never delays another.
+var accountLocks = struct {
+	sync.Mutex
+	m map[string]*sync.Mutex
+}{m: map[string]*sync.Mutex{}}
+
+func accountMu(id string) *sync.Mutex {
+	accountLocks.Lock()
+	defer accountLocks.Unlock()
+	mu := accountLocks.m[id]
+	if mu == nil {
+		mu = &sync.Mutex{}
+		accountLocks.m[id] = mu
+	}
+	return mu
+}
 
 // AccessToken returns a currently-valid access token for OAuth-authenticated
 // requests, refreshing and re-persisting the stored credentials if the access
@@ -263,9 +435,12 @@ var mu sync.Mutex
 // token per request automatically picks up a refresh performed by another ycc
 // process instead of holding a token that a rotation has invalidated.
 func AccessToken(ctx context.Context) (string, error) {
-	mu.Lock()
-	defer mu.Unlock()
-	return accessToken(ctx, "")
+	return AccessTokenFor(ctx, DefaultAccountID)
+}
+
+// AccessTokenFor is AccessToken for a named account.
+func AccessTokenFor(ctx context.Context, id string) (string, error) {
+	return ForceRefreshFor(ctx, id, "")
 }
 
 // ForceRefresh returns a replacement for stale, an access token the provider
@@ -276,27 +451,37 @@ func AccessToken(ctx context.Context) (string, error) {
 // invalidated stale), that stored token is returned without a network call.
 // Passing an empty stale always redeems.
 func ForceRefresh(ctx context.Context, stale string) (string, error) {
-	mu.Lock()
-	defer mu.Unlock()
-	return accessToken(ctx, stale)
+	return ForceRefreshFor(ctx, DefaultAccountID, stale)
 }
 
-// accessToken implements AccessToken/ForceRefresh; callers hold mu. A non-empty
-// stale token additionally forces a refresh when the store still holds it, even
-// though it has not expired by the clock.
-func accessToken(ctx context.Context, stale string) (string, error) {
+// ForceRefreshFor is ForceRefresh for a named account.
+func ForceRefreshFor(ctx context.Context, id, stale string) (string, error) {
+	id, err := NormalizeAccountID(id)
+	if err != nil {
+		return "", err
+	}
+	mu := accountMu(id)
+	mu.Lock()
+	defer mu.Unlock()
+	return accessToken(ctx, id, stale)
+}
+
+// accessToken implements AccessTokenFor/ForceRefreshFor; callers hold the
+// account's lock. A non-empty stale token additionally forces a refresh when
+// the store still holds it, even though it has not expired by the clock.
+func accessToken(ctx context.Context, id, stale string) (string, error) {
 	// Login and other processes may change credentials during a network refresh.
 	// Re-resolve those replacements, but do not spin forever under constant churn.
 	for attempt := 0; attempt < 3; attempt++ {
 		if err := ctx.Err(); err != nil {
 			return "", err
 		}
-		creds, raw, ok := loadRaw()
+		creds, raw, ok := loadRaw(id)
 		if !ok {
-			return "", errors.New("no Anthropic subscription credentials stored; run `ycc login anthropic`")
+			return "", fmt.Errorf("no Anthropic subscription credentials stored; run %s", loginHint(id))
 		}
 		if creds.FlowVersion < FlowVersion {
-			return "", errors.New("Anthropic changed its Claude subscription OAuth flow; run `ycc login anthropic` once to update the stored credentials")
+			return "", fmt.Errorf("Anthropic changed its Claude subscription OAuth flow; run %s once to update the stored credentials", loginHint(id))
 		}
 		superseded := stale != "" && creds.AccessToken != stale
 		if !creds.Expired(time.Now()) && (stale == "" || superseded) {
@@ -306,16 +491,17 @@ func accessToken(ctx context.Context, stale string) (string, error) {
 		if err != nil {
 			// A rejected refresh from the old account must not poison a login
 			// that succeeded while it was in flight.
-			if _, current, _ := loadRaw(); current != raw {
+			if _, current, _ := loadRaw(id); current != raw {
 				continue
 			}
-			return "", fmt.Errorf("refreshing Anthropic subscription token (re-run `ycc login anthropic` if this persists): %w", err)
+			return "", fmt.Errorf("refreshing Anthropic subscription token (re-run %s if this persists): %w", loginHint(id), err)
 		}
+		fresh.inheritIdentity(creds)
 		data, err := json.Marshal(fresh)
 		if err != nil {
 			return "", err
 		}
-		swapped, err := secrets.CompareAndSwap(SecretsKey, raw, string(data))
+		swapped, err := secrets.CompareAndSwap(SecretsKeyFor(id), raw, string(data))
 		if err != nil {
 			return "", fmt.Errorf("persisting refreshed credentials: %w", err)
 		}
