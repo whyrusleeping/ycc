@@ -112,7 +112,15 @@ struct LandingView: View {
                 workspaces(inSidebar: false)
             }
         } content: {
-            TwoPaneLayout(showsSidebar: showsSidebar) {
+            // With the sidebar hidden, the leading edge pulls it back out,
+            // except under a drill-in, where it belongs to the back swipe.
+            TwoPaneLayout(
+                showsSidebar: showsSidebar,
+                onEdgeSwipeOpen: twoPane && router.path.count <= 1 ? {
+                    Analytics.action("sidebar.show", via: .swipe)
+                    sidebarVisible = true
+                } : nil
+            ) {
                 sidebar
             } detail: {
                 navigation

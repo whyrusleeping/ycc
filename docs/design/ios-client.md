@@ -246,7 +246,9 @@ Usage and Settings each replace the detail stack (`HomeRouter.select`) rather th
 within it; new sessions and deep links land the same way. The detail column has a placeholder root
 and its first screen has no Back; drill-ins inside it (backlog → task, history → diff) push as
 before. A sidebar toggle (`sidebar.leading`) in the detail toolbar collapses or restores the sidebar
-so diffs, backlog lanes, and transcripts can use the full inner display width; returning to the
+so diffs, backlog lanes, and transcripts can use the full inner display width; while it is hidden, a
+rightward swipe from the leading edge drags it back out (unless a drill-in's back swipe owns that
+edge). Returning to the
 empty placeholder restores the sidebar automatically. The sidebar marks the row of the open session
 even after drilling into a session from another detail screen.
 

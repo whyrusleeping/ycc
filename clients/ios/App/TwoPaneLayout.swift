@@ -16,13 +16,23 @@ import SwiftUI
 /// takes its new width in one step: animating the detail's width relays out
 /// its whole navigation stack (an eager transcript, the bar) on every frame,
 /// which ran the slide at about 15 fps.
+///
+/// While the sidebar is hidden and `onEdgeSwipeOpen` is set, a rightward
+/// swipe from the leading edge drags the sidebar out over the detail; a
+/// committed swipe calls `onEdgeSwipeOpen`, which shows it for good.
 struct TwoPaneLayout<Sidebar: View, Detail: View>: View {
     var showsSidebar: Bool
+    var onEdgeSwipeOpen: (() -> Void)? = nil
     @ViewBuilder var sidebar: Sidebar
     @ViewBuilder var detail: Detail
 
     @Environment(\.displayScale) private var displayScale
     @State private var size: CGSize = .zero
+    /// Live translation of an in-flight edge swipe opening the sidebar.
+    @State private var dragX: CGFloat = 0
+
+    /// How far in from the leading edge a swipe may start and still open.
+    private static var edgeGrabWidth: CGFloat { 24 }
     /// The x of the fold's centre, while the device is partly folded with the
     /// fold running top to bottom (a book); nil when flat or in portrait.
     @State private var bookFold: CGFloat?
@@ -49,8 +59,16 @@ struct TwoPaneLayout<Sidebar: View, Detail: View>: View {
         showsSidebar && size.height > size.width
     }
 
+    private var edgeSwipeEnabled: Bool {
+        !showsSidebar && onEdgeSwipeOpen != nil
+    }
+
     var body: some View {
         let sidebarWidth = Self.sidebarWidth(containerWidth: size.width, bookFold: bookFold)
+        // The sidebar with its hairline, and how far off screen it sits: fully
+        // out while shown, following the finger during an edge swipe.
+        let sidebarExtent = sidebarWidth + 1 / displayScale
+        let sidebarOffset = showsSidebar ? 0 : min(0, dragX - sidebarExtent)
         ZStack(alignment: .leading) {
             detail
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -59,22 +77,53 @@ struct TwoPaneLayout<Sidebar: View, Detail: View>: View {
                 // The sidebar and its hairline divider.
                 .padding(.leading, showsSidebar ? sidebarWidth + 1 / displayScale : 0)
                 .transaction(value: showsSidebar) { $0.animation = nil }
-            if showsSidebar {
+            // One view for a swipe and the shown sidebar, so a committed
+            // swipe springs on from where the finger let go.
+            if showsSidebar || dragX > 0 {
                 HStack(spacing: 0) {
                     sidebar
                         .frame(width: sidebarWidth)
                     Divider()
                         .ignoresSafeArea()
                 }
+                .offset(x: sidebarOffset)
                 .transition(.move(edge: .leading))
                 // Above the detail while sliding out, too: a removed view
                 // otherwise drops behind its siblings.
                 .zIndex(1)
             }
         }
+        // Simultaneous, like the phone drawer's edge swipe: an overlaid grab
+        // strip would swallow taps along the detail's leading edge.
+        .simultaneousGesture(edgeOpenDrag(extent: sidebarExtent),
+                             including: edgeSwipeEnabled ? .all : .subviews)
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
         .modifier(BookFoldReader(fold: $bookFold, enabled: showsSidebar))
         .animation(.snappy, value: bookFold)
+    }
+
+    /// A rightward swipe that starts within ``edgeGrabWidth`` of the leading
+    /// edge pulls the hidden sidebar out; past a third of its width (or flung
+    /// past most of it) it opens, otherwise it slides back.
+    private func edgeOpenDrag(extent: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 12, coordinateSpace: .local)
+            .onChanged { value in
+                guard edgeSwipeEnabled,
+                      value.startLocation.x <= Self.edgeGrabWidth,
+                      abs(value.translation.width) > abs(value.translation.height)
+                        || dragX > 0
+                else { return }
+                dragX = max(0, value.translation.width)
+            }
+            .onEnded { value in
+                guard dragX > 0 else { return }
+                let committed = value.translation.width > extent * 0.33
+                    || value.predictedEndTranslation.width > extent * 0.6
+                withAnimation(.snappy) {
+                    dragX = 0
+                    if committed { onEdgeSwipeOpen?() }
+                }
+            }
     }
 }
 

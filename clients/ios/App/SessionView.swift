@@ -182,7 +182,7 @@ struct SessionView: View {
         let choice: QuickReplyChoice
         let via: UsageAnalytics.Via
     }
-    private static let quickReplyUndoSeconds: Double = 2
+    private static let quickReplyUndoSeconds: Double = 1
     /// This screen's claim on the (possibly cached) model: the model streams
     /// while some screen presents it and parks when the last one really
     /// leaves. Created on first appearance, never in `init` (which SwiftUI
