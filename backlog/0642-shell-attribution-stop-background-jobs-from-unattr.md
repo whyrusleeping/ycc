@@ -11,7 +11,7 @@ spec_refs:
 ---
 
 ## Description
-Current state: proposed on 2026-11-30 from the parallel agent communication audit (session s_gilded-caribou-3126; user asked to file the audit recommendations). Not yet accepted.
+Current state: proposed on 2026-11-30 from the parallel agent communication audit (session s_gilded-caribou-3126; the user asked to file the audit recommendations, event 94: "File these please"). Not yet accepted.
 
 After 0627 (drop `release_claim`; unattributed concurrent shell writes), `internal/workspacelease/shells.go` (`BeginShell`/`EndShell`) treats any other session's running background job as an overlapping shell in the worktree (`internal/tools/shellclaims.go`). On `wheeler`, where `max_waiting = 8` keeps remote SSH/monitoring/soak background jobs running nearly continuously, 141 of 143 post-0627 `[shell attribution]` warnings were triggered by `(background job)` overlaps, producing 30 `UNATTRIBUTED — excluded` hits across 28 sessions.
 
@@ -24,3 +24,5 @@ Because unattributed paths are omitted from review snapshots as well as default 
 - Spec §7.3 is updated to match.
 
 ## Work log
+
+- 2026-11-30 groom: added the session event for the user's request to file the audit recommendations.

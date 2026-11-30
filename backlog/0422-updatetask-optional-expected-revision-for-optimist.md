@@ -19,3 +19,5 @@ Add an optional `expected_revision` (content hash of the task file, returned by 
 - [ ] Web editor passes it and surfaces the conflict through its existing keep-draft flow.
 
 ## Work log
+
+- 2026-11-30 groom: reviewed, no change. Still open: `UpdateTaskRequest` in proto/ycc/v1/ycc.proto has no `expected_revision`.

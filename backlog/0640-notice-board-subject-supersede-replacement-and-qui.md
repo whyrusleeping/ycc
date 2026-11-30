@@ -11,7 +11,7 @@ spec_refs:
 ---
 
 ## Description
-Current state: proposed on 2026-11-30 from the parallel agent communication audit (session s_gilded-caribou-3126; user asked to file the audit recommendations). Not yet accepted.
+Current state: proposed on 2026-11-30 from the parallel agent communication audit (session s_gilded-caribou-3126; the user asked to file the audit recommendations, event 94: "File these please"). Not yet accepted.
 
 In the 2026-11-20–30 audit, `wheeler` delivered 2.36 MB (~591k tokens) across 1,169 `coordination_notice` events, peaking at 29 simultaneous active timed notices and 17.8 KB (~4.5k tokens, overflowing the 20-change cap) on a single opening board (`s_ashen-dove-2698`). Individual work sessions absorbed up to 56.6 KB (~14.2k tokens across 49 deliveries, `s_lilac-donkey-aed4`), and short `watch` runs averaged 4.5 KB per wake-up.
 
@@ -26,3 +26,5 @@ Two mechanisms drive most of this volume:
 - Tests cover superseding/replacement and the quieter digest behavior; spec §7.3 is updated.
 
 ## Work log
+
+- 2026-11-30 groom: added the session event for the user's request to file the audit recommendations.

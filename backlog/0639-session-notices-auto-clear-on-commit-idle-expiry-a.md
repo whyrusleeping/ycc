@@ -11,7 +11,7 @@ spec_refs:
 ---
 
 ## Description
-Current state: proposed on 2026-11-30 from the parallel agent communication audit (session s_gilded-caribou-3126; user asked to file the audit recommendations). Not yet accepted.
+Current state: proposed on 2026-11-30 from the parallel agent communication audit (session s_gilded-caribou-3126; the user asked to file the audit recommendations, event 94: "File these please"). Not yet accepted.
 
 Spec §7.3 keeps any quiet session with an active session notice in session listings and notice-board deliveries until the session stops or clears the notice. In the 2026-11-20–30 audit across `ycc` (134 sessions) and `wheeler` (359 sessions), 55% of `wheeler` sessions and 20% of `ycc` sessions that set a session notice left it set when going idle. On `wheeler` (2026-11-29 23:30 UTC, `s_ashen-dove-2698`), 19 of 24 listed session notices had been idle over 1 hour, 13 over 24 hours (up to 47.3 hours), and 12 had already committed. On `ycc`, `s_ochre-beetle-723c` and `s_rustic-ferret-9cdb` stayed broadcast 44–47 hours after committing `add0da37` and `a238e4bf`. Rendered timestamps omit the date (`set 01:38 UTC`), making multi-day-old notices look recent.
 
@@ -23,3 +23,5 @@ Spec §7.3 keeps any quiet session with an active session notice in session list
 - Spec §7.3 is updated to match.
 
 ## Work log
+
+- 2026-11-30 groom: added the session event for the user's request to file the audit recommendations.

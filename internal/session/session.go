@@ -201,6 +201,9 @@ type Session struct {
 	// stopOnce guards Stop so a hard terminate runs at most once even if both a
 	// StopSession RPC and a manager teardown race to call it.
 	stopOnce sync.Once
+	// startOnce guards recordStart: a fresh session's start record is written
+	// once, by run, or by Stop/reap when they close the log first.
+	startOnce sync.Once
 	// stopErr is the honest outcome of Stop's job join: an *jobs.UnjoinedError
 	// when supervision of a background job was lost, so its process may still
 	// be running. Written inside stopOnce.
@@ -755,6 +758,10 @@ func (s *Session) Stop() {
 		return
 	}
 	s.stopOnce.Do(func() {
+		// Stop does not join run, so record a fresh session's start first: a
+		// stop that beats run's startup would otherwise leave a log without
+		// session_started, and a reopen would lose its mode and policies.
+		s.recordStart()
 		s.setStatus(event.StatusStopped)
 		s.emitter.Emit(event.SessionStopped, map[string]any{})
 		s.cancel()
@@ -775,6 +782,7 @@ func (s *Session) Stop() {
 // at most one of them ever runs.
 func (s *Session) reap() {
 	s.stopOnce.Do(func() {
+		s.recordStart()
 		s.cancel()
 		s.killJobs()
 		s.releaseLeases()
@@ -1839,6 +1847,79 @@ func (s *Session) reviewTiers() []orchestrator.ReviewTierInfo {
 	return out
 }
 
+// recordStart writes a fresh session's start record (session_started, the
+// opening user input and their startup companions) exactly once. run writes it
+// first; Stop and reap write it when they would close the log before run does.
+// A reopened session already has one.
+func (s *Session) recordStart() {
+	if s.resumed {
+		return
+	}
+	s.startOnce.Do(func() {
+		loop := s.currentLoop()
+		if loop == nil {
+			return
+		}
+		workImplementation := (config.Work{}).ResolvedImplementation()
+		if s.deps != nil {
+			workImplementation = (config.Work{Implementation: s.deps.WorkImplementation}).ResolvedImplementation()
+		}
+		s.mu.Lock()
+		coord := s.coordinator
+		s.mu.Unlock()
+		started := map[string]any{
+			"workspace":            s.Workspace,
+			"mode":                 s.Mode,
+			"origin":               s.origin,
+			"preset":               s.preset,
+			"coordinator_explicit": s.coordinatorExplicit,
+			"work_implementation":  workImplementation,
+			// The coordinator model is recorded so a resume replays the session on
+			// the model it was started with, including a per-session override
+			// picked at StartSession.
+			"coordinator": coord,
+		}
+		if s.subagentModels != nil {
+			started["subagent_models"] = s.subagentModels
+		}
+		if s.coordinatorThinking != "" {
+			started["coordinator_thinking"] = s.coordinatorThinking
+		}
+		s.emitter.Emit(event.SessionStarted, started)
+		s.planMu.Lock()
+		if s.planOnly {
+			s.emitter.EmitAs("user", event.PlanOnlyChanged, map[string]any{"plan_only": true})
+		}
+		s.planMu.Unlock()
+		for _, notice := range s.startupNotices {
+			s.emitter.Emit(event.SessionNotice, map[string]any{"msg": notice, "level": "warning"})
+		}
+		if s.ctx.Err() != nil {
+			return
+		}
+		// Mark the launch echo so automatic prompts cannot count as human input,
+		// even if a real input races ahead of startup. Pictures are recorded as
+		// metadata plus retained-payload references; model replay still gets the
+		// explicit unavailable-in-history note rather than reinjected pixels.
+		initial := map[string]any{"text": s.prompt, "opening": true}
+		if meta := imageMetadata(s.promptImages); meta != nil {
+			initial["images"] = meta
+		}
+		s.emitter.EmitAs("user", event.UserInput, initial)
+		if s.loopContinuation != "" {
+			s.emitter.Emit(event.LoopContinuation, map[string]any{"text": s.loopContinuation})
+		}
+		// When the opening prompt named one existing task, Start already executed
+		// the routine backlog reads and appended their synthetic exchange to model
+		// history. Record that exact exchange immediately after the real user input
+		// so event replay reconstructs the same ordering.
+		// Stop or reap may write this record while SetRoleConfig swaps the
+		// loop's backend, so read the identity under the loop's lock.
+		modelName, backend, model := loop.Identity()
+		s.startupPreload.Emit(s.emitter, modelName, backend, model)
+	})
+}
+
 func (s *Session) run() {
 	// Deferred first so it runs last: teardown that joins the run owner also
 	// observes the job kill below as finished.
@@ -1850,10 +1931,6 @@ func (s *Session) run() {
 	// request that cancellation prevented this owner from reaching.
 	defer s.killJobs()
 	defer s.rejectPendingRollover(fmt.Errorf("session %s ended before context rollover", s.ID))
-	workImplementation := (config.Work{}).ResolvedImplementation()
-	if s.deps != nil {
-		workImplementation = (config.Work{Implementation: s.deps.WorkImplementation}).ResolvedImplementation()
-	}
 	if s.resumed {
 		// Reopened session ("resume = replay"): the loop already
 		// carries a history reconstructed from the existing log, so do NOT emit a
@@ -1920,56 +1997,7 @@ func (s *Session) run() {
 			}
 		}
 	} else {
-		s.mu.Lock()
-		coord := s.coordinator
-		s.mu.Unlock()
-		started := map[string]any{
-			"workspace":            s.Workspace,
-			"mode":                 s.Mode,
-			"origin":               s.origin,
-			"preset":               s.preset,
-			"coordinator_explicit": s.coordinatorExplicit,
-			"work_implementation":  workImplementation,
-			// The coordinator model is recorded so a resume replays the session on
-			// the model it was started with, including a per-session override
-			// picked at StartSession.
-			"coordinator": coord,
-		}
-		if s.subagentModels != nil {
-			started["subagent_models"] = s.subagentModels
-		}
-		if s.coordinatorThinking != "" {
-			started["coordinator_thinking"] = s.coordinatorThinking
-		}
-		s.emitter.Emit(event.SessionStarted, started)
-		s.planMu.Lock()
-		if s.planOnly {
-			s.emitter.EmitAs("user", event.PlanOnlyChanged, map[string]any{"plan_only": true})
-		}
-		s.planMu.Unlock()
-		for _, notice := range s.startupNotices {
-			s.emitter.Emit(event.SessionNotice, map[string]any{"msg": notice, "level": "warning"})
-		}
-		if s.ctx.Err() != nil {
-			return
-		}
-		// Mark the launch echo so automatic prompts cannot count as human input,
-		// even if a real input races ahead of startup. Pictures are recorded as
-		// metadata plus retained-payload references; model replay still gets the
-		// explicit unavailable-in-history note rather than reinjected pixels.
-		initial := map[string]any{"text": s.prompt, "opening": true}
-		if meta := imageMetadata(s.promptImages); meta != nil {
-			initial["images"] = meta
-		}
-		s.emitter.EmitAs("user", event.UserInput, initial)
-		if s.loopContinuation != "" {
-			s.emitter.Emit(event.LoopContinuation, map[string]any{"text": s.loopContinuation})
-		}
-		// When the opening prompt named one existing task, Start already executed
-		// the routine backlog reads and appended their synthetic exchange to model
-		// history. Record that exact exchange immediately after the real user input
-		// so event replay reconstructs the same ordering.
-		s.startupPreload.Emit(s.emitter, s.loop.ModelName, s.loop.Backend, s.loop.Model)
+		s.recordStart()
 		if s.logFailure() != nil || s.ctx.Err() != nil {
 			return
 		}

@@ -4,7 +4,7 @@ title: 'Backlog groom: decisions needed'
 status: proposed
 priority: 3
 created: "2026-11-14"
-updated: "2026-11-21"
+updated: "2026-11-30"
 depends_on: []
 spec_refs: []
 ---
@@ -38,8 +38,17 @@ Unattended backlog grooms record here the questions that evidence could not sett
   - Problem: near-duplicate. 0593's Description says it would absorb 0586, and one of its acceptance criteria is that 0586's criteria are met or 0586 is closed as superseded.
   - Evidence: the 0593 Description and acceptance criteria. 0586 was proposed in `bd15d9d` (with 0585, the non-blocking review note); 0593 came later from `docs/reports/shared-tree-concurrency-2026-11.md`.
   - Decision needed: merge 0586 into 0593 (delete 0586 or close it as superseded when 0593 is accepted), or keep both.
+- **0239 (surface Anthropic refusal `stop_details` via gollama, blocked, p3).**
+  - Problem: the task moved from proposed to blocked with no recorded blocker, so a reader cannot tell what would unblock it or whether it was accepted.
+  - Evidence: the iOS client's analytics (`~/.local/state/ycc/analytics/events-2026-11.jsonl`) log `task.status` to `proposed`, `proposed` and `blocked` within 42 ms at 2026-11-29 15:44:14 UTC from the task menu; the file's mtime is 15:44:14.4 and no session event touches 0239 then. Three status actions in one instant may be a stray or repeated menu action rather than an intended choice (the authoring groom's inference). The work itself is not started: gollama `c6eaaa5` and ycc have no `stop_details` handling.
+  - Decision needed: keep it blocked and name the blocker (for example the gollama change, which a ycc session cannot write directly), return it to proposed, or accept it as todo.
+- **0641 (token-overlap warnings at `acquire_lease`, proposed, p3) and 0256 (exclusive-resource leases deferred design, proposed, p4).**
+  - Problem: both address agents naming one resource several ways. 0641 matches ad hoc names by normalized tokens; 0256's remaining scope declares resources in config (`[[resources]]` with `name` and `match`), which would give each resource one canonical name.
+  - Evidence: 0641's Description (54 distinct `wheeler` lease names for overlapping resources); 0256's current-state line (0599 delivered the explicit named leases; config-declared resources, shell-pattern blocking and global scope stay in 0256).
+  - Decision needed: accept 0641 as the near-term fix and keep 0256 for declared resources, fold token matching into 0256, or treat them as independent.
 
 ## Work log
 - 2026-11-21 groom: kept the 0471 and 0520 flags, which still apply. Rewrote the 0548 flag, because its fix landed in `4d38b28`. Added the 0568/0511 overlap flag. Removed an empty Acceptance criteria heading.
 - 2026-11-22 groom: kept the 0471, 0520, 0548 and 0568/0511 flags, which still apply. Added flags for 0286 (superseded by the web and iOS tier editors) and for 0322's overlap with 0577, 0578 and 0579.
 - 2026-11-23 groom: dropped the 0471 flag (done in `8628914`; file restore split out to proposed 0589) and the 0520 flag (done in `d786bef` with pictures and New chat actions). Rewrote the 0568/0511 flag because 0568 is done, and noted that 0577–0579 are done in the 0322 flag. Added flags for 0325/0350 (moved from todo to proposed without a recorded reason) and the 0593/0586 merge. Kept the 0548 and 0286 flags.
+- 2026-11-30 groom: kept the 0548, 0511, 0286, 0322, 0325/0350 and 0593/0586 flags, which still apply (all those tasks are still proposed). Added flags for 0239 (blocked with no recorded blocker) and the 0641/0256 lease-naming overlap.

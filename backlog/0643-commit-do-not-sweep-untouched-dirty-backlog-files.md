@@ -11,9 +11,9 @@ spec_refs:
 ---
 
 ## Description
-Current state: proposed on 2026-11-30 from the parallel agent communication audit (session s_gilded-caribou-3126; user asked to file the audit recommendations). Not yet accepted.
+Current state: proposed on 2026-11-30 from the parallel agent communication audit (session s_gilded-caribou-3126; the user asked to file the audit recommendations, event 94: "File these please"). Not yet accepted.
 
-On `wheeler` on 2026-11-29–30, at least five `commit` calls (tasks 0654, 0633, 0606, 0630, 0621, plus `s_dainty-banyan-79b7`) swept other sessions' uncommitted `backlog/*.md` edits whole (`included whole, with changes already uncommitted before this session`), triggering a wave of 12-hour apology notices on the project board (`n90`, `n98`, `n101`, `n106`, `n109`).
+On `wheeler` on 2026-11-29–30, at least five `commit` calls (for `wheeler`'s own tasks 0654, 0633, 0606, 0630 and 0621, plus session `s_dainty-banyan-79b7`) swept other sessions' uncommitted `backlog/*.md` edits whole (`included whole, with changes already uncommitted before this session`), triggering a wave of 12-hour apology notices on the project board (`n90`, `n98`, `n101`, `n106`, `n109`).
 
 In `internal/git/changeset.go` (`ChangesFor`, line 569), when `lineVersions` (`internal/git/lines.go`) leaves a baseline-dirty bookkeeping path undecided (`ok == false` from `attr.Lines`) and the file changed again before commit, the `attr.Bookkeeping(path)` branch unconditionally routes the whole file into `preexisting` even when the committing session never edited that file. (Non-bookkeeping shared docs such as `docs/operations.md` and `spec.md` are tracked separately in 0591, line-attribute all docs-layer Markdown.)
 
@@ -24,3 +24,5 @@ In `internal/git/changeset.go` (`ChangesFor`, line 569), when `lineVersions` (`i
 - Spec §7.3 is updated if line-attribution fallback rules change.
 
 ## Work log
+
+- 2026-11-30 groom: added the session event for the user's request, and marked 0654, 0633, 0606, 0630 and 0621 as `wheeler` task ids (ycc's own 0606, 0621, 0630 and 0633 are unrelated tasks).

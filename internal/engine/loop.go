@@ -341,6 +341,14 @@ type inputMeasurement struct {
 	Measured     int
 }
 
+// Identity returns the logical model name, backend family and resolved model
+// id under the loop's lock, for callers that may race SetBackend.
+func (l *Loop) Identity() (modelName, backend, model string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.ModelName, l.Backend, l.Model
+}
+
 func (l *Loop) backend() (Turner, string, modelIdentity, Thinking) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
