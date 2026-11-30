@@ -410,6 +410,15 @@ struct LandingView: View {
                   let model, let scope = model.selectedProject, scope != project else { return }
             model.selectedProject = project
         }
+        // Two-pane, the session list stays on screen beside an opened
+        // session, so no return to it refreshes the list. A live session the
+        // list has not loaded (one just started, from New chat or any other
+        // screen) reloads it, so the new row shows up in the sidebar.
+        .onChange(of: router.path.last) { _, new in
+            guard twoPane, case let .session(id, _, true, _, _, _)? = new,
+                  let model, model.session(sessionID: id) == nil else { return }
+            Task { await model.refresh() }
+        }
         .onChange(of: workspacesVisible) { _, open in
             if open { UsageAnalytics.shared.present("drawer") } else { UsageAnalytics.shared.dismiss("drawer") }
         }
