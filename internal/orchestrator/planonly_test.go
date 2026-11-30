@@ -111,7 +111,7 @@ func TestPlanOnlyChatWriteGate(t *testing.T) {
 func TestPlanOnlySubagentsReadOnly(t *testing.T) {
 	d, _ := bgDeps(t, &syncRec{}, nil, nil)
 	d.ResolveAgent = func(name string) (AgentSpec, error) {
-		return AgentSpec{Name: name, Model: "m", NewClient: func() engine.Turner {
+		return AgentSpec{Name: name, Model: "m", NewClient: func(string) engine.Turner {
 			return &scripted{resp: []*gollama.ResponseMessageGenerate{text("done")}}
 		}}, nil
 	}

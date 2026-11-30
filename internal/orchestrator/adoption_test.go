@@ -54,7 +54,7 @@ func TestBaselineUntrackedTaskDelegationReviewAndReopenCommit(t *testing.T) {
 	d := &Deps{
 		Workspace: ws, Docs: store, Repo: repo, Baseline: baseline,
 		Emitter: event.NewEmitter(&captureRec{}, "coordinator"), Asker: noopAsker{},
-		Implementer: AgentSpec{Name: "impl", Model: "m", NewClient: func() engine.Turner { return impl }},
+		Implementer: AgentSpec{Name: "impl", Model: "m", NewClient: func(string) engine.Turner { return impl }},
 	}
 	ctx := context.Background()
 	invoke := func(tool *gollama.Tool, params map[string]any) string {
@@ -106,7 +106,7 @@ func TestBaselineUntrackedTaskDelegationReviewAndReopenCommit(t *testing.T) {
 		t.Fatal("reopen or numeric task alias changed review scope")
 	}
 	reviewer := &scripted{resp: []*gollama.ResponseMessageGenerate{call("finish", `{"report":"Accepted."}`)}}
-	d.Reviewers = []AgentSpec{{Name: "reviewer", Model: "m", NewClient: func() engine.Turner { return reviewer }}}
+	d.Reviewers = []AgentSpec{{Name: "reviewer", Model: "m", NewClient: func(string) engine.Turner { return reviewer }}}
 	invoke(spawnReviewers(d), map[string]any{"task_id": task.ID})
 	found := false
 	for _, msg := range reviewer.messages {

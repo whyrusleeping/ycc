@@ -9,15 +9,18 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/whyrusleeping/ycc/internal/anthropicauth"
 	"github.com/whyrusleeping/ycc/internal/config"
 	"github.com/whyrusleeping/ycc/internal/engine"
+	"github.com/whyrusleeping/ycc/internal/subpool"
 	"github.com/whyrusleeping/ycc/internal/tools"
 )
 
 const (
-	modelInterval = time.Hour
-	exaInterval   = 6 * time.Hour
-	diskInterval  = 5 * time.Minute
+	modelInterval        = time.Hour
+	exaInterval          = 6 * time.Hour
+	diskInterval         = 5 * time.Minute
+	subscriptionInterval = time.Minute
 
 	diskWarnBytes = 20 << 30
 	diskFailBytes = 10 << 30
@@ -37,13 +40,15 @@ type Sources struct {
 	DiskPaths func() []string
 }
 
-// Targets returns the standard check set: probed models, Exa, and disk.
+// Targets returns the standard check set: probed models, Claude subscription
+// accounts, Exa, and disk.
 func Targets(src Sources) func() []Target {
 	return func() []Target {
 		var out []Target
 		for _, name := range src.Registry.HealthProbeModels() {
 			out = append(out, modelTarget(src.Registry, name))
 		}
+		out = append(out, subscriptionTargets(src.Registry)...)
 		out = append(out, Target{ID: ExaID, Label: "Web search (Exa)", Interval: exaInterval, Run: runExa})
 		if src.DiskPaths != nil {
 			out = append(out, diskTargets(src.DiskPaths())...)
@@ -82,6 +87,78 @@ func modelTarget(reg *config.Registry, name string) Target {
 			return modelFailure(m, err)
 		},
 	}
+}
+
+// subscriptionTargets checks each Claude subscription account when there are
+// several, or when one is unhealthy; a single healthy login is covered by its
+// models' checks. The checks read local credentials and routing state and
+// make no provider request.
+func subscriptionTargets(reg *config.Registry) []Target {
+	accounts := reg.SubscriptionAccounts("anthropic")
+	var out []Target
+	for _, a := range accounts {
+		if len(accounts) == 1 && subscriptionCheck(reg, a.ID).Status == StatusOK {
+			continue
+		}
+		name := a.Label
+		if name == "" {
+			name = a.ID
+		}
+		id := a.ID
+		out = append(out, Target{
+			ID: "sub:anthropic:" + id, Label: "Claude subscription (" + name + ")", Interval: subscriptionInterval,
+			Run: func(context.Context) Check { return subscriptionCheck(reg, id) },
+		})
+	}
+	return out
+}
+
+func subscriptionCheck(reg *config.Registry, id string) Check {
+	login := "Run `ycc login anthropic --account " + id + "` on the daemon host, or reconnect it in Settings."
+	if id == anthropicauth.DefaultAccountID {
+		login = "Run `ycc login anthropic` on the daemon host, or reconnect it in Settings."
+	}
+	acct, ok := reg.GetSubscriptionAccount("anthropic", id)
+	switch {
+	case !ok:
+		return Check{Status: StatusPending}
+	case acct.Disabled:
+		return Check{Status: StatusOff, Detail: "Disabled; sessions do not use it."}
+	case !acct.HasCreds:
+		return Check{Status: StatusFail, Detail: "Not logged in.", Remedy: login}
+	}
+	if creds, ok := anthropicauth.LoadAccount(id); ok {
+		switch {
+		case creds.FlowVersion < anthropicauth.FlowVersion:
+			return Check{Status: StatusFail, Detail: "The stored login predates Anthropic's current subscription sign-in.", Remedy: login}
+		case creds.Expired(time.Now()) && creds.RefreshToken == "":
+			return Check{Status: StatusFail, Detail: "The access token expired and no refresh token is stored.", Remedy: login}
+		}
+	}
+	usage := ""
+	if svc := reg.SubscriptionUsage(); svc != nil {
+		if snap, ok := svc.Snapshot("anthropic", id); ok {
+			if pct, reset, known := subpool.SevenDayUtilization(snap, "", time.Now()); known {
+				usage = fmt.Sprintf(" 7-day usage %.0f%%", pct)
+				if !reset.IsZero() {
+					usage += ", resets " + reset.Local().Format("Jan 2 15:04")
+				}
+				usage += "."
+			}
+		}
+	}
+	st := reg.SubscriptionAccountStatus("anthropic", id)
+	switch st.State {
+	case subpool.StateAuthFailed:
+		return Check{Status: StatusFail, Detail: "Authentication failed; sessions use other accounts.", Remedy: login}
+	case subpool.StateCooldown:
+		return Check{Status: StatusWarn, Detail: "Rate limited until " + st.CooldownUntil.Local().Format("Jan 2 15:04") + "; sessions use other accounts." + usage}
+	case subpool.StateHardLimit:
+		return Check{Status: StatusWarn, Detail: "At its hard usage limit; sessions use other accounts." + usage}
+	case subpool.StateSoftLimit:
+		return Check{Status: StatusOK, Detail: "At its soft usage limit; new sessions use other accounts." + usage}
+	}
+	return Check{Status: StatusOK, Detail: fmt.Sprintf("Available; in use by %d agent(s).%s", st.ActiveLeases, usage)}
 }
 
 // oauthLoginProvider maps a model backend to the name accepted by ycc login.

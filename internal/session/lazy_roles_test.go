@@ -63,7 +63,7 @@ func TestSessionStartupDefersUnusedRoleAuthentication(t *testing.T) {
 				t.Fatalf("unavailable reviewer silently became self-review: %+v", plan)
 			}
 			for _, spec := range []orchestrator.AgentSpec{s.deps.Implementer, plan.Specs[0]} {
-				client := spec.NewClient()
+				client := spec.NewClient(spec.Name)
 				if client == nil {
 					t.Fatalf("%s factory returned nil", spec.Name)
 				}

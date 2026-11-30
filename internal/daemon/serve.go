@@ -28,6 +28,7 @@ import (
 	"github.com/whyrusleeping/ycc/internal/project"
 	"github.com/whyrusleeping/ycc/internal/server"
 	"github.com/whyrusleeping/ycc/internal/session"
+	"github.com/whyrusleeping/ycc/internal/subusage"
 	"github.com/whyrusleeping/ycc/internal/uianalytics"
 	"github.com/whyrusleeping/ycc/internal/web"
 	"github.com/whyrusleeping/ycc/internal/workstream"
@@ -117,6 +118,10 @@ func buildHandler(o Options, adm *server.Admission) (*daemonParts, error) {
 		reg.MarkBuiltinFallback(o.Workspace)
 	}
 	reg.SetPath(persistPath(o))
+	// Sessions, the usage RPC and health checks share one subscription usage
+	// cache and one account router.
+	subUsage := subusage.NewService(nil)
+	reg.SetSubscriptionPool(reg.NewSubscriptionPool(subUsage), subUsage)
 	mgr := session.NewManager(reg, o.Workspace)
 	if o.Persist {
 		mgr.HoldExecution()
@@ -285,7 +290,33 @@ func startPersistent(p *daemonParts, stopping func() bool) (stop func()) {
 		// long-lived daemon runs them.
 		go p.health.Run(ctx)
 	}
-	return cancel
+	stopPoller := func() {}
+	if usage := p.reg.SubscriptionUsage(); usage != nil {
+		stopPoller = usage.StartPoller(ctx, func() []subusage.Target { return subscriptionPollTargets(p.reg) }, p.mgr.SubscriptionActive)
+	}
+	return func() {
+		cancel()
+		stopPoller()
+	}
+}
+
+// subscriptionPollTargets lists the Anthropic accounts subscription routing
+// keeps usage for: every usable account once there are several or one has a
+// utilization bound, and none otherwise, so a single unbounded login costs no
+// background requests.
+func subscriptionPollTargets(reg *config.Registry) []subusage.Target {
+	var targets []subusage.Target
+	bounded := false
+	for _, a := range reg.SubscriptionAccounts("anthropic") {
+		if a.HasCreds && !a.Disabled {
+			targets = append(targets, subusage.Target{Provider: "anthropic", AccountID: a.ID, Label: a.Label, Email: a.Email})
+			bounded = bounded || a.SoftLimit > 0 || a.HardLimit > 0
+		}
+	}
+	if len(targets) < 2 && !bounded {
+		return nil
+	}
+	return targets
 }
 
 // Allow four 5 MiB images base64-encoded in JSON (~27 MiB), plus message metadata.

@@ -214,6 +214,7 @@ func (m *Manager) suspendSession(s *Session) {
 		}
 		s.killJobs()
 		s.releaseLeasesForRestart()
+		s.releaseClients()
 		m.stopWorkstreamWatcher(s.ID)
 		if s.log != nil {
 			s.log.Close()

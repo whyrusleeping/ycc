@@ -823,3 +823,40 @@ func TestSessionForkedMarkerIdlesAndDropsQuestion(t *testing.T) {
 		t.Fatalf("marker row = %+v", last)
 	}
 }
+
+// Subscription bookkeeping makes no transcript row (a switch's notice does),
+// so it does not keep the idle report from replacing the identical final
+// model text.
+func TestSubscriptionEventsMakeNoRows(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "events.jsonl")
+	store, err := Open(filepath.Join(dir, "view.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	switched := ev(4, event.SubscriptionSwitched, map[string]any{"provider": "anthropic", "from_account_id": "a", "to_account_id": "b", "reason": "cooldown"})
+	switched.Actor = "implementer"
+	writeLog(t, path, []event.Event{
+		ev(1, event.SessionStarted, map[string]any{"mode": "chat"}),
+		ev(2, event.ModelTurn, map[string]any{"text": "done"}),
+		ev(3, event.SubscriptionAssigned, map[string]any{"provider": "anthropic", "account_id": "a"}),
+		switched,
+		ev(5, event.SessionIdle, map[string]any{"report": "done"}),
+	})
+	if _, err := store.CatchUp(ctx, "s", path, -1); err != nil {
+		t.Fatal(err)
+	}
+	rows, _, err := store.Page(ctx, "s", 0, 10, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, r := range rows {
+		ids = append(ids, r.ID)
+	}
+	if !slices.Equal(ids, []string{"seq-1", "seq-5"}) {
+		t.Fatalf("rows = %v, want the start and the idle report only", ids)
+	}
+}

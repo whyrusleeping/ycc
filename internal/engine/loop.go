@@ -58,6 +58,20 @@ type ReasoningTokenReporter interface {
 	ReasoningTokens() int
 }
 
+// Releaser is an optional backend capability: a client holding a shared
+// resource (a subscription-account lease) gives it up when its owner discards
+// it. Release is idempotent; the client remains usable.
+type Releaser interface {
+	Release()
+}
+
+// ReleaseClient releases client if it holds a releasable resource.
+func ReleaseClient(client Turner) {
+	if r, ok := client.(Releaser); ok {
+		r.Release()
+	}
+}
+
 // UserMessage is user-authored input ready to append to model history. Images
 // contain base64 payloads in memory; the event log records metadata and optional
 // references to separately retained transcript payloads rather than bytes.

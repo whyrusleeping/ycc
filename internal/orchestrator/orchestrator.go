@@ -32,8 +32,9 @@ const maxRevisionHandoffBytes = 32 * 1024
 
 // AgentSpec describes how to build a subagent's backend.
 type AgentSpec struct {
-	Name      string // logical model name (used for usage attribution / pricing)
-	NewClient func() engine.Turner
+	Name string // logical model name (used for usage attribution / pricing)
+	// NewClient builds a backend for the agent whose events carry actor.
+	NewClient func(actor string) engine.Turner
 	Model     string
 	Backend   string // logical backend family (e.g. "anthropic"); labels usage events
 	// Label distinguishes reviewer roles that may use the same model.
@@ -609,6 +610,19 @@ func CoordinatorTools(d *Deps, ws *tools.Workspace, direct bool) *tools.Registry
 	return reg
 }
 
+// retireLoop releases the backend of a subagent loop being discarded.
+func retireLoop(l *engine.Loop) {
+	if l != nil {
+		engine.ReleaseClient(l.Client)
+	}
+}
+
+func retireReviewers(handles []*reviewerHandle) {
+	for _, h := range handles {
+		retireLoop(h.loop)
+	}
+}
+
 func (d *Deps) newLoop(spec AgentSpec, system string, reg *tools.Registry, actor string) *engine.Loop {
 	cacheKey := ""
 	if d.PromptCacheScope != "" {
@@ -616,7 +630,7 @@ func (d *Deps) newLoop(spec AgentSpec, system string, reg *tools.Registry, actor
 	}
 	return &engine.Loop{
 		PromptCacheKey:  cacheKey,
-		Client:          spec.NewClient(),
+		Client:          spec.NewClient(actor),
 		Model:           spec.Model,
 		ModelName:       spec.Name,
 		Backend:         spec.Backend,
@@ -924,6 +938,7 @@ func spawnImplementer(d *Deps) *gollama.Tool {
 			}
 			loop.Seed(implementerPrompt(t, plan, hints))
 			d.mu.Lock()
+			prevImpl := d.impl
 			d.impl = loop
 			d.implSpec = impl
 			d.implRound = 1
@@ -932,6 +947,7 @@ func spawnImplementer(d *Deps) *gollama.Tool {
 			d.implToken = token
 			d.implRunning = true
 			d.mu.Unlock()
+			retireLoop(prevImpl)
 
 			changes, changeErr := d.changeset(id)
 			if changeErr != nil {
@@ -1181,6 +1197,7 @@ func sendToImplementer(d *Deps) *gollama.Tool {
 				if getErr != nil {
 					return tools.ErrResult("send_to_implementer: %v", getErr), nil
 				}
+				retireLoop(loop)
 				loop = freshImplementerLoop(d, spec, token, t, instr, priorReport)
 				newTokens = loop.ContextTokensEstimate()
 				d.mu.Lock()
@@ -1212,6 +1229,7 @@ func sendToImplementer(d *Deps) *gollama.Tool {
 				t, getErr := d.Docs.Get(id)
 				if getErr == nil {
 					oldTokens := loop.ContextTokensEstimate()
+					retireLoop(loop)
 					loop = freshImplementerLoop(d, spec, token, t, instr, priorReport)
 					mode, rolloverReason = "fresh", "context_error_recovery"
 					rolloverOldTokens = oldTokens
@@ -1465,8 +1483,10 @@ func spawnReviewers(d *Deps) *gollama.Tool {
 			})
 			if plan.SelfReview {
 				d.mu.Lock()
+				prevReviewers := d.reviewers
 				d.reviewers = nil
 				d.mu.Unlock()
+				retireReviewers(prevReviewers)
 				return tools.OkResult(fmt.Sprintf("Review tier %q is a coordinator self-review: no reviewer agent was "+
 					"spawned — you (the coordinator) must review this change yourself. Check the identified scoped snapshot "+
 					"against the task's acceptance criteria, then decide whether to commit or send revisions to the implementer.\n\n%s%s",
@@ -1494,8 +1514,9 @@ func spawnReviewers(d *Deps) *gollama.Tool {
 			if note := d.deployFollowUpNote(t.ID, preloadedDiff); note != "" {
 				implementationEvidence += "\n\n" + note
 			}
-			d.mu.Lock()
-			d.reviewers = nil
+			// Backends are built outside d.mu: resolving a subscription credential
+			// may take a network round trip.
+			var handles []*reviewerHandle
 			for _, spec := range specs {
 				reg := tools.New()
 				actor := "reviewer:" + spec.label()
@@ -1512,11 +1533,14 @@ func spawnReviewers(d *Deps) *gollama.Tool {
 					emitSyntheticReviewDiff(d.Emitter, spec, actor, preloadedDiff)
 				}
 				loop.Seed(reviewerPrompt(t, spec.Focus, hasDiff) + "\n\n" + compactReviewDiffEvidence(preloadedDiff) + "\n\n" + implementationEvidence)
-				d.reviewers = append(d.reviewers, &reviewerHandle{name: spec.label(), model: spec.Name, spec: spec, loop: loop, workspace: ws, round: 1, contextMode: "fresh", evidence: preloadedDiff, handoff: handoff})
+				handles = append(handles, &reviewerHandle{name: spec.label(), model: spec.Name, spec: spec, loop: loop, workspace: ws, round: 1, contextMode: "fresh", evidence: preloadedDiff, handoff: handoff})
 			}
-			handles := d.reviewers
+			d.mu.Lock()
+			prevReviewers := d.reviewers
+			d.reviewers = handles
 			d.reviewJob = nil // cleared for a foreground run; set below for background
 			d.mu.Unlock()
+			retireReviewers(prevReviewers)
 
 			if tools.GetBool(params, "background", false) {
 				if d.Jobs == nil {
@@ -1611,7 +1635,12 @@ func reReview(d *Deps) *gollama.Tool {
 					h.rolloverReason = "automatic_pressure"
 				}
 				if rollover {
-					h.loop, h.workspace = freshReviewerLoop(d, h.spec, t, h.handoff, currentDiff)
+					loop, ws := freshReviewerLoop(d, h.spec, t, h.handoff, currentDiff)
+					d.mu.Lock()
+					prev := h.loop
+					h.loop, h.workspace = loop, ws
+					d.mu.Unlock()
+					retireLoop(prev)
 					h.newContextTokens = h.loop.ContextTokensEstimate()
 					h.contextMode = "fresh"
 				} else {
@@ -1945,7 +1974,12 @@ func runReviewers(ctx context.Context, d *Deps, handles []*reviewerHandle, taskI
 						err = fmt.Errorf("refresh scoped review evidence: %w", currentDiff.Err)
 					} else {
 						oldTokens := h.loop.ContextTokensEstimate()
-						h.loop, h.workspace = freshReviewerLoop(d, h.spec, t, h.handoff, currentDiff)
+						loop, ws := freshReviewerLoop(d, h.spec, t, h.handoff, currentDiff)
+						d.mu.Lock()
+						prev := h.loop
+						h.loop, h.workspace = loop, ws
+						d.mu.Unlock()
+						retireLoop(prev)
 						h.evidence = currentDiff
 						h.priorContextTokens = oldTokens
 						h.newContextTokens = h.loop.ContextTokensEstimate()

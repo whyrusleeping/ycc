@@ -19,6 +19,7 @@ import (
 	"github.com/whyrusleeping/ycc/internal/jobs"
 	"github.com/whyrusleeping/ycc/internal/notify"
 	"github.com/whyrusleeping/ycc/internal/orchestrator"
+	"github.com/whyrusleeping/ycc/internal/subpool"
 )
 
 // --- pure decision logic (task 0179, spec §9/§20.6) ---
@@ -124,6 +125,59 @@ func TestLoopSessionFailureUsesLastStructuredError(t *testing.T) {
 	kind, retryable = loopSessionFailure([]event.Event{{Type: event.SessionError}})
 	if kind != "unknown" || retryable {
 		t.Fatalf("missing fields failure = %q/%v", kind, retryable)
+	}
+}
+
+// A session that ended because every subscription account is capped or
+// cooling down is a provider wait, not a loop failure: the loop waits until
+// the earliest reset the pool reported.
+func TestLoopWaitsForSubscriptionPoolReset(t *testing.T) {
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	events := []event.Event{{Type: event.SessionError, Data: map[string]any{
+		"kind": "rate_limit", "code": "subscription_pool_exhausted", "retryable": false,
+		"retry_after_ms": int64(3 * time.Hour / time.Millisecond), "retry_at": now.Add(3 * time.Hour).Format(time.RFC3339),
+	}}}
+	var rec loopSessRec
+	rec.errKind, _, _, rec.errRetryable, rec.errRetryAfter = loopSessionFailureDetails(events, now)
+	if !rec.errRetryable || rec.errRetryAfter != 3*time.Hour+loopRetrySlack {
+		t.Fatalf("failure retryable=%v retryAfter=%v", rec.errRetryable, rec.errRetryAfter)
+	}
+	var pace loopPacing
+	if outcome, delay := pace.settled(rec, false, nil); outcome != "" || delay != rec.errRetryAfter {
+		t.Fatalf("settled = %q, delay %v; want a wait until the reset", outcome, delay)
+	}
+	// The wait never exceeds the loop's remaining provider patience.
+	pace.outageWait = workLoopProviderPatience - time.Hour
+	if _, delay := pace.settled(rec, false, nil); delay != time.Hour {
+		t.Fatalf("delay = %v, want the remaining hour of patience", delay)
+	}
+}
+
+// The coordinator's account is acquired as a session starts, so an exhausted
+// pool refuses the start itself; the loop then waits for the earliest reset
+// rather than stopping. A pool of failed logins still stops it.
+func TestLoopWaitsWhenSessionStartFindsPoolExhausted(t *testing.T) {
+	reset := time.Now().Add(2 * time.Hour)
+	startErr := error(&subpool.PoolExhaustedError{Provider: "anthropic", Total: 2, InCooldown: 2, EarliestReset: reset})
+	wl := &workLoop{startSession: func(Config) (*Session, error) {
+		return nil, fmt.Errorf("build coordinator backend: %w", startErr)
+	}}
+	want := time.Until(reset) + loopRetrySlack
+	rec, _, err := wl.realRunSession(context.Background())
+	if err != nil || !rec.errRetryable || rec.errKind != "rate_limit" {
+		t.Fatalf("record = %+v, err = %v; want a retryable rate limit", rec, err)
+	}
+	if rec.errRetryAfter > want || rec.errRetryAfter < want-time.Minute {
+		t.Fatalf("retry after = %v, want about %v", rec.errRetryAfter, want)
+	}
+	var pace loopPacing
+	if outcome, delay := pace.settled(rec, false, nil); outcome != "" || delay != rec.errRetryAfter {
+		t.Fatalf("settled = %q, delay %v; want a wait until the reset", outcome, delay)
+	}
+
+	startErr = &subpool.PoolExhaustedError{Provider: "anthropic", Total: 1, AuthFailed: 1}
+	if _, _, err := wl.realRunSession(context.Background()); err == nil {
+		t.Fatal("an exhausted pool of failed logins did not stop the loop")
 	}
 }
 

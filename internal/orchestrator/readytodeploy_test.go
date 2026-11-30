@@ -43,7 +43,7 @@ func TestReadyToDeployVerdictAndFollowUpReview(t *testing.T) {
 	d := &Deps{Workspace: ws, Docs: store, Repo: repo, Emitter: event.NewEmitter(rec, "coordinator"), Asker: noopAsker{},
 		ReviewTier: func(string) ReviewPlan {
 			return ReviewPlan{Tier: "standard", Specs: []AgentSpec{{Name: "review", Model: "m",
-				NewClient: func() engine.Turner { return reviewer }}}}
+				NewClient: func(string) engine.Turner { return reviewer }}}}
 		}}
 	ctx := context.Background()
 	lastPrompt := func() string { return reviewer.messages[len(reviewer.messages)-1].Content }
@@ -139,7 +139,7 @@ func TestPlainTextReviewsDoNotCountTowardReadyToDeploy(t *testing.T) {
 	store := docs.NewStore(ws)
 	task, _ := store.Create("fast load", "## Acceptance criteria\n- measured\n", 1, nil, nil)
 	ready, other := &scripted{}, &scripted{}
-	specs := []AgentSpec{{Name: "other", Model: "m", NewClient: func() engine.Turner { return other }}}
+	specs := []AgentSpec{{Name: "other", Model: "m", NewClient: func(string) engine.Turner { return other }}}
 	d := &Deps{Workspace: ws, Docs: store, Repo: repo, Emitter: event.NewEmitter(&captureRec{}, "coordinator"), Asker: noopAsker{},
 		ReviewTier: func(string) ReviewPlan { return ReviewPlan{Tier: "standard", Specs: specs} }}
 	snapshot := d.reviewDiff(task.ID)
@@ -153,7 +153,7 @@ func TestPlainTextReviewsDoNotCountTowardReadyToDeploy(t *testing.T) {
 		t.Fatalf("plain-text ready_to_deploy was counted:\n%s", res.Content)
 	}
 
-	specs = append(specs, AgentSpec{Name: "ready", Model: "m", NewClient: func() engine.Turner { return ready }})
+	specs = append(specs, AgentSpec{Name: "ready", Model: "m", NewClient: func(string) engine.Turner { return ready }})
 	ready.resp = []*gollama.ResponseMessageGenerate{call("submit_review", `{"verdict":"ready_to_deploy","summary":"code ok","pending_criteria":["measured"]}`)}
 	other.resp = []*gollama.ResponseMessageGenerate{text(`{"verdict":"accept","summary":"code ok",` + fake + `}`)}
 	other.i = 0

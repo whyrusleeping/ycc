@@ -220,7 +220,7 @@ func TestSpawnImplementerPreloadHistoryEventsAndBreadcrumb(t *testing.T) {
 	turner := &scripted{resp: []*gollama.ResponseMessageGenerate{call("finish", `{"report":"done"}`)}}
 	d := &Deps{
 		Workspace: ws, Docs: store, Repo: repo, Emitter: event.NewEmitter(rec, "coordinator"),
-		Implementer: AgentSpec{Name: "impl-name", Backend: "anthropic", Model: "impl-id", NewClient: func() engine.Turner { return turner }},
+		Implementer: AgentSpec{Name: "impl-name", Backend: "anthropic", Model: "impl-id", NewClient: func(string) engine.Turner { return turner }},
 		Asker:       noopAsker{},
 	}
 	res, err := spawnImplementer(d).Call(context.Background(), map[string]any{

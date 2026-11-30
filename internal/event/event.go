@@ -127,6 +127,14 @@ const (
 	// | session_ended). They do not enter the conversation.
 	LeaseAcquired Type = "lease_acquired"
 	LeaseReleased Type = "lease_released"
+	// SubscriptionAssigned / SubscriptionSwitched record which pooled
+	// subscription account an agent's turns run on, tagged with that agent's
+	// actor: its first account (data: { provider, account_id, label? }) and a
+	// move to another one (data: { provider, from_account_id, to_account_id,
+	// reason }). Reopen and fork replay the coordinator's latest account so it
+	// keeps its prompt cache. They do not enter the conversation.
+	SubscriptionAssigned Type = "subscription_assigned"
+	SubscriptionSwitched Type = "subscription_switched"
 	// Settings overlay: mid-session config changes recorded in the log.
 	RoleConfigChanged    Type = "role_config_changed"
 	ThinkingLevelChanged Type = "thinking_level_changed"

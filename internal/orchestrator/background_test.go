@@ -160,7 +160,7 @@ func bgDeps(t *testing.T, rec event.Recorder, impl *scripted, reviewers []AgentS
 		Jobs:      jobs.NewRegistry(),
 	}
 	if impl != nil {
-		d.Implementer = AgentSpec{Name: "impl", Model: "m", NewClient: func() engine.Turner { return impl }}
+		d.Implementer = AgentSpec{Name: "impl", Model: "m", NewClient: func(string) engine.Turner { return impl }}
 	}
 	d.Reviewers = reviewers
 	return d, store
@@ -181,7 +181,7 @@ func TestGenericAgentBackgroundModelAndFollowup(t *testing.T) {
 		if name != "chosen" {
 			return AgentSpec{}, fmt.Errorf("unknown model %q", name)
 		}
-		return AgentSpec{Name: name, Model: "provider-model", Backend: "test", NewClient: func() engine.Turner { return turner }}, nil
+		return AgentSpec{Name: name, Model: "provider-model", Backend: "test", NewClient: func(string) engine.Turner { return turner }}, nil
 	}
 	d.AgentModels = func() []ModelCatalogEntry { return []ModelCatalogEntry{{Name: "chosen"}, {Name: "other"}} }
 
@@ -250,7 +250,7 @@ func TestGenericAgentFreshFollowupReplacesHistoryAndPreservesIdentity(t *testing
 	fresh := &scripted{resp: []*gollama.ResponseMessageGenerate{text("fresh answer")}}
 	clients := []engine.Turner{first, fresh}
 	d.ResolveAgent = func(name string) (AgentSpec, error) {
-		return AgentSpec{Name: name, Model: "provider-model", Backend: "test", NewClient: func() engine.Turner {
+		return AgentSpec{Name: name, Model: "provider-model", Backend: "test", NewClient: func(string) engine.Turner {
 			client := clients[0]
 			clients = clients[1:]
 			return client
@@ -328,7 +328,7 @@ func TestGenericAgentFreshRecoveryAfterContextFailure(t *testing.T) {
 	fresh := &scripted{resp: []*gollama.ResponseMessageGenerate{text("recovered")}}
 	clients := []engine.Turner{retained, fresh}
 	d.ResolveAgent = func(name string) (AgentSpec, error) {
-		return AgentSpec{Name: name, Model: "m", NewClient: func() engine.Turner {
+		return AgentSpec{Name: name, Model: "m", NewClient: func(string) engine.Turner {
 			client := clients[0]
 			clients = clients[1:]
 			return client
@@ -392,7 +392,7 @@ func TestGenericAgentRefusalReportsStickyRecovery(t *testing.T) {
 	d, _ := bgDeps(t, rec, nil, nil)
 	turner := &scripted{resp: []*gollama.ResponseMessageGenerate{refusal()}}
 	d.ResolveAgent = func(name string) (AgentSpec, error) {
-		return AgentSpec{Name: name, Model: "m", NewClient: func() engine.Turner { return turner }}, nil
+		return AgentSpec{Name: name, Model: "m", NewClient: func(string) engine.Turner { return turner }}, nil
 	}
 	if res, _ := spawnAgent(d).Call(context.Background(), map[string]any{"model": "chosen", "prompt": "inspect"}); res.IsError {
 		t.Fatalf("spawn = %+v", res)
@@ -433,7 +433,7 @@ func TestGenericMutatingAgentRunsBesideOtherWriters(t *testing.T) {
 	d, _ := bgDeps(t, &syncRec{}, nil, nil)
 	turner := &scripted{resp: []*gollama.ResponseMessageGenerate{text("coded")}}
 	d.ResolveAgent = func(name string) (AgentSpec, error) {
-		return AgentSpec{Name: name, Model: "m", NewClient: func() engine.Turner { return turner }}, nil
+		return AgentSpec{Name: name, Model: "m", NewClient: func(string) engine.Turner { return turner }}, nil
 	}
 
 	blocker := d.Jobs.StartMutating("bash", "existing writer", d.Emitter.Actor())
@@ -458,7 +458,7 @@ func TestWorkModeGenericAgentsAreReadOnly(t *testing.T) {
 		d.WorkImplementation = impl
 		turner := &scripted{resp: []*gollama.ResponseMessageGenerate{text("second opinion"), text("follow-up opinion")}}
 		d.ResolveAgent = func(name string) (AgentSpec, error) {
-			return AgentSpec{Name: name, Model: "m", NewClient: func() engine.Turner { return turner }}, nil
+			return AgentSpec{Name: name, Model: "m", NewClient: func(string) engine.Turner { return turner }}, nil
 		}
 		reg, _ := BuildMode("work", d, false)
 		if !hasTool(reg, "spawn_agent") || !hasTool(reg, "send_to_agent") {
@@ -523,7 +523,7 @@ func TestGenericAgentErrorsAndRunningFollowup(t *testing.T) {
 		if name != "known" {
 			return AgentSpec{}, fmt.Errorf("unknown model %q", name)
 		}
-		return AgentSpec{Name: name, Model: "m", NewClient: func() engine.Turner { return blocker }}, nil
+		return AgentSpec{Name: name, Model: "m", NewClient: func(string) engine.Turner { return blocker }}, nil
 	}
 	if res, _ := spawnAgent(d).Call(context.Background(), map[string]any{"model": "missing", "prompt": "p"}); !res.IsError || !strings.Contains(res.Content, "unknown model") {
 		t.Fatalf("unknown model = %+v", res)
@@ -637,7 +637,7 @@ func TestSpawnImplementerSingleWriterGuard(t *testing.T) {
 	blocker := newBlockingTurner(call("finish", `{"report":"eventually"}`))
 	d, _ := bgDeps(t, nil, nil, nil)
 	d.Emitter = event.NewEmitter(rec, "coordinator")
-	d.Implementer = AgentSpec{Name: "impl", Model: "m", NewClient: func() engine.Turner { return blocker }}
+	d.Implementer = AgentSpec{Name: "impl", Model: "m", NewClient: func(string) engine.Turner { return blocker }}
 	defer func() {
 		close(blocker.release)
 		job, ok := d.Jobs.Get("job_1")
@@ -686,7 +686,7 @@ func TestSpawnImplementerSingleWriterGuard(t *testing.T) {
 func TestSpawnImplementerRunsBesideAnotherSessionsImplementer(t *testing.T) {
 	blocker := newBlockingTurner(call("finish", `{"report":"eventually"}`))
 	first, _ := bgDeps(t, &syncRec{}, nil, nil)
-	first.Implementer = AgentSpec{Name: "impl", Model: "m", NewClient: func() engine.Turner { return blocker }}
+	first.Implementer = AgentSpec{Name: "impl", Model: "m", NewClient: func(string) engine.Turner { return blocker }}
 	ownership := workspacelease.NewService()
 	first.Ownership = ownership
 	first.CoordinatorToken = ownership.NewScopedToken("s_one", "session one coordinator")
@@ -695,7 +695,7 @@ func TestSpawnImplementerRunsBesideAnotherSessionsImplementer(t *testing.T) {
 		Workspace: first.Workspace, Docs: first.Docs, Repo: first.Repo,
 		Emitter: event.NewEmitter(&syncRec{}, "coordinator"), Jobs: jobs.NewRegistry(),
 		Ownership: ownership, CoordinatorToken: ownership.NewScopedToken("s_two", "session two coordinator"),
-		Implementer: AgentSpec{Name: "impl", Model: "m", NewClient: func() engine.Turner {
+		Implementer: AgentSpec{Name: "impl", Model: "m", NewClient: func(string) engine.Turner {
 			return &scripted{resp: []*gollama.ResponseMessageGenerate{
 				call("Write", `{"file_path":"second.go","content":"package second\n"}`),
 				call("finish", `{"report":"second done"}`),
@@ -817,7 +817,7 @@ func TestImplementerNoProgressPreservesResolvedChildEvidence(t *testing.T) {
 func TestImplementerFailureCleansAndAccountsAsyncChild(t *testing.T) {
 	turner := &bashThenError{}
 	d, _ := bgDeps(t, &syncRec{}, nil, nil)
-	d.Implementer = AgentSpec{Name: "impl", Model: "m", NewClient: func() engine.Turner { return turner }}
+	d.Implementer = AgentSpec{Name: "impl", Model: "m", NewClient: func(string) engine.Turner { return turner }}
 	ownership := workspacelease.NewService()
 	d.Ownership = ownership
 	d.CoordinatorToken = ownership.NewToken("session one coordinator")
@@ -837,7 +837,7 @@ func TestImplementerFailureCleansAndAccountsAsyncChild(t *testing.T) {
 func TestImplementerCancellationCleansAndJoinsAsyncChild(t *testing.T) {
 	turner := &bashThenCancel{waiting: make(chan struct{})}
 	d, _ := bgDeps(t, &syncRec{}, nil, nil)
-	d.Implementer = AgentSpec{Name: "impl", Model: "m", NewClient: func() engine.Turner { return turner }}
+	d.Implementer = AgentSpec{Name: "impl", Model: "m", NewClient: func(string) engine.Turner { return turner }}
 	ownership := workspacelease.NewService()
 	d.Ownership = ownership
 	d.CoordinatorToken = ownership.NewToken("session one coordinator")
@@ -957,7 +957,7 @@ func TestSpawnReviewersBackground(t *testing.T) {
 	revTurner := &scripted{resp: []*gollama.ResponseMessageGenerate{
 		call("submit_review", `{"verdict":"accept","summary":"looks good"}`),
 	}}
-	d, _ := bgDeps(t, rec, nil, []AgentSpec{{Name: "rev", Model: "m", NewClient: func() engine.Turner { return revTurner }}})
+	d, _ := bgDeps(t, rec, nil, []AgentSpec{{Name: "rev", Model: "m", NewClient: func(string) engine.Turner { return revTurner }}})
 	defer d.Jobs.KillAll()
 
 	res, err := spawnReviewers(d).Call(context.Background(), map[string]any{"task_id": "0001", "background": true})
@@ -984,7 +984,7 @@ func TestSpawnReviewersBackground(t *testing.T) {
 func TestReReviewRefusedWhileReviewJobLive(t *testing.T) {
 	rec := &syncRec{}
 	blocker := newBlockingTurner(call("submit_review", `{"verdict":"accept","summary":"ok"}`))
-	d, _ := bgDeps(t, rec, nil, []AgentSpec{{Name: "rev", Model: "m", NewClient: func() engine.Turner { return blocker }}})
+	d, _ := bgDeps(t, rec, nil, []AgentSpec{{Name: "rev", Model: "m", NewClient: func(string) engine.Turner { return blocker }}})
 	defer d.Jobs.KillAll()
 
 	if _, err := spawnReviewers(d).Call(context.Background(), map[string]any{"task_id": "0001", "background": true}); err != nil {
@@ -1008,7 +1008,7 @@ func TestGenericFollowupDeclinesAfterJobShutdownWithoutStateOrLeaseLeak(t *testi
 	d, _ := bgDeps(t, &syncRec{}, nil, nil)
 	turner := &scripted{resp: []*gollama.ResponseMessageGenerate{text("first")}}
 	d.ResolveAgent = func(name string) (AgentSpec, error) {
-		return AgentSpec{Name: name, Model: "m", NewClient: func() engine.Turner { return turner }}, nil
+		return AgentSpec{Name: name, Model: "m", NewClient: func(string) engine.Turner { return turner }}, nil
 	}
 	ownership := workspacelease.NewService()
 	d.Ownership = ownership
@@ -1043,7 +1043,7 @@ func TestGenericFollowupDeclinesAfterJobShutdownWithoutStateOrLeaseLeak(t *testi
 
 func TestProductionAgentStartsDeclineAfterJobShutdown(t *testing.T) {
 	impl := &scripted{resp: []*gollama.ResponseMessageGenerate{call("finish", `{"report":"must not run"}`)}}
-	reviewer := AgentSpec{Name: "rev", Model: "m", NewClient: func() engine.Turner { return impl }}
+	reviewer := AgentSpec{Name: "rev", Model: "m", NewClient: func(string) engine.Turner { return impl }}
 	d, _ := bgDeps(t, &syncRec{}, impl, []AgentSpec{reviewer})
 	ownership := workspacelease.NewService()
 	d.Ownership = ownership

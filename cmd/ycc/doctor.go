@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -289,15 +290,132 @@ func modelKeyChecks(cfg *config.Config) []check {
 	}
 	sort.Strings(names)
 	var out []check
+	anthropicOAuth := false
 	for _, name := range names {
 		m := cfg.Models[name]
+		if m.Auth == "oauth" && m.Backend == "anthropic" {
+			out = append(out, anthropicOAuthCheck("model key ("+name+")", m.Subscription, cfg.Subscriptions["anthropic"]))
+			anthropicOAuth = true
+			continue
+		}
 		if m.Auth == "oauth" {
 			out = append(out, oauthCheck("model key ("+name+")", m.Backend))
 			continue
 		}
 		out = append(out, keyCheck("model key ("+name+")", m.KeyEnv))
 	}
+	if anthropicOAuth {
+		if c, ok := anthropicAccountsCheck(cfg.Subscriptions["anthropic"]); ok {
+			out = append(out, c)
+		}
+	}
 	return out
+}
+
+// anthropicLogin reports why a stored Claude subscription login is unusable,
+// or "" when it is usable.
+func anthropicLogin(id string) (problem string) {
+	c, ok := anthropicauth.LoadAccount(id)
+	switch {
+	case !ok:
+		return "not logged in"
+	case c.FlowVersion < anthropicauth.FlowVersion:
+		return "login predates Anthropic's current subscription sign-in"
+	case c.Expired(time.Now()) && c.RefreshToken == "":
+		return "access token expired and no refresh token stored"
+	}
+	return ""
+}
+
+func anthropicLoginCommand(id string) string {
+	if id == anthropicauth.DefaultAccountID {
+		return "`ycc login anthropic`"
+	}
+	return "`ycc login anthropic --account " + id + "`"
+}
+
+// anthropicOAuthCheck verifies a Claude subscription model can authenticate:
+// a model pinned to an account needs that login, any other at least one usable
+// login in the pool that settings do not disable. Like oauthCheck it never
+// contacts the network.
+func anthropicOAuthCheck(label, pinned string, settings map[string]config.SubscriptionAccount) check {
+	if pinned != "" {
+		if problem := anthropicLogin(pinned); problem != "" {
+			return check{status: statusFail, label: label, detail: "Anthropic subscription account " + pinned + ": " + problem, remedy: "run " + anthropicLoginCommand(pinned)}
+		}
+		return check{status: statusOK, label: label, detail: "uses Anthropic subscription account " + pinned}
+	}
+	ids := anthropicauth.ListAccounts()
+	usable, disabled := 0, 0
+	for _, id := range ids {
+		switch {
+		case anthropicLogin(id) != "":
+		case settings[id].Disabled:
+			disabled++
+		default:
+			usable++
+		}
+	}
+	switch {
+	case len(ids) == 0:
+		return check{status: statusFail, label: label, detail: "no subscription credentials stored for anthropic", remedy: "run `ycc login anthropic`"}
+	case usable == 0 && disabled > 0:
+		return check{status: statusFail, label: label, detail: "every usable Anthropic subscription login is disabled", remedy: "enable an account under [subscriptions.anthropic] in ycc.toml or in Settings"}
+	case usable == 0:
+		return check{status: statusFail, label: label, detail: fmt.Sprintf("none of the %d stored Anthropic subscription logins is usable", len(ids)), remedy: "run `ycc login anthropic`"}
+	}
+	return check{status: statusOK, label: label, detail: fmt.Sprintf("%d usable Anthropic subscription account(s)", usable)}
+}
+
+// anthropicAccountsCheck lists the stored and configured Claude subscription
+// accounts with their settings, warning about enabled ones whose login is
+// unusable. ok is false when there are none.
+func anthropicAccountsCheck(settings map[string]config.SubscriptionAccount) (c check, ok bool) {
+	ids := anthropicauth.ListAccounts()
+	var configured []string
+	for id := range settings {
+		if !slices.Contains(ids, id) {
+			configured = append(configured, id)
+		}
+	}
+	sort.Strings(configured)
+	ids = append(ids, configured...)
+	if len(ids) == 0 {
+		return check{}, false
+	}
+	var accounts, problems, remedies []string
+	for _, id := range ids {
+		s := settings[id]
+		desc := id
+		if s.Label != "" {
+			desc += fmt.Sprintf(" %q", s.Label)
+		}
+		var notes []string
+		if s.Disabled {
+			notes = append(notes, "disabled")
+		}
+		if s.SoftLimit > 0 {
+			notes = append(notes, fmt.Sprintf("soft limit %g%%", float64(s.SoftLimit)))
+		}
+		if s.HardLimit > 0 {
+			notes = append(notes, fmt.Sprintf("hard limit %g%%", float64(s.HardLimit)))
+		}
+		if len(notes) > 0 {
+			desc += " (" + strings.Join(notes, ", ") + ")"
+		}
+		accounts = append(accounts, desc)
+		if problem := anthropicLogin(id); problem != "" && !s.Disabled {
+			problems = append(problems, id+": "+problem)
+			remedies = append(remedies, "run "+anthropicLoginCommand(id))
+		}
+	}
+	c = check{status: statusOK, label: "subscription accounts (anthropic)", detail: strings.Join(accounts, "; ")}
+	if len(problems) > 0 {
+		c.status = statusWarn
+		c.detail += " — " + strings.Join(problems, "; ")
+		c.remedy = strings.Join(remedies, "; ")
+	}
+	return c, true
 }
 
 // modelContextWindowChecks warns when context-pressure rollover is disabled by

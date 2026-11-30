@@ -221,6 +221,7 @@ func spawnGenericAgent(d *Deps, readOnlyOnly bool) *gollama.Tool {
 				job, started = d.Jobs.TryStartMutatingTracked("agent", agentID+" turn 1 ("+model+")", d.Emitter.Actor())
 			}
 			if !started {
+				retireLoop(loop)
 				return tools.ErrResult("spawn_agent: session is shutting down; agent was not started"), nil
 			}
 			trackAgentJob(loop, job)
@@ -275,35 +276,50 @@ func sendToGenericAgent(d *Deps, readOnlyOnly bool) *gollama.Tool {
 				return tools.ErrResult("send_to_agent: %v", err), nil
 			}
 
+			// refusal reports why h cannot take a follow-up now. Callers hold d.mu.
+			refusal := func(h *genericAgentHandle) *gollama.ToolResult {
+				switch {
+				case h == nil:
+					return tools.ErrResult("send_to_agent: no such agent %q; call spawn_agent first", agentID)
+				case h.running && h.mutates:
+					return tools.ErrResult("send_to_agent: mutating agent %s is still running or unwinding as %s; wait for actual completion, stop it with kill_job, or use a separate workstream", agentID, h.job.ID())
+				case h.running:
+					return tools.ErrResult("send_to_agent: agent %s is still running as %s; wait for it to finish before sending a follow-up", agentID, h.job.ID())
+				case h.writeAccess && readOnlyOnly:
+					return tools.ErrResult("send_to_agent: %s can edit the workspace, and work-mode subagents are read-only; spawn a read-only agent instead", agentID)
+				case h.writeAccess && d.PlanOnly():
+					return tools.ErrResult("send_to_agent: %s can edit the workspace and plan-only mode is on; spawn a read-only agent instead, or ask the user to turn plan only off", agentID)
+				}
+				return nil
+			}
+
 			d.mu.Lock()
 			h := d.genericAgent[agentID]
-			if h == nil {
+			if res := refusal(h); res != nil {
 				d.mu.Unlock()
-				return tools.ErrResult("send_to_agent: no such agent %q; call spawn_agent first", agentID), nil
+				return res, nil
 			}
-			if h.running {
-				jobID := h.job.ID()
-				mutates := h.mutates
-				d.mu.Unlock()
-				if mutates {
-					return tools.ErrResult("send_to_agent: mutating agent %s is still running or unwinding as %s; wait for actual completion, stop it with kill_job, or use a separate workstream", agentID, jobID), nil
-				}
-				return tools.ErrResult("send_to_agent: agent %s is still running as %s; wait for it to finish before sending a follow-up", agentID, jobID), nil
-			}
-			if h.writeAccess && readOnlyOnly {
-				d.mu.Unlock()
-				return tools.ErrResult("send_to_agent: %s can edit the workspace, and work-mode subagents are read-only; spawn a read-only agent instead", agentID), nil
-			}
-			if h.writeAccess && d.PlanOnly() {
-				d.mu.Unlock()
-				return tools.ErrResult("send_to_agent: %s can edit the workspace and plan-only mode is on; spawn a read-only agent instead, or ask the user to turn plan only off", agentID), nil
-			}
-			priorTokens := h.loop.ContextTokensEstimate()
-			nextLoop := h.loop
+			d.mu.Unlock()
+			// A fresh loop's backend is built outside d.mu: resolving a
+			// subscription credential may take a network round trip.
+			var freshLoop *engine.Loop
 			rolloverReason := ""
 			if mode == "fresh" {
-				nextLoop = newGenericAgentLoop(d, h.spec, "agent:"+h.id, h.writeAccess, h.token)
+				freshLoop = newGenericAgentLoop(d, h.spec, "agent:"+h.id, h.writeAccess, h.token)
 				rolloverReason = "coordinator_fresh"
+			}
+
+			d.mu.Lock()
+			if res := refusal(h); res != nil {
+				d.mu.Unlock()
+				retireLoop(freshLoop)
+				return res, nil
+			}
+			priorTokens := h.loop.ContextTokensEstimate()
+			prevLoop := h.loop
+			nextLoop := h.loop
+			if freshLoop != nil {
+				nextLoop = freshLoop
 			}
 			round := h.round + 1
 			label := fmt.Sprintf("%s turn %d (%s)", agentID, round, h.spec.Name)
@@ -316,6 +332,7 @@ func sendToGenericAgent(d *Deps, readOnlyOnly bool) *gollama.Tool {
 			}
 			if !started {
 				d.mu.Unlock()
+				retireLoop(freshLoop)
 				return tools.ErrResult("send_to_agent: session is shutting down; follow-up was not started"), nil
 			}
 			if mode == "fresh" {
@@ -330,6 +347,9 @@ func sendToGenericAgent(d *Deps, readOnlyOnly bool) *gollama.Tool {
 			h.job = job
 			h.running = true
 			d.mu.Unlock()
+			if nextLoop != prevLoop {
+				retireLoop(prevLoop)
+			}
 
 			startGenericAgentJob(d, h, job, prompt, mode, round, priorTokens, contextTokens, rolloverReason)
 			return tools.OkResult(fmt.Sprintf("started follow-up turn %d for subagent %s as background job %s with context_mode=%s. "+

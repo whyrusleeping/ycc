@@ -39,7 +39,7 @@ func TestNewLoopCopiesRetry(t *testing.T) {
 		Emitter: event.NewEmitter(nil, "coordinator"),
 		Retry:   pol,
 	}
-	spec := AgentSpec{Name: "impl", Model: "m", NewClient: func() engine.Turner { return nil }}
+	spec := AgentSpec{Name: "impl", Model: "m", NewClient: func(string) engine.Turner { return nil }}
 	loop := d.newLoop(spec, "sys", tools.New(), "implementer")
 	if loop.Retry != pol {
 		t.Fatalf("loop.Retry = %+v, want %+v", loop.Retry, pol)

@@ -121,7 +121,7 @@ func TestSetRoleConfigRebuildsClients(t *testing.T) {
 		t.Fatal("expected error for unknown coordinator model")
 	}
 	// The NewClient closure on a rebuilt spec yields a working client.
-	if c := s.deps.Reviewers[0].NewClient(); c == nil {
+	if c := s.deps.Reviewers[0].NewClient("reviewer"); c == nil {
 		t.Fatal("reviewer NewClient returned nil")
 	}
 }

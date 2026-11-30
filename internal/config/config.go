@@ -32,6 +32,8 @@ import (
 	"github.com/whyrusleeping/ycc/internal/llmhttp"
 	"github.com/whyrusleeping/ycc/internal/openaiauth"
 	"github.com/whyrusleeping/ycc/internal/secrets"
+	"github.com/whyrusleeping/ycc/internal/subpool"
+	"github.com/whyrusleeping/ycc/internal/subusage"
 )
 
 // Keep gollama's context-aware streaming contract explicit; the credential
@@ -1229,6 +1231,12 @@ type Registry struct {
 	fallbackWorkspaceConfig string // higher-priority config path to recheck before adoption
 	// edited: settings have been changed (and persisted) through this registry.
 	edited bool
+
+	// Subscription pool state (subscription_pool.go), guarded by subMu.
+	subMu        sync.Mutex
+	subPool      *subpool.Router
+	subUsage     *subusage.Service
+	authFailures map[string]authFailure
 }
 
 // NewRegistry returns a Registry over cfg.
@@ -1421,7 +1429,7 @@ func (r *Registry) TransportPolicy() llmhttp.Policy {
 	return r.transportPolicy()
 }
 
-// transportPolicy is called with the registry lock held by BuildContext.
+// transportPolicy is called with the registry lock held.
 func (r *Registry) transportPolicy() llmhttp.Policy {
 	p := llmhttp.DefaultPolicy()
 	if n := r.cfg.Transport.ResponseHeaderSeconds; n != nil {
@@ -2191,16 +2199,24 @@ func (r *Registry) Build(name string) (engine.Turner, string, error) {
 // BuildContext is Build with caller-controlled cancellation for credential
 // resolution performed while constructing subscription-authenticated clients.
 func (r *Registry) BuildContext(ctx context.Context, name string) (engine.Turner, string, error) {
+	return r.BuildWithOptions(ctx, name, BuildOptions{})
+}
+
+// BuildWithOptions is BuildContext with subscription-pool options. A pooled
+// Claude subscription client implements engine.Releaser: its owner releases it
+// when discarding it, ending its account lease.
+func (r *Registry) BuildWithOptions(ctx context.Context, name string, opts BuildOptions) (engine.Turner, string, error) {
 	r.mu.RLock()
-	defer r.mu.RUnlock()
 	m, ok := r.cfg.Models[name]
+	policy := r.transportPolicy()
+	r.mu.RUnlock()
 	if !ok {
 		return nil, "", fmt.Errorf("unknown model %q", name)
 	}
 	if m.Disabled {
 		return nil, "", fmt.Errorf("%w %q", ErrModelDisabled, name)
 	}
-	httpClient := llmhttp.NewClient(r.transportPolicy())
+	httpClient := llmhttp.NewClient(policy)
 	c := gollama.NewClient(providerBaseURL(m.Backend, m.BaseURL))
 	c.SetHTTPClient(httpClient)
 	// Disable gollama's internal HTTP transport retry ring (429/503/529). Although
@@ -2210,13 +2226,8 @@ func (r *Registry) BuildContext(ctx context.Context, name string) (engine.Turner
 	// transient `retry` events.
 	c.SetMaxRetries(0)
 	key := resolveKey(m)
-	redacted := &credentialClient{Client: c, key: key}
+	redacted := newCredentialClient(c, key)
 	anthropicSubscription := false
-	// Set for `auth = "oauth"` models only: their bearer credential is resolved
-	// per turn, because Anthropic invalidates the previous access token on every
-	// refresh and a token frozen here dies as soon as anything else
-	// refreshes it.
-	var oauthTokens *anthropicauth.TokenSource
 	switch m.Backend {
 	case "anthropic":
 		// Pin the native Anthropic transport explicitly rather than relying on
@@ -2231,25 +2242,14 @@ func (r *Registry) BuildContext(ctx context.Context, name string) (engine.Turner
 			// Claude subscription (Pro/Max) auth: a live OAuth access token
 			// (auto-refreshed from the secrets store) sent as a bearer token
 			// plus the Claude Code/OAuth beta opt-ins and x-app marker —
-			// never x-api-key. Resolving it here as well as per turn keeps a
-			// missing or superseded login a Build-time error instead of a
-			// first-turn failure.
-			tok, err := anthropicauth.AccessToken(ctx)
+			// never x-api-key.
+			c.SetHeader("anthropic-beta", anthropicauth.BetaHeader)
+			c.SetHeader("x-app", anthropicauth.AppHeader)
+			client, err := r.buildAnthropicSubscription(ctx, m, c, httpClient, redacted, opts)
 			if err != nil {
 				return nil, "", fmt.Errorf("model %q: %w", name, err)
 			}
-			c.SetBearerToken(tok)
-			c.SetHeader("anthropic-beta", anthropicauth.BetaHeader)
-			c.SetHeader("x-app", anthropicauth.AppHeader)
-			anthropicSubscription = true
-			oauthTokens = &anthropicauth.TokenSource{
-				Token:   anthropicauth.AccessToken,
-				Refresh: anthropicauth.ForceRefresh,
-				Apply: func(token string) {
-					c.SetBearerToken(token)
-					redacted.key = token
-				},
-			}
+			return client, m.Model, nil
 		case strings.HasPrefix(key, anthropicauth.TokenPrefix):
 			// A long-lived OAuth token (e.g. from `claude setup-token`) stored
 			// under key_env: same bearer + beta-header treatment.
@@ -2309,9 +2309,6 @@ func (r *Registry) BuildContext(ctx context.Context, name string) (engine.Turner
 	// subscribers. gollama's own transport retry ring was disabled above
 	// (SetMaxRetries(0)), so this is the only retry ring.
 	if anthropicSubscription {
-		if oauthTokens != nil {
-			return anthropicauth.NewOAuthTurner(redacted, *oauthTokens), m.Model, nil
-		}
 		return anthropicauth.NewTurner(redacted), m.Model, nil
 	}
 	return redacted, m.Model, nil

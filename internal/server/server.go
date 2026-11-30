@@ -68,9 +68,17 @@ type Server struct {
 // transient event is a no-op for clients.
 const sessionViewKeepalive = 20 * time.Second
 
-// New returns a Server backed by mgr.
+// New returns a Server backed by mgr. It reports subscription usage from the
+// registry's shared usage service when one is set.
 func New(mgr *session.Manager) *Server {
-	return &Server{mgr: mgr, subUsage: subusage.NewService(nil), viewStores: make(map[string]*sessionview.Store), viewKeepalive: sessionViewKeepalive}
+	var usage *subusage.Service
+	if mgr != nil {
+		usage = mgr.SubscriptionUsage()
+	}
+	if usage == nil {
+		usage = subusage.NewService(nil)
+	}
+	return &Server{mgr: mgr, subUsage: usage, viewStores: make(map[string]*sessionview.Store), viewKeepalive: sessionViewKeepalive}
 }
 
 // ListModes returns the selectable session modes, the default one, and the

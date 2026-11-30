@@ -628,5 +628,6 @@ func (s *Session) recordReopened(restartID string) {
 		s.emitter.Emit(event.SessionReopened, reopened)
 		s.steerMu.Unlock()
 		s.recovery.ReleaseMarker()
+		s.flushSubscriptions()
 	})
 }

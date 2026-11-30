@@ -51,7 +51,7 @@ func TestSpawnImplementerHintsNotPersisted(t *testing.T) {
 		Docs:        store,
 		Repo:        repo,
 		Emitter:     event.NewEmitter(&captureRec{}, "coordinator"),
-		Implementer: AgentSpec{Name: "impl", Model: "m", NewClient: func() engine.Turner { return implTurner }},
+		Implementer: AgentSpec{Name: "impl", Model: "m", NewClient: func(string) engine.Turner { return implTurner }},
 		Asker:       noopAsker{},
 	}
 	_, err = spawnImplementer(d).Call(context.Background(), map[string]any{

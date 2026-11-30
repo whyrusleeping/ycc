@@ -263,6 +263,22 @@ type Session struct {
 	switchRetry   bool
 	switchRetryCh chan struct{}
 
+	// Subscription accounts (subscriptions.go), guarded by mu: the
+	// coordinator's account per provider, replayed on reopen and fork, and
+	// assignments made before the session's lifecycle marker, recorded once
+	// subscriptionsLive.
+	coordSubscriptions   map[string]string
+	subscriptionsLive    bool
+	pendingSubscriptions []subscriptionRecord
+	// Backends holding subscription-account leases, guarded by clientsMu: the
+	// coordinator's live client and every subagent client built, all released
+	// at teardown (clientsReleased); a client built afterwards is released at
+	// once.
+	clientsMu       sync.Mutex
+	coordClient     engine.Turner
+	subagentClients []engine.Releaser
+	clientsReleased bool
+
 	// Interrupt & steer state, guarded by a dedicated mutex so it
 	// never contends with the s.mu hot paths. pauseReq is set by Interrupt and
 	// consumed at the next checkpoint; paused is true while a checkpoint blocks;
@@ -755,6 +771,7 @@ func (s *Session) Stop() {
 		s.cancel()
 		s.killJobs()
 		s.releaseLeases()
+		s.releaseClients()
 		return
 	}
 	s.stopOnce.Do(func() {
@@ -769,6 +786,7 @@ func (s *Session) Stop() {
 		// mutation ownership alive until every tracked process/agent has stopped.
 		s.stopErr = s.killJobs()
 		s.releaseLeases()
+		s.releaseClients()
 		s.log.Close()
 	})
 }
@@ -786,6 +804,7 @@ func (s *Session) reap() {
 		s.cancel()
 		s.killJobs()
 		s.releaseLeases()
+		s.releaseClients()
 		s.log.Close()
 	})
 }
@@ -1368,7 +1387,7 @@ func (s *Session) SetRoleConfig(coordinator, implementer string, reviewers []str
 	// Swap the live coordinator loop only when that assignment changed, preserving
 	// an already-constructed client until the disabled role is explicitly replaced.
 	if coordChanged {
-		client, model, err := s.reg.Build(newCoord)
+		client, model, err := s.buildCoordinatorClient(newCoord)
 		if err != nil {
 			return fmt.Errorf("build coordinator backend: %w", err)
 		}
@@ -1736,12 +1755,8 @@ func (s *Session) agentSpec(name string) (orchestrator.AgentSpec, error) {
 		Backend:             model.Backend,
 		ContextWindow:       contextWindow,
 		ContextSafeFraction: contextSafeFraction,
-		NewClient: func() engine.Turner {
-			c, _, err := s.reg.Build(name)
-			if err != nil {
-				return failedTurner{err: fmt.Errorf("build backend %q: %w", name, err)}
-			}
-			return c
+		NewClient: func(actor string) engine.Turner {
+			return s.subagentClient(name, actor)
 		},
 		Thinking:        th.Thinking,
 		Effort:          th.Effort,
@@ -1894,6 +1909,7 @@ func (s *Session) recordStart() {
 		for _, notice := range s.startupNotices {
 			s.emitter.Emit(event.SessionNotice, map[string]any{"msg": notice, "level": "warning"})
 		}
+		s.flushSubscriptions()
 		if s.ctx.Err() != nil {
 			return
 		}
@@ -2987,6 +3003,8 @@ func (m *Manager) start(cfg Config, autoRegisterProject bool) (*Session, error) 
 	}
 	loop, err := s.buildLoop(mode, prompt)
 	if err != nil {
+		s.cancel()
+		log.Close()
 		return nil, err
 	}
 	if cfg.loopContinuation != "" {
@@ -3009,12 +3027,14 @@ func (m *Manager) start(cfg Config, autoRegisterProject bool) (*Session, error) 
 	if m.shuttingDown.Load() {
 		m.mu.Unlock()
 		s.cancel()
+		s.releaseClients()
 		log.Close()
 		return nil, ErrShuttingDown
 	}
 	if m.worktreeFencedLocked(wsKey) {
 		m.mu.Unlock()
 		s.cancel()
+		s.releaseClients()
 		log.Close()
 		return nil, fmt.Errorf("%w: %s", ErrWorktreeSettling, absWS)
 	}
@@ -3478,13 +3498,16 @@ func (m *Manager) newSession(absWS, id, mode string, unattended bool, prompt str
 	}
 	implName := m.reg.ImplementerName()
 	reviewerNames := append([]string(nil), m.reg.ReviewerNames()...)
-	implSpec, err := m.agentSpec(implName)
+	// Role clients are built on use, by the session assembled below.
+	var s *Session
+	newClient := func(name, actor string) engine.Turner { return s.subagentClient(name, actor) }
+	implSpec, err := m.agentSpec(implName, newClient)
 	if err != nil {
 		return nil, err
 	}
 	var reviewers []orchestrator.AgentSpec
 	for _, name := range reviewerNames {
-		rs, err := m.agentSpec(name)
+		rs, err := m.agentSpec(name, newClient)
 		if err != nil {
 			return nil, err
 		}
@@ -3542,7 +3565,7 @@ func (m *Manager) newSession(absWS, id, mode string, unattended bool, prompt str
 	}
 
 	ctx, cancelCause := context.WithCancelCause(context.Background())
-	s := &Session{
+	s = &Session{
 		ID:             id,
 		Workspace:      absWS,
 		Mode:           mode,
@@ -3612,7 +3635,7 @@ func (m *Manager) newSession(absWS, id, mode string, unattended bool, prompt str
 		s.mu.Lock()
 		coord := s.coordinator
 		s.mu.Unlock()
-		client, model, err := m.reg.Build(coord)
+		client, model, err := s.buildCoordinatorClient(coord)
 		if err != nil {
 			return nil, fmt.Errorf("build coordinator backend: %w", err)
 		}
@@ -3873,6 +3896,7 @@ func (m *Manager) reopen(project, id string, unattended bool) (*Session, error) 
 	recovery := tools.ReconcileSupervisedJobs(s.deps.JobSupervisor, entries, "coordinator", time.Now(), adopted)
 	s.deps.Jobs = engine.FinalizeRestoredJobs(entries, events)
 	s.seedThinkLevels(replayThinkLevels(events))
+	s.coordSubscriptions = replayCoordSubscriptions(events)
 	loop, err := s.buildLoop(mode, "")
 	if err != nil {
 		recovery.Abandon()
@@ -3923,6 +3947,7 @@ func (m *Manager) reopen(project, id string, unattended bool) (*Session, error) 
 		m.mu.Unlock()
 		recovery.Abandon()
 		s.cancel()
+		s.releaseClients()
 		log.Close()
 		return existing, nil
 	}
@@ -3930,6 +3955,7 @@ func (m *Manager) reopen(project, id string, unattended bool) (*Session, error) 
 		m.mu.Unlock()
 		recovery.Abandon()
 		s.cancel()
+		s.releaseClients()
 		log.Close()
 		return nil, ErrShuttingDown
 	}
@@ -3937,6 +3963,7 @@ func (m *Manager) reopen(project, id string, unattended bool) (*Session, error) 
 		m.mu.Unlock()
 		recovery.Abandon()
 		s.cancel()
+		s.releaseClients()
 		log.Close()
 		// The session stays closed: hold its jobs passively again.
 		m.supervisePassively(id, s.deps.JobSupervisor, absWS, events)
@@ -4338,7 +4365,7 @@ func (m *Manager) CommitDiff(project, sha string) (string, error) {
 // agentSpec snapshots role metadata at session startup. Unused roles do not
 // construct clients or resolve credentials; their factories report errors on use.
 // Live reasoning overrides are layered on later via Session.SetThinking.
-func (m *Manager) agentSpec(name string) (orchestrator.AgentSpec, error) {
+func (m *Manager) agentSpec(name string, newClient func(name, actor string) engine.Turner) (orchestrator.AgentSpec, error) {
 	model, ok := m.reg.GetModel(name)
 	if !ok {
 		return orchestrator.AgentSpec{}, fmt.Errorf("unknown model %q", name)
@@ -4351,12 +4378,8 @@ func (m *Manager) agentSpec(name string) (orchestrator.AgentSpec, error) {
 		Backend:             model.Backend,
 		ContextWindow:       contextWindow,
 		ContextSafeFraction: contextSafeFraction,
-		NewClient: func() engine.Turner {
-			c, _, err := m.reg.Build(name)
-			if err != nil {
-				return failedTurner{err: fmt.Errorf("build backend %q: %w", name, err)}
-			}
-			return c
+		NewClient: func(actor string) engine.Turner {
+			return newClient(name, actor)
 		},
 		Thinking:        th.Thinking,
 		Effort:          th.Effort,
@@ -4891,6 +4914,7 @@ func (m *Manager) CaptureBacklogItem(ctx context.Context, project, description, 
 	if err != nil {
 		return orchestrator.CaptureResult{}, fmt.Errorf("build capture backend: %w", err)
 	}
+	defer engine.ReleaseClient(client)
 	contextWindow, _ := m.reg.ContextBudget(coord)
 	cd := orchestrator.CaptureDeps{
 		Workspace:        absWS,

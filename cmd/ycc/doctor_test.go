@@ -7,7 +7,9 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/whyrusleeping/ycc/internal/anthropicauth"
 	"github.com/whyrusleeping/ycc/internal/config"
 )
 
@@ -293,5 +295,59 @@ func TestRunDoctorNoForgeCLIWarnOnly(t *testing.T) {
 	}
 	if !bytes.Contains(out.Bytes(), []byte("⚠ forge: no forge CLI")) {
 		t.Fatalf("expected missing forge CLI warning:\n%s", out.String())
+	}
+}
+
+// Claude subscription models pass while any pooled login is usable, a pinned
+// model needs its own account, and every account is listed with its bounds,
+// unusable logins warned about.
+func TestDoctorAnthropicSubscriptionAccounts(t *testing.T) {
+	isolateEnv(t)
+	for id, flow := range map[string]int{"default": anthropicauth.FlowVersion, "old": 0} {
+		if err := anthropicauth.SaveAccount(id, &anthropicauth.Credentials{
+			AccessToken: "sk-ant-oat01-" + id, RefreshToken: "rt", ExpiresAt: time.Now().Add(time.Hour).Unix(), FlowVersion: flow,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg := &config.Config{
+		Models: map[string]config.Model{
+			"pool":   {Backend: "anthropic", Model: "claude-opus-4-8", Auth: "oauth"},
+			"pinned": {Backend: "anthropic", Model: "claude-opus-4-8", Auth: "oauth", Subscription: "work"},
+		},
+		Subscriptions: map[string]map[string]config.SubscriptionAccount{"anthropic": {
+			"default": {Label: "Personal", SoftLimit: 80, HardLimit: 95},
+			"work":    {},
+		}},
+	}
+	byLabel := map[string]check{}
+	for _, c := range modelKeyChecks(cfg) {
+		byLabel[c.label] = c
+	}
+	if c := byLabel["model key (pool)"]; c.status != statusOK {
+		t.Errorf("pooled model: %+v", c)
+	}
+	if c := byLabel["model key (pinned)"]; c.status != statusFail || !strings.Contains(c.remedy, "--account work") {
+		t.Errorf("pinned model without its login: %+v", c)
+	}
+	accounts := byLabel["subscription accounts (anthropic)"]
+	for _, want := range []string{`default "Personal" (soft limit 80%, hard limit 95%)`, "old: login predates", "work: not logged in"} {
+		if !strings.Contains(accounts.detail, want) {
+			t.Errorf("accounts detail missing %q: %q", want, accounts.detail)
+		}
+	}
+	if accounts.status != statusWarn || !strings.Contains(accounts.remedy, "--account old") {
+		t.Errorf("accounts check: %+v", accounts)
+	}
+
+	disabled := map[string]config.SubscriptionAccount{"default": {Disabled: true}}
+	if c := anthropicOAuthCheck("m", "", disabled); c.status != statusFail || !strings.Contains(c.detail, "disabled") {
+		t.Errorf("only usable login disabled: %+v", c)
+	}
+	if err := anthropicauth.RemoveAccount("default"); err != nil {
+		t.Fatal(err)
+	}
+	if c := anthropicOAuthCheck("m", "", nil); c.status != statusFail {
+		t.Errorf("no usable login: %+v", c)
 	}
 }

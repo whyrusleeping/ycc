@@ -106,7 +106,7 @@ func TestSpawnImplementerEmitsTaskFocus(t *testing.T) {
 		Docs:        store,
 		Repo:        repo,
 		Emitter:     event.NewEmitter(rec, "coordinator"),
-		Implementer: AgentSpec{Name: "impl", Model: "m", NewClient: func() engine.Turner { return implTurner }},
+		Implementer: AgentSpec{Name: "impl", Model: "m", NewClient: func(string) engine.Turner { return implTurner }},
 		Asker:       noopAsker{},
 	}
 	ctx := context.Background()
@@ -146,7 +146,7 @@ func TestSpawnImplementerNoOpGuard(t *testing.T) {
 		Docs:        store,
 		Repo:        repo,
 		Emitter:     event.NewEmitter(&captureRec{}, "coordinator"),
-		Implementer: AgentSpec{Name: "impl", Model: "m", NewClient: func() engine.Turner { return implTurner }},
+		Implementer: AgentSpec{Name: "impl", Model: "m", NewClient: func(string) engine.Turner { return implTurner }},
 		Asker:       noopAsker{},
 	}
 	res, err := spawnImplementer(d).Call(context.Background(), map[string]any{"task_id": "0001", "plan": "go"})
@@ -184,7 +184,7 @@ func TestSpawnImplementerBlocked(t *testing.T) {
 		Docs:        store,
 		Repo:        repo,
 		Emitter:     event.NewEmitter(&captureRec{}, "coordinator"),
-		Implementer: AgentSpec{Name: "impl", Model: "m", NewClient: func() engine.Turner { return implTurner }},
+		Implementer: AgentSpec{Name: "impl", Model: "m", NewClient: func(string) engine.Turner { return implTurner }},
 		Asker:       noopAsker{},
 	}
 	res, err := spawnImplementer(d).Call(context.Background(), map[string]any{"task_id": "0001", "plan": "go"})
@@ -250,8 +250,8 @@ func TestReviseLoop(t *testing.T) {
 		Docs:        store,
 		Repo:        repo,
 		Emitter:     event.NewEmitter(event.NewStdoutRecorder(io.Discard), "coordinator"),
-		Implementer: AgentSpec{Name: "impl", Model: "m", NewClient: func() engine.Turner { return implTurner }},
-		Reviewers:   []AgentSpec{{Name: "rev", Model: "m", NewClient: func() engine.Turner { return revTurner }}},
+		Implementer: AgentSpec{Name: "impl", Model: "m", NewClient: func(string) engine.Turner { return implTurner }},
+		Reviewers:   []AgentSpec{{Name: "rev", Model: "m", NewClient: func(string) engine.Turner { return revTurner }}},
 		Asker:       noopAsker{},
 	}
 	ctx := context.Background()
@@ -356,7 +356,7 @@ func TestFreshImplementerRevisionReplacesHistory(t *testing.T) {
 	calls := 0
 	rec := &captureRec{}
 	d := &Deps{Workspace: ws, Docs: store, Repo: repo, Emitter: event.NewEmitter(rec, "coordinator"),
-		Implementer: AgentSpec{Name: "impl", Model: "m", NewClient: func() engine.Turner {
+		Implementer: AgentSpec{Name: "impl", Model: "m", NewClient: func(string) engine.Turner {
 			calls++
 			if calls == 1 {
 				return first
@@ -408,7 +408,7 @@ func TestFreshImplementerRecoversAfterContextLengthFailure(t *testing.T) {
 	}}
 	calls := 0
 	d := &Deps{Workspace: ws, Docs: store, Repo: repo, Emitter: event.NewEmitter(&captureRec{}, "coordinator"),
-		Implementer: AgentSpec{Name: "impl", Model: "m", NewClient: func() engine.Turner {
+		Implementer: AgentSpec{Name: "impl", Model: "m", NewClient: func(string) engine.Turner {
 			calls++
 			if calls == 1 {
 				return failingTurner{err: errors.New("context_length_exceeded")}
@@ -441,7 +441,7 @@ func TestImplementerRevisionRollsOverAtContextBudget(t *testing.T) {
 	clients := 0
 	rec := &captureRec{}
 	d := &Deps{Workspace: ws, Docs: store, Repo: repo, Emitter: event.NewEmitter(rec, "coordinator"),
-		Implementer: AgentSpec{Name: "impl", Model: "m", ContextWindow: 100, ContextSafeFraction: .5, NewClient: func() engine.Turner {
+		Implementer: AgentSpec{Name: "impl", Model: "m", ContextWindow: 100, ContextSafeFraction: .5, NewClient: func(string) engine.Turner {
 			clients++
 			if clients == 1 {
 				return first
@@ -492,7 +492,7 @@ func TestImplementerContextErrorRecoversOnceWithoutDuplicateMutation(t *testing.
 	clients := 0
 	rec := &captureRec{}
 	d := &Deps{Workspace: ws, Docs: store, Repo: repo, Emitter: event.NewEmitter(rec, "coordinator"),
-		Implementer: AgentSpec{Name: "impl", Model: "m", NewClient: func() engine.Turner {
+		Implementer: AgentSpec{Name: "impl", Model: "m", NewClient: func(string) engine.Turner {
 			clients++
 			if clients == 1 {
 				return retained
@@ -533,7 +533,7 @@ func TestImplementerContextErrorAfterMutationIsNotReplayed(t *testing.T) {
 	clients := 0
 	rec := &captureRec{}
 	d := &Deps{Workspace: ws, Docs: store, Repo: repo, Emitter: event.NewEmitter(rec, "coordinator"),
-		Implementer: AgentSpec{Name: "impl", Model: "m", NewClient: func() engine.Turner {
+		Implementer: AgentSpec{Name: "impl", Model: "m", NewClient: func(string) engine.Turner {
 			clients++
 			return retained
 		}}, Asker: noopAsker{}}
@@ -574,7 +574,7 @@ func TestReviewerContextErrorRecreatesSameSlotAndSubmitsOnce(t *testing.T) {
 		call("submit_review", `{"verdict":"accept","summary":"race fixed"}`),
 	}}
 	clients, resolved := 0, 0
-	spec := AgentSpec{Name: "review-model", Label: "concurrency", Focus: "Focus on races.", Model: "m", NewClient: func() engine.Turner {
+	spec := AgentSpec{Name: "review-model", Label: "concurrency", Focus: "Focus on races.", Model: "m", NewClient: func(string) engine.Turner {
 		clients++
 		switch clients {
 		case 1:
@@ -631,10 +631,10 @@ func TestReviewersReceiveCoordinatorHandoffInDirectAndRetainedRounds(t *testing.
 	clients := 0
 	d := &Deps{
 		Workspace: ws, Docs: store, Repo: repo, Emitter: event.NewEmitter(&captureRec{}, "coordinator"), Asker: noopAsker{},
-		Implementer: AgentSpec{Name: "impl", Model: "impl-model", NewClient: func() engine.Turner { return impl }},
+		Implementer: AgentSpec{Name: "impl", Model: "impl-model", NewClient: func(string) engine.Turner { return impl }},
 		ReviewTier: func(string) ReviewPlan {
 			return ReviewPlan{Tier: "standard", Specs: []AgentSpec{{Name: "review", Model: "review-model",
-				NewClient: func() engine.Turner { clients++; return reviewer }}}}
+				NewClient: func(string) engine.Turner { clients++; return reviewer }}}}
 		},
 	}
 	ctx := context.Background()
@@ -680,11 +680,11 @@ func TestReviewerPressureRolloverIncludesImplementationEvidenceWithoutHandoff(t 
 	rec := &captureRec{}
 	d := &Deps{
 		Workspace: ws, Docs: store, Repo: repo, Emitter: event.NewEmitter(rec, "coordinator"), Asker: noopAsker{},
-		Implementer: AgentSpec{Name: "impl", Model: "impl-model", NewClient: func() engine.Turner { return impl }},
+		Implementer: AgentSpec{Name: "impl", Model: "impl-model", NewClient: func(string) engine.Turner { return impl }},
 		ReviewTier: func(string) ReviewPlan {
 			return ReviewPlan{Tier: "standard", Specs: []AgentSpec{{
 				Name: "review", Model: "review-model", ContextWindow: 100, ContextSafeFraction: .5,
-				NewClient: func() engine.Turner {
+				NewClient: func(string) engine.Turner {
 					reviewerClients++
 					if reviewerClients == 1 {
 						return first
@@ -734,7 +734,7 @@ func TestFailedReReviewPreservesLastSuccessfulMajorFindings(t *testing.T) {
 		call("submit_review", `{"verdict":"accept","summary":"fixed"}`),
 	}}
 	clients := 0
-	spec := AgentSpec{Name: "review", Model: "m", NewClient: func() engine.Turner {
+	spec := AgentSpec{Name: "review", Model: "m", NewClient: func(string) engine.Turner {
 		clients++
 		if clients == 1 {
 			return &reviewFailureAfterFirst{first: first}
@@ -801,7 +801,7 @@ func TestFreshReReviewPreservesResolvedSlotsAndSeedsCurrentDiff(t *testing.T) {
 	fresh := &scripted{resp: []*gollama.ResponseMessageGenerate{call("submit_review", `{"verdict":"accept","summary":"fixed"}`)}}
 	clients := 0
 	resolved := 0
-	spec := AgentSpec{Name: "sol", Label: "correctness", Focus: "Focus on runtime correctness.", Model: "m", NewClient: func() engine.Turner {
+	spec := AgentSpec{Name: "sol", Label: "correctness", Focus: "Focus on runtime correctness.", Model: "m", NewClient: func(string) engine.Turner {
 		clients++
 		if clients == 1 {
 			return first
@@ -878,7 +878,7 @@ func TestFreshReReviewRefusesWhenCurrentChangesetCannotBeDerived(t *testing.T) {
 	reviewer := &scripted{resp: []*gollama.ResponseMessageGenerate{
 		call("submit_review", `{"verdict":"revise","summary":"fix"}`),
 	}}
-	spec := AgentSpec{Name: "review", Model: "m", NewClient: func() engine.Turner { return reviewer }}
+	spec := AgentSpec{Name: "review", Model: "m", NewClient: func(string) engine.Turner { return reviewer }}
 	d := &Deps{Workspace: ws, Docs: store, Repo: repo, Emitter: event.NewEmitter(&captureRec{}, "coordinator"), Asker: noopAsker{},
 		ReviewTier: func(string) ReviewPlan { return ReviewPlan{Tier: "standard", Specs: []AgentSpec{spec}} }}
 	if res, _ := spawnReviewers(d).Call(context.Background(), map[string]any{"task_id": "0001"}); res.IsError {
@@ -998,7 +998,7 @@ func TestSpawnReviewersTierWithSpecs(t *testing.T) {
 		Asker:     noopAsker{},
 		ReviewTier: func(name string) ReviewPlan {
 			return ReviewPlan{Tier: "standard", Requested: name, Specs: []AgentSpec{
-				{Name: "rev", Model: "m", NewClient: func() engine.Turner { return revTurner }},
+				{Name: "rev", Model: "m", NewClient: func(string) engine.Turner { return revTurner }},
 			}}
 		},
 	}
@@ -1073,9 +1073,9 @@ func TestSpawnReviewersFocusedTier(t *testing.T) {
 		ReviewTier: func(name string) ReviewPlan {
 			return ReviewPlan{Tier: "deep", Requested: name, Specs: []AgentSpec{
 				{Name: "claude", Label: "readability", Focus: "Focus on conciseness and code readability.",
-					Model: "m", NewClient: func() engine.Turner { return readable }},
+					Model: "m", NewClient: func(string) engine.Turner { return readable }},
 				{Name: "claude", Label: "performance", Focus: "Focus on performance characteristics.",
-					Model: "m", NewClient: func() engine.Turner { return fast }},
+					Model: "m", NewClient: func(string) engine.Turner { return fast }},
 			}}
 		},
 	}

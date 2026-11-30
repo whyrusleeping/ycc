@@ -45,7 +45,7 @@ func TestReviewSubmissionEvidence(t *testing.T) {
 			rec := &captureRec{}
 			d := &Deps{Workspace: ws, Docs: store, Repo: repo, Emitter: event.NewEmitter(rec, "coordinator"), Asker: noopAsker{},
 				ReviewTier: func(string) ReviewPlan {
-					return ReviewPlan{Tier: "standard", Specs: []AgentSpec{{Name: "rev", Model: "m", NewClient: func() engine.Turner { return turner }}}}
+					return ReviewPlan{Tier: "standard", Specs: []AgentSpec{{Name: "rev", Model: "m", NewClient: func(string) engine.Turner { return turner }}}}
 				}}
 			_, err = spawnReviewers(d).Call(context.Background(), map[string]any{"task_id": "0001"})
 			if err != nil {
@@ -104,7 +104,7 @@ func TestReviewEstablishesTaskFocus(t *testing.T) {
 	}}
 	rec := &captureRec{}
 	d := &Deps{Workspace: ws, Docs: store, Repo: repo, Emitter: event.NewEmitter(rec, "coordinator"), Asker: noopAsker{},
-		Reviewers: []AgentSpec{{Name: "rev", Model: "m", NewClient: func() engine.Turner { return turner }}}}
+		Reviewers: []AgentSpec{{Name: "rev", Model: "m", NewClient: func(string) engine.Turner { return turner }}}}
 	ctx := context.Background()
 	// An unpadded alias still focuses the canonical id.
 	if _, err := spawnReviewers(d).Call(ctx, map[string]any{"task_id": "1"}); err != nil {

@@ -49,7 +49,7 @@ func TestReviewNotesAnotherSessionsChangesWithoutBlocking(t *testing.T) {
 			Workspace: ws, Repo: r, Baseline: r.OpenBaseline(), Docs: store,
 			Emitter: event.NewEmitter(&captureRec{}, "coordinator"), Asker: noopAsker{},
 			Ownership: ownership, CoordinatorToken: ownership.NewScopedToken(id, "session "+id+" coordinator"),
-			Reviewers: []AgentSpec{{Name: "rev", Model: "m", NewClient: func() engine.Turner { return turner }}},
+			Reviewers: []AgentSpec{{Name: "rev", Model: "m", NewClient: func(string) engine.Turner { return turner }}},
 		}
 		reg, _ := BuildMode("chat", d, false)
 		return d, func(name, args string) *gollama.ToolResult {

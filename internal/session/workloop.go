@@ -16,9 +16,11 @@ import (
 	"time"
 
 	"github.com/whyrusleeping/ycc/internal/docs"
+	"github.com/whyrusleeping/ycc/internal/engine"
 	"github.com/whyrusleeping/ycc/internal/event"
 	"github.com/whyrusleeping/ycc/internal/git"
 	"github.com/whyrusleeping/ycc/internal/notify"
+	"github.com/whyrusleeping/ycc/internal/subpool"
 	"github.com/whyrusleeping/ycc/internal/usage"
 )
 
@@ -213,6 +215,8 @@ type loopSessRec struct {
 	errKind      string
 	errMessage   string
 	errRetryable bool
+	// errRetryAfter is how long the provider said a retryable failure lasts.
+	errRetryAfter time.Duration
 	// waiter is set instead of a final record when the session is idle and
 	// waits only on its own background shell jobs: the loop moves on and the
 	// waiter reports the final record later.
@@ -1167,7 +1171,7 @@ func (p *loopPacing) settled(rec loopSessRec, progressed bool, tasks []*docs.Tas
 	if remaining <= 0 {
 		return "loop stopped: provider unavailable (" + rec.errKind + "), gave up after 8h", 0
 	}
-	delay := min(workLoopRetrySchedule[min(p.outageFailures, len(workLoopRetrySchedule)-1)], remaining)
+	delay := min(max(workLoopRetrySchedule[min(p.outageFailures, len(workLoopRetrySchedule)-1)], rec.errRetryAfter), remaining)
 	p.outageFailures++
 	return "", delay
 }
@@ -2307,9 +2311,33 @@ func (wl *workLoop) realRunSession(ctx context.Context) (loopSessRec, bool, erro
 		Prompt: workLoopPrompt, loopContinuation: wl.continuationContext(),
 	})
 	if err != nil {
+		if rec, ok := poolWaitRecord(err, time.Now()); ok {
+			return rec, false, nil
+		}
 		return loopSessRec{}, false, err
 	}
 	return wl.followSession(ctx, run, slotRun, sess, start)
+}
+
+// poolWaitRecord turns a session start refused because every subscription
+// account is capped or cooling down (the coordinator's account is acquired
+// as its backend is built) into a retryable provider failure, so the loop
+// waits for the earliest reset instead of stopping. Other refusals, an
+// exhausted pool of failed logins included, are not.
+func poolWaitRecord(err error, now time.Time) (loopSessRec, bool) {
+	var exhausted *subpool.PoolExhaustedError
+	if !errors.As(err, &exhausted) {
+		return loopSessRec{}, false
+	}
+	info := exhausted.APIErrorInfo(now)
+	if info.Kind != engine.KindRateLimit {
+		return loopSessRec{}, false
+	}
+	rec := loopSessRec{errKind: string(info.Kind), errMessage: info.Message, errRetryable: true}
+	if info.HasRetryAfter && info.RetryAfter > 0 {
+		rec.errRetryAfter = info.RetryAfter + loopRetrySlack
+	}
+	return rec, true
 }
 
 // errLoopSuspended is what a slot's runner returns when a graceful restart
@@ -2511,7 +2539,7 @@ func (wl *workLoop) recordFromEvents(id string, events []event.Event, endedWithE
 	rec.addEvents(events)
 	if endedWithError {
 		var action string
-		rec.errKind, rec.errMessage, action, rec.errRetryable = loopSessionFailureDetails(events)
+		rec.errKind, rec.errMessage, action, rec.errRetryable, rec.errRetryAfter = loopSessionFailureDetails(events, time.Now())
 		if rec.report == "" {
 			rec.report = loopFailureReport(rec.errKind, rec.errMessage, action)
 		}
@@ -2808,11 +2836,19 @@ func fmtTokens(n int64) string {
 // loopSessionFailure reads the last structured session failure. StatusError with
 // no usable session_error is conservatively unknown and non-retryable.
 func loopSessionFailure(events []event.Event) (string, bool) {
-	kind, _, _, retryable := loopSessionFailureDetails(events)
+	kind, _, _, retryable, _ := loopSessionFailureDetails(events, time.Now())
 	return kind, retryable
 }
 
-func loopSessionFailureDetails(events []event.Event) (kind, message, action string, retryable bool) {
+// loopRetrySlack follows a provider-given retry time, so the next session
+// starts after the reset rather than just before it.
+const loopRetrySlack = 5 * time.Second
+
+// loopSessionFailureDetails also reports, for a retryable failure, how long
+// after now the provider said to wait (zero if it did not). An exhausted
+// subscription pool is a rate limit the engine leaves to the loop: it waits
+// for the earliest reset the pool reported.
+func loopSessionFailureDetails(events []event.Event, now time.Time) (kind, message, action string, retryable bool, retryAfter time.Duration) {
 	for i := len(events) - 1; i >= 0; i-- {
 		ev := events[i]
 		if ev.Type != event.SessionError {
@@ -2827,9 +2863,25 @@ func loopSessionFailureDetails(events []event.Event) (kind, message, action stri
 		if ev.Data != nil {
 			retryable, _ = ev.Data["retryable"].(bool)
 		}
-		return kind, message, action, retryable
+		if kind == string(engine.KindRateLimit) && strField(ev, "code") == "subscription_pool_exhausted" {
+			retryable = true
+		}
+		if retryable {
+			retryAfter = failureRetryAfter(ev, now)
+		}
+		return kind, message, action, retryable, retryAfter
 	}
-	return "unknown", "", "", false
+	return "unknown", "", "", false, 0
+}
+
+// failureRetryAfter reads a session_error's retry_at (which the engine
+// records with retry_after_ms) as a wait from now, plus loopRetrySlack.
+func failureRetryAfter(ev event.Event, now time.Time) time.Duration {
+	at, err := time.Parse(time.RFC3339, strField(ev, "retry_at"))
+	if err != nil || !at.After(now) {
+		return 0
+	}
+	return at.Sub(now) + loopRetrySlack
 }
 
 func loopFailureReport(kind, message, action string) string {
