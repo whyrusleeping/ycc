@@ -142,6 +142,7 @@ func newRootCommand(a *app) *cli.Command {
 			a.exportCommand(),
 			tokenCommand(),
 			a.loginCommand(),
+			a.subscriptionCommand(),
 			daemonCommand(daemon.Serve),
 		},
 	}

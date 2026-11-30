@@ -34,10 +34,12 @@ import (
 //
 // Credentials land in the machine-local secrets store (never in ycc.toml)
 // under ANTHROPIC_OAUTH / OPENAI_OAUTH / GOOGLE_OAUTH; a model opts in with `auth = "oauth"`
-// in its [models.X] block. After a successful login the config is updated
-// automatically (see configureSubscriptionModel) so the subscription is usable
-// on the next `ycc` run without hand-editing ycc.toml. Logout = `ycc token rm
-// <KEY>`. Purely local; no daemon needed.
+// in its [models.X] block. Further Claude accounts (--account) land under
+// ANTHROPIC_OAUTH:<id> and join the subscription pool. After a successful
+// login the config is updated automatically (see configureSubscriptionModel)
+// so the subscription is usable on the next `ycc` run without hand-editing
+// ycc.toml. Logout = `ycc subscription rm <id>` or `ycc token rm <KEY>`.
+// Purely local; no daemon needed.
 func (a *app) loginCommand() *cli.Command {
 	return &cli.Command{
 		Name:      "login",
@@ -47,18 +49,26 @@ func (a *app) loginCommand() *cli.Command {
 			"used without an API key, and configures a matching `auth = \"oauth\"` model in\n" +
 			"ycc.toml (creating the config if needed) so it is ready on the next run.\n" +
 			"Credentials are stored in the machine-local secrets store (never in ycc.toml);\n" +
-			"remove them with `ycc token rm ANTHROPIC_OAUTH` / `ycc token rm OPENAI_OAUTH` /\n" +
-			"`ycc token rm GOOGLE_OAUTH`.\n\n" +
+			"remove them with `ycc subscription rm <id>`.\n\n" +
+			"Several Claude accounts can be pooled: `ycc login anthropic --account work --label \"Work Max\"`\n" +
+			"adds one beside the default account; sessions are spread across them round-robin.\n\n" +
 			"The google login is unofficial: it reuses the Antigravity CLI's OAuth client, which\n" +
 			"Google's terms forbid for third-party software, and Google has suspended accounts for it.",
+		Flags: []cli.Flag{
+			&cli.StringFlag{Name: "account", Usage: "Claude subscription account `id` to log into (default: \"default\")"},
+			&cli.StringFlag{Name: "label", Usage: "display `name` for the Claude account"},
+		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
 			provider := cmd.Args().First()
 			if provider == "" {
 				provider = "anthropic"
 			}
+			if provider != "anthropic" && (cmd.IsSet("account") || cmd.IsSet("label")) {
+				return fmt.Errorf("--account and --label apply only to `ycc login anthropic`")
+			}
 			switch provider {
 			case "anthropic":
-				return a.loginAnthropic(ctx)
+				return a.loginAnthropic(ctx, cmd.String("account"), strings.TrimSpace(cmd.String("label")))
 			case "openai":
 				return a.loginOpenAI(ctx)
 			case "google":
@@ -70,7 +80,11 @@ func (a *app) loginCommand() *cli.Command {
 	}
 }
 
-func (a *app) loginAnthropic(ctx context.Context) error {
+func (a *app) loginAnthropic(ctx context.Context, accountID, label string) error {
+	accountID, err := anthropicauth.NormalizeAccountID(accountID)
+	if err != nil {
+		return err
+	}
 	pkce, err := anthropicauth.NewPKCE()
 	if err != nil {
 		return fmt.Errorf("generating PKCE challenge: %w", err)
@@ -95,12 +109,25 @@ func (a *app) loginAnthropic(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("exchanging code: %w", err)
 	}
-	if err := anthropicauth.Save(creds); err != nil {
+	if err := anthropicauth.SaveAccount(accountID, creds); err != nil {
 		return fmt.Errorf("storing credentials: %w", err)
 	}
-	fmt.Printf("Logged in. Access token valid until %s (auto-refreshed after that).\n",
-		time.Unix(creds.ExpiresAt, 0).Format(time.RFC1123))
+	who := fmt.Sprintf("Claude account %q", accountID)
+	if label != "" {
+		who += " (" + label + ")"
+	}
+	if creds.Email != "" {
+		who += ", " + creds.Email
+	}
+	fmt.Printf("Logged in to %s. Access token valid until %s (auto-refreshed after that).\n",
+		who, time.Unix(creds.ExpiresAt, 0).Format(time.RFC1123))
+	if other := anthropicauth.DuplicateOf(accountID, creds); other != "" {
+		fmt.Printf("Warning: this appears to be the same Claude account already connected as %q; both share one usage allowance.\n", other)
+	}
 	a.configureSubscriptionModel("anthropic")
+	if accountID != anthropicauth.DefaultAccountID || label != "" {
+		a.recordSubscriptionAccount("anthropic", accountID, label)
+	}
 	return nil
 }
 
@@ -215,38 +242,11 @@ func (a *app) configureSubscriptionModel(backend string) {
 	manual := func() {
 		fmt.Printf("Enable it on a model in ycc.toml with:  auth = \"oauth\"   (%s backend)\n", backend)
 	}
-	path := a.configPath
-	if path == "" {
-		path = daemon.DiscoverConfig(a.workspace)
-	}
-	var cfg *config.Config
-	created := false
-	switch {
-	case path == "":
-		// No config anywhere: create one in the user config dir, the second
-		// place DiscoverConfig looks.
-		p, err := daemon.UserConfigPath()
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "ycc: cannot resolve config path: %v\n", err)
-			manual()
-			return
-		}
-		path, created = p, true
-		cfg = &config.Config{MaxTokens: config.DefaultMaxTokens}
-	default:
-		if _, err := os.Stat(path); err != nil {
-			// An explicit --config pointing at a file that does not exist yet.
-			created = true
-			cfg = &config.Config{MaxTokens: config.DefaultMaxTokens}
-			break
-		}
-		var err error
-		cfg, err = config.Load(path)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "ycc: cannot update %s: %v\n", path, err)
-			manual()
-			return
-		}
+	path, cfg, created, err := a.loginConfig()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "ycc: %v\n", err)
+		manual()
+		return
 	}
 	name, added, err := config.EnsureSubscriptionModel(cfg, backend)
 	if err != nil {
@@ -272,6 +272,66 @@ func (a *app) configureSubscriptionModel(backend string) {
 	// A running daemon read its config at startup and would keep (and on its
 	// next settings change, rewrite) the old one.
 	fmt.Println("If a ycc daemon is already running, restart it to use the new model.")
+}
+
+// loginConfig returns the config a login updates: the discovered (or
+// --config) file, or a fresh config to create in the user config dir when
+// there is none.
+func (a *app) loginConfig() (path string, cfg *config.Config, created bool, err error) {
+	path = a.configPath
+	if path == "" {
+		path = daemon.DiscoverConfig(a.workspace)
+	}
+	if path == "" {
+		// No config anywhere: create one in the user config dir, the second
+		// place DiscoverConfig looks.
+		p, err := daemon.UserConfigPath()
+		if err != nil {
+			return "", nil, false, fmt.Errorf("cannot resolve config path: %w", err)
+		}
+		return p, &config.Config{MaxTokens: config.DefaultMaxTokens}, true, nil
+	}
+	if _, err := os.Stat(path); err != nil {
+		// An explicit --config pointing at a file that does not exist yet.
+		return path, &config.Config{MaxTokens: config.DefaultMaxTokens}, true, nil
+	}
+	cfg, err = config.Load(path)
+	if err != nil {
+		return "", nil, false, fmt.Errorf("cannot update %s: %w", path, err)
+	}
+	return path, cfg, false, nil
+}
+
+// recordSubscriptionAccount saves a logged-in account's
+// [subscriptions.<provider>.<id>] entry, keeping its existing bounds and
+// enabled state; an empty label keeps the existing one. Best-effort, like
+// configureSubscriptionModel.
+func (a *app) recordSubscriptionAccount(provider, id, label string) {
+	path, cfg, created, err := a.loginConfig()
+	if err == nil && created {
+		err = fmt.Errorf("no config at %s", path)
+	}
+	if err == nil {
+		acct := cfg.Subscriptions[provider][id]
+		if label != "" {
+			acct.Label = label
+		}
+		if cfg.Subscriptions == nil {
+			cfg.Subscriptions = map[string]map[string]config.SubscriptionAccount{}
+		}
+		if cfg.Subscriptions[provider] == nil {
+			cfg.Subscriptions[provider] = map[string]config.SubscriptionAccount{}
+		}
+		cfg.Subscriptions[provider][id] = acct
+		err = config.Save(path, cfg)
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "ycc: cannot record the account in ycc.toml: %v\n", err)
+		fmt.Printf("Add it by hand under [subscriptions.%s.%s].\n", provider, id)
+		return
+	}
+	fmt.Printf("Recorded [subscriptions.%s.%s] in %s.\n", provider, id, path)
+	fmt.Println("A running ycc daemon uses the new login right away; restart it to pick up the ycc.toml entry.")
 }
 
 // openBrowser makes a best-effort attempt to open url in the user's browser;

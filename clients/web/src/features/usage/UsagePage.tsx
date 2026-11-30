@@ -23,10 +23,12 @@ import {
   WEEKDAYS,
   USAGE_DIMS,
   accountBadge,
+  accountTitle,
   anyPartial,
   budgetRows,
   buildHeatmap,
   buildTimeline,
+  capMarks,
   capitalize,
   cellLabel,
   commas,
@@ -36,6 +38,7 @@ import {
   heatLabel,
   heatValue,
   parseUsageQuery,
+  poolBadge,
   rangeError,
   resetText,
   resolveRange,
@@ -635,13 +638,22 @@ function SubscriptionAllowance({ accounts, loading }: { accounts?: SubscriptionU
       )}
       {accounts?.map((a) => {
         const badge = accountBadge(a);
+        const pool = poolBadge(a);
+        const title = accountTitle(a);
         return (
-          <div key={a.provider} className="sub-account">
+          <div key={`${a.provider}:${a.accountId || "default"}`} className="sub-account">
             <div className="sub-head">
-              <strong>{capitalize(a.provider)}</strong>
+              <strong>{title}</strong>
               {a.plan && <span className="muted">{capitalize(a.plan)}</span>}
               {badge && <span className={`tag${badge.tone === "warn" ? " warn" : ""}`}>{badge.label}</span>}
+              {pool && <span className={`tag${pool.tone === "muted" ? "" : ` ${pool.tone}`}`}>{pool.label}</span>}
+              {a.activeLeases > 0 && (
+                <span className="muted small">
+                  {a.activeLeases} {a.activeLeases === 1 ? "session" : "sessions"}
+                </span>
+              )}
             </div>
+            {a.email && <div className="muted small">{a.email}</div>}
             {a.models.length > 0 && <div className="muted small">Models: {a.models.join(", ")}</div>}
             {a.windows.length === 0 ? (
               <div className="muted small">{a.message || "Allowance unavailable"}</div>
@@ -649,6 +661,7 @@ function SubscriptionAllowance({ accounts, loading }: { accounts?: SubscriptionU
               a.windows.map((w) => {
                 const pct = windowPercent(w);
                 const reset = resetText(w.resetsAtUnix);
+                const caps = capMarks(a, w);
                 return (
                   <div key={w.id || w.label} className={`sub-window tone-${windowTone(w)}`}>
                     <div className="sub-window-head small">
@@ -661,13 +674,16 @@ function SubscriptionAllowance({ accounts, loading }: { accounts?: SubscriptionU
                       aria-valuemin={0}
                       aria-valuemax={100}
                       aria-valuenow={Math.round(pct)}
-                      aria-label={`${capitalize(a.provider)} ${w.label}`}
+                      aria-label={`${title} ${w.label}${caps ? ` (${caps.legend})` : ""}`}
                     >
                       <div className="gauge-fill" style={{ width: `${pct}%` }} />
+                      {caps?.soft ? <div className="gauge-mark soft" style={{ left: `${caps.soft}%` }} title={`Soft cap ${caps.soft}%`} /> : null}
+                      {caps?.hard ? <div className="gauge-mark hard" style={{ left: `${caps.hard}%` }} title={`Hard cap ${caps.hard}%`} /> : null}
                     </div>
-                    {reset && (
-                      <div className="muted small" title={new Date(Number(w.resetsAtUnix) * 1000).toLocaleString()}>
-                        {reset}
+                    {(reset || caps) && (
+                      <div className="sub-window-foot muted small">
+                        {reset && <span title={new Date(Number(w.resetsAtUnix) * 1000).toLocaleString()}>{reset}</span>}
+                        {caps && <span className="sub-caps">{caps.legend}</span>}
                       </div>
                     )}
                   </div>

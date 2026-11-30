@@ -989,6 +989,10 @@ message ModelConfig {
   // override; a present message with no levels clears it (the backend default
   // applies). GetModelConfig sets it only when an override is stored.
   ThinkingLevelList thinking_levels = 16;
+  // Subscription account id an auth = "oauth" model is pinned to instead of
+  // drawing from its provider's pool. Omission preserves the stored pin; an
+  // explicit empty string clears it.
+  optional string subscription = 17;
 }
 message ThinkingLevelList {
   repeated string levels = 1; // off | low | medium | high | xhigh | max
@@ -1367,7 +1371,13 @@ message GetUsageHoursResponse {
 // Daemon-owned Anthropic subscription login. These authenticated RPCs are
 // deliberately separate from sessions: never record their payloads in event logs.
 // One pending attempt per daemon; beginning again supersedes the previous attempt.
-message BeginAnthropicLoginRequest {}
+message BeginAnthropicLoginRequest {
+  // Target account slug. Empty means "default", or a new slug derived from
+  // label when add_account is set.
+  string account_id = 1;
+  string label = 2;      // optional display label saved on completion
+  bool add_account = 3;  // create a new named account rather than replace "default"
+}
 message BeginAnthropicLoginResponse {
   string attempt_id = 1;
   string authorization_url = 2; // sensitive, transient browser URL; do not log/cache
@@ -1378,7 +1388,12 @@ message CompleteAnthropicLoginRequest {
   string code = 2; // full code#state from the provider page; never log/echo
 }
 // Success means credentials were saved on the daemon, not that work was restarted.
-message CompleteAnthropicLoginResponse {}
+message CompleteAnthropicLoginResponse {
+  string account_id = 1; // saved account slug
+  string label = 2;      // display label
+  string email = 3;      // account email when the provider reported it
+  string warning = 4;    // non-fatal notice, e.g. the same Claude account is already connected
+}
 message CancelAnthropicLoginRequest { string attempt_id = 1; }
 message CancelAnthropicLoginResponse {}
 
@@ -1438,10 +1453,63 @@ message SubscriptionUsageAccount {
   string state = 5;           // fresh | stale | unavailable
   int64 fetched_at_unix = 6;
   string message = 7;         // sanitized availability/freshness note
+  string account_id = 8;          // stable account slug (e.g. "default", "work")
+  string label = 9;               // display label; empty means account_id
+  string email = 10;              // provider-reported account email, when known
+  double soft_limit = 11;         // 0 = unset; 1..100, % of the 7-day window; stops new assignments
+  double hard_limit = 12;         // 0 = unset; 1..100, % of the 7-day window; forces failover
+  string pool_status = 13;        // active | soft_limit | hard_limit | cooldown | auth_failed | disabled | no_credentials
+  int64 cooldown_until_unix = 14; // UTC Unix seconds while in cooldown; 0 otherwise
+  int32 active_leases = 15;       // live sessions and subagents assigned to this account
 }
 message GetSubscriptionUsageResponse {
   repeated SubscriptionUsageAccount accounts = 1;
 }
+
+// Subscription account management, provider-neutral. Only Anthropic stores
+// named accounts; ChatGPT and Google have at most "default". Accounts carry
+// non-secret metadata only.
+message SubscriptionAccount {
+  string provider = 1;        // anthropic | openai | gemini
+  string id = 2;              // stable slug (e.g. "default", "work")
+  string label = 3;           // optional display label
+  string email = 4;           // optional non-secret account email
+  string org_name = 5;        // optional non-secret organization name
+  bool has_credentials = 6;   // stored credentials exist
+  bool disabled = 7;          // excluded from the pool
+  double soft_limit = 8;      // 0 = unset; 1..100, % of the 7-day window
+  double hard_limit = 9;      // 0 = unset; 1..100, % of the 7-day window
+  string pool_status = 10;    // active | soft_limit | hard_limit | cooldown | auth_failed | disabled | no_credentials
+  string status_message = 11; // sanitized diagnostic note; never tokens
+  int64 cooldown_until_unix = 12;
+  int32 active_leases = 13;
+}
+message ListSubscriptionAccountsRequest {
+  string provider = 1; // empty = all providers, else anthropic | openai | gemini
+}
+message ListSubscriptionAccountsResponse {
+  repeated SubscriptionAccount accounts = 1;
+}
+// UpdateSubscriptionAccount changes an account's [subscriptions.<provider>.<id>]
+// entry in ycc.toml. Omitted fields keep their stored values.
+message UpdateSubscriptionAccountRequest {
+  string provider = 1;            // required
+  string id = 2;                  // required account slug
+  optional string label = 3;
+  optional bool disabled = 4;
+  optional double soft_limit = 5; // 0 clears; 1..100 sets
+  optional double hard_limit = 6; // 0 clears; 1..100 sets
+}
+message UpdateSubscriptionAccountResponse {
+  SubscriptionAccount account = 1;
+}
+// RemoveSubscriptionAccount deletes an account's stored credentials and its
+// ycc.toml entry.
+message RemoveSubscriptionAccountRequest {
+  string provider = 1; // required
+  string id = 2;       // required
+}
+message RemoveSubscriptionAccountResponse {}
 
 // Spend guard budget caps. GetBudget returns the
 // configured session and loop caps so the TUI work-loop driver can enforce the
@@ -2177,6 +2245,10 @@ service SessionService {
 
   // Best-effort provider-side subscription allowance.
   rpc GetSubscriptionUsage(GetSubscriptionUsageRequest) returns (GetSubscriptionUsageResponse);
+  // Subscription account management; credentials never cross the wire.
+  rpc ListSubscriptionAccounts(ListSubscriptionAccountsRequest) returns (ListSubscriptionAccountsResponse);
+  rpc UpdateSubscriptionAccount(UpdateSubscriptionAccountRequest) returns (UpdateSubscriptionAccountResponse);
+  rpc RemoveSubscriptionAccount(RemoveSubscriptionAccountRequest) returns (RemoveSubscriptionAccountResponse);
 
   // Spend guard: return the configured budget caps so the
   // TUI work-loop driver can enforce the per-loop-run cap client-side.

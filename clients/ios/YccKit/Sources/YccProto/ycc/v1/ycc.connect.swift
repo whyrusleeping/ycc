@@ -333,6 +333,16 @@ public protocol Ycc_V1_SessionServiceClientInterface: Sendable {
     @available(iOS 13, *)
     func `getSubscriptionUsage`(request: Ycc_V1_GetSubscriptionUsageRequest, headers: Connect.Headers) async -> ResponseMessage<Ycc_V1_GetSubscriptionUsageResponse>
 
+    /// Subscription account management; credentials never cross the wire.
+    @available(iOS 13, *)
+    func `listSubscriptionAccounts`(request: Ycc_V1_ListSubscriptionAccountsRequest, headers: Connect.Headers) async -> ResponseMessage<Ycc_V1_ListSubscriptionAccountsResponse>
+
+    @available(iOS 13, *)
+    func `updateSubscriptionAccount`(request: Ycc_V1_UpdateSubscriptionAccountRequest, headers: Connect.Headers) async -> ResponseMessage<Ycc_V1_UpdateSubscriptionAccountResponse>
+
+    @available(iOS 13, *)
+    func `removeSubscriptionAccount`(request: Ycc_V1_RemoveSubscriptionAccountRequest, headers: Connect.Headers) async -> ResponseMessage<Ycc_V1_RemoveSubscriptionAccountResponse>
+
     /// Spend guard: return the configured budget caps so the
     /// TUI work-loop driver can enforce the per-loop-run cap client-side.
     @available(iOS 13, *)
@@ -836,6 +846,21 @@ public final class Ycc_V1_SessionServiceClient: Ycc_V1_SessionServiceClientInter
     }
 
     @available(iOS 13, *)
+    public func `listSubscriptionAccounts`(request: Ycc_V1_ListSubscriptionAccountsRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Ycc_V1_ListSubscriptionAccountsResponse> {
+        return await self.client.unary(path: "/ycc.v1.SessionService/ListSubscriptionAccounts", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `updateSubscriptionAccount`(request: Ycc_V1_UpdateSubscriptionAccountRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Ycc_V1_UpdateSubscriptionAccountResponse> {
+        return await self.client.unary(path: "/ycc.v1.SessionService/UpdateSubscriptionAccount", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `removeSubscriptionAccount`(request: Ycc_V1_RemoveSubscriptionAccountRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Ycc_V1_RemoveSubscriptionAccountResponse> {
+        return await self.client.unary(path: "/ycc.v1.SessionService/RemoveSubscriptionAccount", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
     public func `getBudget`(request: Ycc_V1_GetBudgetRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Ycc_V1_GetBudgetResponse> {
         return await self.client.unary(path: "/ycc.v1.SessionService/GetBudget", idempotencyLevel: .unknown, request: request, headers: headers)
     }
@@ -1033,6 +1058,9 @@ public final class Ycc_V1_SessionServiceClient: Ycc_V1_SessionServiceClientInter
             public static let completeGoogleLogin = Connect.MethodSpec(name: "CompleteGoogleLogin", service: "ycc.v1.SessionService", type: .unary)
             public static let cancelGoogleLogin = Connect.MethodSpec(name: "CancelGoogleLogin", service: "ycc.v1.SessionService", type: .unary)
             public static let getSubscriptionUsage = Connect.MethodSpec(name: "GetSubscriptionUsage", service: "ycc.v1.SessionService", type: .unary)
+            public static let listSubscriptionAccounts = Connect.MethodSpec(name: "ListSubscriptionAccounts", service: "ycc.v1.SessionService", type: .unary)
+            public static let updateSubscriptionAccount = Connect.MethodSpec(name: "UpdateSubscriptionAccount", service: "ycc.v1.SessionService", type: .unary)
+            public static let removeSubscriptionAccount = Connect.MethodSpec(name: "RemoveSubscriptionAccount", service: "ycc.v1.SessionService", type: .unary)
             public static let getBudget = Connect.MethodSpec(name: "GetBudget", service: "ycc.v1.SessionService", type: .unary)
             public static let notify = Connect.MethodSpec(name: "Notify", service: "ycc.v1.SessionService", type: .unary)
             public static let getHealth = Connect.MethodSpec(name: "GetHealth", service: "ycc.v1.SessionService", type: .unary)

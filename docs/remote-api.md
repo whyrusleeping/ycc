@@ -95,8 +95,8 @@ All six unary RPCs use the daemon bearer token:
 
 | Method | Request | Response |
 |---|---|---|
-| `BeginAnthropicLogin` | `{}` | `attemptId`, `authorizationUrl`, `expiresAtUnix` |
-| `CompleteAnthropicLogin` | `attemptId`, `code` (full `code#state`) | `{}` after credentials are saved |
+| `BeginAnthropicLogin` | optional `accountId`, `label`, `addAccount` | `attemptId`, `authorizationUrl`, `expiresAtUnix` |
+| `CompleteAnthropicLogin` | `attemptId`, `code` (full `code#state`) | `accountId`, `label`, `email`, `warning` after credentials are saved |
 | `CancelAnthropicLogin` | `attemptId` | `{}` |
 | `BeginOpenAILogin` | `{}` | `attemptId`, `authorizationUrl`, `expiresAtUnix` |
 | `CompleteOpenAILogin` | `attemptId`, `callback` (redirect URL or query with code and state) | `{}` after credentials are saved |
@@ -124,6 +124,21 @@ Claude login switches it to OAuth; ChatGPT login replaces the fallback `claude` 
 with an `openai` OAuth model named `chatgpt`, using the default Codex model, and points
 all roles at it. Adoption is persisted, rolling back in memory on persistence failure.
 Login never changes loop state; the user explicitly restarts work when ready.
+
+A Claude login targets one account of the daemon's subscription pool: an empty
+request replaces the `default` account, `accountId` names (or reconnects) a named
+account, and `addAccount` creates a new one whose id is derived from `label`. A
+non-default account or a label is recorded under `[subscriptions.anthropic.<id>]`,
+keeping existing limits. `warning` reports, without failing, that another stored
+account is logged into the same Claude account.
+
+`ListSubscriptionAccounts` (`provider`, empty for all), `UpdateSubscriptionAccount`
+(`provider`, `id`, and any of `label`, `disabled`, `softLimit`, `hardLimit`; omitted
+fields keep their values, a limit of 0 clears it) and `RemoveSubscriptionAccount`
+(`provider`, `id`; deletes the stored login and the `ycc.toml` entry) manage accounts.
+Accounts carry only non-secret metadata plus live `poolStatus`, `cooldownUntilUnix`
+and `activeLeases`. `GetSubscriptionUsage` returns one entry per account, with the same
+limits and pool status.
 
 ### Latency diagnostics
 

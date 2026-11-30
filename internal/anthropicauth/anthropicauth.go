@@ -393,6 +393,25 @@ func ListAccounts() []string {
 // HasAnyCredentials reports whether any account has stored credentials.
 func HasAnyCredentials() bool { return len(ListAccounts()) > 0 }
 
+// DuplicateOf returns another stored account whose login is to the same
+// Claude account as c (matched by account UUID or email), or "" if none.
+func DuplicateOf(accountID string, c *Credentials) string {
+	for _, other := range ListAccounts() {
+		if other == accountID {
+			continue
+		}
+		o, ok := LoadAccount(other)
+		if !ok {
+			continue
+		}
+		if c.AccountUUID != "" && o.AccountUUID == c.AccountUUID ||
+			c.Email != "" && strings.EqualFold(o.Email, c.Email) {
+			return other
+		}
+	}
+	return ""
+}
+
 // FirstAvailableToken returns a live token from the first account (in
 // ListAccounts order) that can supply one, for account-agnostic callers such
 // as model discovery.

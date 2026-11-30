@@ -115,7 +115,7 @@ export function GetStarted() {
               <div className="get-started-option">
                 <strong>Claude Pro or Max subscription</strong>
                 <span className="muted small">Sign in from here; the daemon keeps the login.</span>
-                <button type="button" className="btn primary small" data-track="get_started.connect_claude" onClick={openAnthropicLogin}>
+                <button type="button" className="btn primary small" data-track="get_started.connect_claude" onClick={() => openAnthropicLogin()}>
                   Connect Claude…
                 </button>
               </div>

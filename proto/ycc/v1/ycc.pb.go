@@ -8113,8 +8113,12 @@ type ModelConfig struct {
 	// override; a present message with no levels clears it (the backend default
 	// applies). GetModelConfig sets it only when an override is stored.
 	ThinkingLevels *ThinkingLevelList `protobuf:"bytes,16,opt,name=thinking_levels,json=thinkingLevels,proto3" json:"thinking_levels,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Subscription account id an auth = "oauth" model is pinned to instead of
+	// drawing from its provider's pool. Omission preserves the stored pin; an
+	// explicit empty string clears it.
+	Subscription  *string `protobuf:"bytes,17,opt,name=subscription,proto3,oneof" json:"subscription,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ModelConfig) Reset() {
@@ -8257,6 +8261,13 @@ func (x *ModelConfig) GetThinkingLevels() *ThinkingLevelList {
 		return x.ThinkingLevels
 	}
 	return nil
+}
+
+func (x *ModelConfig) GetSubscription() string {
+	if x != nil && x.Subscription != nil {
+		return *x.Subscription
+	}
+	return ""
 }
 
 type ThinkingLevelList struct {
@@ -11689,7 +11700,12 @@ func (x *GetUsageHoursResponse) GetWorkspace() string {
 // deliberately separate from sessions: never record their payloads in event logs.
 // One pending attempt per daemon; beginning again supersedes the previous attempt.
 type BeginAnthropicLoginRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Target account slug. Empty means "default", or a new slug derived from
+	// label when add_account is set.
+	AccountId     string `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	Label         string `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`                              // optional display label saved on completion
+	AddAccount    bool   `protobuf:"varint,3,opt,name=add_account,json=addAccount,proto3" json:"add_account,omitempty"` // create a new named account rather than replace "default"
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -11722,6 +11738,27 @@ func (x *BeginAnthropicLoginRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use BeginAnthropicLoginRequest.ProtoReflect.Descriptor instead.
 func (*BeginAnthropicLoginRequest) Descriptor() ([]byte, []int) {
 	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{177}
+}
+
+func (x *BeginAnthropicLoginRequest) GetAccountId() string {
+	if x != nil {
+		return x.AccountId
+	}
+	return ""
+}
+
+func (x *BeginAnthropicLoginRequest) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
+}
+
+func (x *BeginAnthropicLoginRequest) GetAddAccount() bool {
+	if x != nil {
+		return x.AddAccount
+	}
+	return false
 }
 
 type BeginAnthropicLoginResponse struct {
@@ -11839,6 +11876,10 @@ func (x *CompleteAnthropicLoginRequest) GetCode() string {
 // Success means credentials were saved on the daemon, not that work was restarted.
 type CompleteAnthropicLoginResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
+	AccountId     string                 `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"` // saved account slug
+	Label         string                 `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`                          // display label
+	Email         string                 `protobuf:"bytes,3,opt,name=email,proto3" json:"email,omitempty"`                          // account email when the provider reported it
+	Warning       string                 `protobuf:"bytes,4,opt,name=warning,proto3" json:"warning,omitempty"`                      // non-fatal notice, e.g. the same Claude account is already connected
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -11871,6 +11912,34 @@ func (x *CompleteAnthropicLoginResponse) ProtoReflect() protoreflect.Message {
 // Deprecated: Use CompleteAnthropicLoginResponse.ProtoReflect.Descriptor instead.
 func (*CompleteAnthropicLoginResponse) Descriptor() ([]byte, []int) {
 	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{180}
+}
+
+func (x *CompleteAnthropicLoginResponse) GetAccountId() string {
+	if x != nil {
+		return x.AccountId
+	}
+	return ""
+}
+
+func (x *CompleteAnthropicLoginResponse) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
+}
+
+func (x *CompleteAnthropicLoginResponse) GetEmail() string {
+	if x != nil {
+		return x.Email
+	}
+	return ""
+}
+
+func (x *CompleteAnthropicLoginResponse) GetWarning() string {
+	if x != nil {
+		return x.Warning
+	}
+	return ""
 }
 
 type CancelAnthropicLoginRequest struct {
@@ -12618,16 +12687,24 @@ func (x *SubscriptionUsageWindow) GetWindowSeconds() int64 {
 }
 
 type SubscriptionUsageAccount struct {
-	state         protoimpl.MessageState     `protogen:"open.v1"`
-	Provider      string                     `protobuf:"bytes,1,opt,name=provider,proto3" json:"provider,omitempty"` // anthropic | openai
-	Plan          string                     `protobuf:"bytes,2,opt,name=plan,proto3" json:"plan,omitempty"`         // provider plan label when reported
-	Models        []string                   `protobuf:"bytes,3,rep,name=models,proto3" json:"models,omitempty"`     // configured logical models sharing this account
-	Windows       []*SubscriptionUsageWindow `protobuf:"bytes,4,rep,name=windows,proto3" json:"windows,omitempty"`
-	State         string                     `protobuf:"bytes,5,opt,name=state,proto3" json:"state,omitempty"` // fresh | stale | unavailable
-	FetchedAtUnix int64                      `protobuf:"varint,6,opt,name=fetched_at_unix,json=fetchedAtUnix,proto3" json:"fetched_at_unix,omitempty"`
-	Message       string                     `protobuf:"bytes,7,opt,name=message,proto3" json:"message,omitempty"` // sanitized availability/freshness note
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state             protoimpl.MessageState     `protogen:"open.v1"`
+	Provider          string                     `protobuf:"bytes,1,opt,name=provider,proto3" json:"provider,omitempty"` // anthropic | openai
+	Plan              string                     `protobuf:"bytes,2,opt,name=plan,proto3" json:"plan,omitempty"`         // provider plan label when reported
+	Models            []string                   `protobuf:"bytes,3,rep,name=models,proto3" json:"models,omitempty"`     // configured logical models sharing this account
+	Windows           []*SubscriptionUsageWindow `protobuf:"bytes,4,rep,name=windows,proto3" json:"windows,omitempty"`
+	State             string                     `protobuf:"bytes,5,opt,name=state,proto3" json:"state,omitempty"` // fresh | stale | unavailable
+	FetchedAtUnix     int64                      `protobuf:"varint,6,opt,name=fetched_at_unix,json=fetchedAtUnix,proto3" json:"fetched_at_unix,omitempty"`
+	Message           string                     `protobuf:"bytes,7,opt,name=message,proto3" json:"message,omitempty"`                                                  // sanitized availability/freshness note
+	AccountId         string                     `protobuf:"bytes,8,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`                             // stable account slug (e.g. "default", "work")
+	Label             string                     `protobuf:"bytes,9,opt,name=label,proto3" json:"label,omitempty"`                                                      // display label; empty means account_id
+	Email             string                     `protobuf:"bytes,10,opt,name=email,proto3" json:"email,omitempty"`                                                     // provider-reported account email, when known
+	SoftLimit         float64                    `protobuf:"fixed64,11,opt,name=soft_limit,json=softLimit,proto3" json:"soft_limit,omitempty"`                          // 0 = unset; 1..100, % of the 7-day window; stops new assignments
+	HardLimit         float64                    `protobuf:"fixed64,12,opt,name=hard_limit,json=hardLimit,proto3" json:"hard_limit,omitempty"`                          // 0 = unset; 1..100, % of the 7-day window; forces failover
+	PoolStatus        string                     `protobuf:"bytes,13,opt,name=pool_status,json=poolStatus,proto3" json:"pool_status,omitempty"`                         // active | soft_limit | hard_limit | cooldown | auth_failed | disabled | no_credentials
+	CooldownUntilUnix int64                      `protobuf:"varint,14,opt,name=cooldown_until_unix,json=cooldownUntilUnix,proto3" json:"cooldown_until_unix,omitempty"` // UTC Unix seconds while in cooldown; 0 otherwise
+	ActiveLeases      int32                      `protobuf:"varint,15,opt,name=active_leases,json=activeLeases,proto3" json:"active_leases,omitempty"`                  // live sessions and subagents assigned to this account
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *SubscriptionUsageAccount) Reset() {
@@ -12709,6 +12786,62 @@ func (x *SubscriptionUsageAccount) GetMessage() string {
 	return ""
 }
 
+func (x *SubscriptionUsageAccount) GetAccountId() string {
+	if x != nil {
+		return x.AccountId
+	}
+	return ""
+}
+
+func (x *SubscriptionUsageAccount) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
+}
+
+func (x *SubscriptionUsageAccount) GetEmail() string {
+	if x != nil {
+		return x.Email
+	}
+	return ""
+}
+
+func (x *SubscriptionUsageAccount) GetSoftLimit() float64 {
+	if x != nil {
+		return x.SoftLimit
+	}
+	return 0
+}
+
+func (x *SubscriptionUsageAccount) GetHardLimit() float64 {
+	if x != nil {
+		return x.HardLimit
+	}
+	return 0
+}
+
+func (x *SubscriptionUsageAccount) GetPoolStatus() string {
+	if x != nil {
+		return x.PoolStatus
+	}
+	return ""
+}
+
+func (x *SubscriptionUsageAccount) GetCooldownUntilUnix() int64 {
+	if x != nil {
+		return x.CooldownUntilUnix
+	}
+	return 0
+}
+
+func (x *SubscriptionUsageAccount) GetActiveLeases() int32 {
+	if x != nil {
+		return x.ActiveLeases
+	}
+	return 0
+}
+
 type GetSubscriptionUsageResponse struct {
 	state         protoimpl.MessageState      `protogen:"open.v1"`
 	Accounts      []*SubscriptionUsageAccount `protobuf:"bytes,1,rep,name=accounts,proto3" json:"accounts,omitempty"`
@@ -12753,6 +12886,457 @@ func (x *GetSubscriptionUsageResponse) GetAccounts() []*SubscriptionUsageAccount
 	return nil
 }
 
+// Subscription account management, provider-neutral. Only Anthropic stores
+// named accounts; ChatGPT and Google have at most "default". Accounts carry
+// non-secret metadata only.
+type SubscriptionAccount struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	Provider          string                 `protobuf:"bytes,1,opt,name=provider,proto3" json:"provider,omitempty"`                                    // anthropic | openai | gemini
+	Id                string                 `protobuf:"bytes,2,opt,name=id,proto3" json:"id,omitempty"`                                                // stable slug (e.g. "default", "work")
+	Label             string                 `protobuf:"bytes,3,opt,name=label,proto3" json:"label,omitempty"`                                          // optional display label
+	Email             string                 `protobuf:"bytes,4,opt,name=email,proto3" json:"email,omitempty"`                                          // optional non-secret account email
+	OrgName           string                 `protobuf:"bytes,5,opt,name=org_name,json=orgName,proto3" json:"org_name,omitempty"`                       // optional non-secret organization name
+	HasCredentials    bool                   `protobuf:"varint,6,opt,name=has_credentials,json=hasCredentials,proto3" json:"has_credentials,omitempty"` // stored credentials exist
+	Disabled          bool                   `protobuf:"varint,7,opt,name=disabled,proto3" json:"disabled,omitempty"`                                   // excluded from the pool
+	SoftLimit         float64                `protobuf:"fixed64,8,opt,name=soft_limit,json=softLimit,proto3" json:"soft_limit,omitempty"`               // 0 = unset; 1..100, % of the 7-day window
+	HardLimit         float64                `protobuf:"fixed64,9,opt,name=hard_limit,json=hardLimit,proto3" json:"hard_limit,omitempty"`               // 0 = unset; 1..100, % of the 7-day window
+	PoolStatus        string                 `protobuf:"bytes,10,opt,name=pool_status,json=poolStatus,proto3" json:"pool_status,omitempty"`             // active | soft_limit | hard_limit | cooldown | auth_failed | disabled | no_credentials
+	StatusMessage     string                 `protobuf:"bytes,11,opt,name=status_message,json=statusMessage,proto3" json:"status_message,omitempty"`    // sanitized diagnostic note; never tokens
+	CooldownUntilUnix int64                  `protobuf:"varint,12,opt,name=cooldown_until_unix,json=cooldownUntilUnix,proto3" json:"cooldown_until_unix,omitempty"`
+	ActiveLeases      int32                  `protobuf:"varint,13,opt,name=active_leases,json=activeLeases,proto3" json:"active_leases,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *SubscriptionAccount) Reset() {
+	*x = SubscriptionAccount{}
+	mi := &file_ycc_v1_ycc_proto_msgTypes[199]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SubscriptionAccount) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SubscriptionAccount) ProtoMessage() {}
+
+func (x *SubscriptionAccount) ProtoReflect() protoreflect.Message {
+	mi := &file_ycc_v1_ycc_proto_msgTypes[199]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SubscriptionAccount.ProtoReflect.Descriptor instead.
+func (*SubscriptionAccount) Descriptor() ([]byte, []int) {
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{199}
+}
+
+func (x *SubscriptionAccount) GetProvider() string {
+	if x != nil {
+		return x.Provider
+	}
+	return ""
+}
+
+func (x *SubscriptionAccount) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *SubscriptionAccount) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
+}
+
+func (x *SubscriptionAccount) GetEmail() string {
+	if x != nil {
+		return x.Email
+	}
+	return ""
+}
+
+func (x *SubscriptionAccount) GetOrgName() string {
+	if x != nil {
+		return x.OrgName
+	}
+	return ""
+}
+
+func (x *SubscriptionAccount) GetHasCredentials() bool {
+	if x != nil {
+		return x.HasCredentials
+	}
+	return false
+}
+
+func (x *SubscriptionAccount) GetDisabled() bool {
+	if x != nil {
+		return x.Disabled
+	}
+	return false
+}
+
+func (x *SubscriptionAccount) GetSoftLimit() float64 {
+	if x != nil {
+		return x.SoftLimit
+	}
+	return 0
+}
+
+func (x *SubscriptionAccount) GetHardLimit() float64 {
+	if x != nil {
+		return x.HardLimit
+	}
+	return 0
+}
+
+func (x *SubscriptionAccount) GetPoolStatus() string {
+	if x != nil {
+		return x.PoolStatus
+	}
+	return ""
+}
+
+func (x *SubscriptionAccount) GetStatusMessage() string {
+	if x != nil {
+		return x.StatusMessage
+	}
+	return ""
+}
+
+func (x *SubscriptionAccount) GetCooldownUntilUnix() int64 {
+	if x != nil {
+		return x.CooldownUntilUnix
+	}
+	return 0
+}
+
+func (x *SubscriptionAccount) GetActiveLeases() int32 {
+	if x != nil {
+		return x.ActiveLeases
+	}
+	return 0
+}
+
+type ListSubscriptionAccountsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Provider      string                 `protobuf:"bytes,1,opt,name=provider,proto3" json:"provider,omitempty"` // empty = all providers, else anthropic | openai | gemini
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListSubscriptionAccountsRequest) Reset() {
+	*x = ListSubscriptionAccountsRequest{}
+	mi := &file_ycc_v1_ycc_proto_msgTypes[200]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListSubscriptionAccountsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListSubscriptionAccountsRequest) ProtoMessage() {}
+
+func (x *ListSubscriptionAccountsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_ycc_v1_ycc_proto_msgTypes[200]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListSubscriptionAccountsRequest.ProtoReflect.Descriptor instead.
+func (*ListSubscriptionAccountsRequest) Descriptor() ([]byte, []int) {
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{200}
+}
+
+func (x *ListSubscriptionAccountsRequest) GetProvider() string {
+	if x != nil {
+		return x.Provider
+	}
+	return ""
+}
+
+type ListSubscriptionAccountsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Accounts      []*SubscriptionAccount `protobuf:"bytes,1,rep,name=accounts,proto3" json:"accounts,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListSubscriptionAccountsResponse) Reset() {
+	*x = ListSubscriptionAccountsResponse{}
+	mi := &file_ycc_v1_ycc_proto_msgTypes[201]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListSubscriptionAccountsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListSubscriptionAccountsResponse) ProtoMessage() {}
+
+func (x *ListSubscriptionAccountsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_ycc_v1_ycc_proto_msgTypes[201]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListSubscriptionAccountsResponse.ProtoReflect.Descriptor instead.
+func (*ListSubscriptionAccountsResponse) Descriptor() ([]byte, []int) {
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{201}
+}
+
+func (x *ListSubscriptionAccountsResponse) GetAccounts() []*SubscriptionAccount {
+	if x != nil {
+		return x.Accounts
+	}
+	return nil
+}
+
+// UpdateSubscriptionAccount changes an account's [subscriptions.<provider>.<id>]
+// entry in ycc.toml. Omitted fields keep their stored values.
+type UpdateSubscriptionAccountRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Provider      string                 `protobuf:"bytes,1,opt,name=provider,proto3" json:"provider,omitempty"` // required
+	Id            string                 `protobuf:"bytes,2,opt,name=id,proto3" json:"id,omitempty"`             // required account slug
+	Label         *string                `protobuf:"bytes,3,opt,name=label,proto3,oneof" json:"label,omitempty"`
+	Disabled      *bool                  `protobuf:"varint,4,opt,name=disabled,proto3,oneof" json:"disabled,omitempty"`
+	SoftLimit     *float64               `protobuf:"fixed64,5,opt,name=soft_limit,json=softLimit,proto3,oneof" json:"soft_limit,omitempty"` // 0 clears; 1..100 sets
+	HardLimit     *float64               `protobuf:"fixed64,6,opt,name=hard_limit,json=hardLimit,proto3,oneof" json:"hard_limit,omitempty"` // 0 clears; 1..100 sets
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpdateSubscriptionAccountRequest) Reset() {
+	*x = UpdateSubscriptionAccountRequest{}
+	mi := &file_ycc_v1_ycc_proto_msgTypes[202]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateSubscriptionAccountRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateSubscriptionAccountRequest) ProtoMessage() {}
+
+func (x *UpdateSubscriptionAccountRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_ycc_v1_ycc_proto_msgTypes[202]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateSubscriptionAccountRequest.ProtoReflect.Descriptor instead.
+func (*UpdateSubscriptionAccountRequest) Descriptor() ([]byte, []int) {
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{202}
+}
+
+func (x *UpdateSubscriptionAccountRequest) GetProvider() string {
+	if x != nil {
+		return x.Provider
+	}
+	return ""
+}
+
+func (x *UpdateSubscriptionAccountRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *UpdateSubscriptionAccountRequest) GetLabel() string {
+	if x != nil && x.Label != nil {
+		return *x.Label
+	}
+	return ""
+}
+
+func (x *UpdateSubscriptionAccountRequest) GetDisabled() bool {
+	if x != nil && x.Disabled != nil {
+		return *x.Disabled
+	}
+	return false
+}
+
+func (x *UpdateSubscriptionAccountRequest) GetSoftLimit() float64 {
+	if x != nil && x.SoftLimit != nil {
+		return *x.SoftLimit
+	}
+	return 0
+}
+
+func (x *UpdateSubscriptionAccountRequest) GetHardLimit() float64 {
+	if x != nil && x.HardLimit != nil {
+		return *x.HardLimit
+	}
+	return 0
+}
+
+type UpdateSubscriptionAccountResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Account       *SubscriptionAccount   `protobuf:"bytes,1,opt,name=account,proto3" json:"account,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpdateSubscriptionAccountResponse) Reset() {
+	*x = UpdateSubscriptionAccountResponse{}
+	mi := &file_ycc_v1_ycc_proto_msgTypes[203]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateSubscriptionAccountResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateSubscriptionAccountResponse) ProtoMessage() {}
+
+func (x *UpdateSubscriptionAccountResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_ycc_v1_ycc_proto_msgTypes[203]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateSubscriptionAccountResponse.ProtoReflect.Descriptor instead.
+func (*UpdateSubscriptionAccountResponse) Descriptor() ([]byte, []int) {
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{203}
+}
+
+func (x *UpdateSubscriptionAccountResponse) GetAccount() *SubscriptionAccount {
+	if x != nil {
+		return x.Account
+	}
+	return nil
+}
+
+// RemoveSubscriptionAccount deletes an account's stored credentials and its
+// ycc.toml entry.
+type RemoveSubscriptionAccountRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Provider      string                 `protobuf:"bytes,1,opt,name=provider,proto3" json:"provider,omitempty"` // required
+	Id            string                 `protobuf:"bytes,2,opt,name=id,proto3" json:"id,omitempty"`             // required
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RemoveSubscriptionAccountRequest) Reset() {
+	*x = RemoveSubscriptionAccountRequest{}
+	mi := &file_ycc_v1_ycc_proto_msgTypes[204]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RemoveSubscriptionAccountRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RemoveSubscriptionAccountRequest) ProtoMessage() {}
+
+func (x *RemoveSubscriptionAccountRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_ycc_v1_ycc_proto_msgTypes[204]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RemoveSubscriptionAccountRequest.ProtoReflect.Descriptor instead.
+func (*RemoveSubscriptionAccountRequest) Descriptor() ([]byte, []int) {
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{204}
+}
+
+func (x *RemoveSubscriptionAccountRequest) GetProvider() string {
+	if x != nil {
+		return x.Provider
+	}
+	return ""
+}
+
+func (x *RemoveSubscriptionAccountRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+type RemoveSubscriptionAccountResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RemoveSubscriptionAccountResponse) Reset() {
+	*x = RemoveSubscriptionAccountResponse{}
+	mi := &file_ycc_v1_ycc_proto_msgTypes[205]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RemoveSubscriptionAccountResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RemoveSubscriptionAccountResponse) ProtoMessage() {}
+
+func (x *RemoveSubscriptionAccountResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_ycc_v1_ycc_proto_msgTypes[205]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RemoveSubscriptionAccountResponse.ProtoReflect.Descriptor instead.
+func (*RemoveSubscriptionAccountResponse) Descriptor() ([]byte, []int) {
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{205}
+}
+
 // Spend guard budget caps. GetBudget returns the
 // configured session and loop caps so the TUI work-loop driver can enforce the
 // per-loop-run cap client-side (session caps are enforced daemon-side). Every
@@ -12766,7 +13350,7 @@ type GetBudgetRequest struct {
 
 func (x *GetBudgetRequest) Reset() {
 	*x = GetBudgetRequest{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[199]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[206]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12778,7 +13362,7 @@ func (x *GetBudgetRequest) String() string {
 func (*GetBudgetRequest) ProtoMessage() {}
 
 func (x *GetBudgetRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[199]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[206]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12791,7 +13375,7 @@ func (x *GetBudgetRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetBudgetRequest.ProtoReflect.Descriptor instead.
 func (*GetBudgetRequest) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{199}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{206}
 }
 
 type GetBudgetResponse struct {
@@ -12806,7 +13390,7 @@ type GetBudgetResponse struct {
 
 func (x *GetBudgetResponse) Reset() {
 	*x = GetBudgetResponse{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[200]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[207]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12818,7 +13402,7 @@ func (x *GetBudgetResponse) String() string {
 func (*GetBudgetResponse) ProtoMessage() {}
 
 func (x *GetBudgetResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[200]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[207]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12831,7 +13415,7 @@ func (x *GetBudgetResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetBudgetResponse.ProtoReflect.Descriptor instead.
 func (*GetBudgetResponse) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{200}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{207}
 }
 
 func (x *GetBudgetResponse) GetSessionCost() float64 {
@@ -12879,7 +13463,7 @@ type NotifyRequest struct {
 
 func (x *NotifyRequest) Reset() {
 	*x = NotifyRequest{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[201]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[208]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12891,7 +13475,7 @@ func (x *NotifyRequest) String() string {
 func (*NotifyRequest) ProtoMessage() {}
 
 func (x *NotifyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[201]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[208]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12904,7 +13488,7 @@ func (x *NotifyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NotifyRequest.ProtoReflect.Descriptor instead.
 func (*NotifyRequest) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{201}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{208}
 }
 
 func (x *NotifyRequest) GetKind() string {
@@ -12944,7 +13528,7 @@ type NotifyResponse struct {
 
 func (x *NotifyResponse) Reset() {
 	*x = NotifyResponse{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[202]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[209]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12956,7 +13540,7 @@ func (x *NotifyResponse) String() string {
 func (*NotifyResponse) ProtoMessage() {}
 
 func (x *NotifyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[202]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[209]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12969,7 +13553,7 @@ func (x *NotifyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NotifyResponse.ProtoReflect.Descriptor instead.
 func (*NotifyResponse) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{202}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{209}
 }
 
 func (x *NotifyResponse) GetDelivered() bool {
@@ -12992,7 +13576,7 @@ type GetHealthRequest struct {
 
 func (x *GetHealthRequest) Reset() {
 	*x = GetHealthRequest{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[203]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[210]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13004,7 +13588,7 @@ func (x *GetHealthRequest) String() string {
 func (*GetHealthRequest) ProtoMessage() {}
 
 func (x *GetHealthRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[203]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[210]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13017,7 +13601,7 @@ func (x *GetHealthRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetHealthRequest.ProtoReflect.Descriptor instead.
 func (*GetHealthRequest) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{203}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{210}
 }
 
 func (x *GetHealthRequest) GetRefresh() bool {
@@ -13036,7 +13620,7 @@ type GetHealthResponse struct {
 
 func (x *GetHealthResponse) Reset() {
 	*x = GetHealthResponse{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[204]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[211]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13048,7 +13632,7 @@ func (x *GetHealthResponse) String() string {
 func (*GetHealthResponse) ProtoMessage() {}
 
 func (x *GetHealthResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[204]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[211]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13061,7 +13645,7 @@ func (x *GetHealthResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetHealthResponse.ProtoReflect.Descriptor instead.
 func (*GetHealthResponse) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{204}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{211}
 }
 
 func (x *GetHealthResponse) GetChecks() []*HealthCheck {
@@ -13085,7 +13669,7 @@ type HealthCheck struct {
 
 func (x *HealthCheck) Reset() {
 	*x = HealthCheck{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[205]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[212]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13097,7 +13681,7 @@ func (x *HealthCheck) String() string {
 func (*HealthCheck) ProtoMessage() {}
 
 func (x *HealthCheck) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[205]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[212]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13110,7 +13694,7 @@ func (x *HealthCheck) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HealthCheck.ProtoReflect.Descriptor instead.
 func (*HealthCheck) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{205}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{212}
 }
 
 func (x *HealthCheck) GetId() string {
@@ -13173,7 +13757,7 @@ type UiEvent struct {
 
 func (x *UiEvent) Reset() {
 	*x = UiEvent{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[206]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[213]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13185,7 +13769,7 @@ func (x *UiEvent) String() string {
 func (*UiEvent) ProtoMessage() {}
 
 func (x *UiEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[206]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[213]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13198,7 +13782,7 @@ func (x *UiEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UiEvent.ProtoReflect.Descriptor instead.
 func (*UiEvent) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{206}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{213}
 }
 
 func (x *UiEvent) GetTimeMs() int64 {
@@ -13263,7 +13847,7 @@ type UiCatalogEntry struct {
 
 func (x *UiCatalogEntry) Reset() {
 	*x = UiCatalogEntry{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[207]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[214]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13275,7 +13859,7 @@ func (x *UiCatalogEntry) String() string {
 func (*UiCatalogEntry) ProtoMessage() {}
 
 func (x *UiCatalogEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[207]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[214]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13288,7 +13872,7 @@ func (x *UiCatalogEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UiCatalogEntry.ProtoReflect.Descriptor instead.
 func (*UiCatalogEntry) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{207}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{214}
 }
 
 func (x *UiCatalogEntry) GetKind() string {
@@ -13326,7 +13910,7 @@ type RecordUiEventsRequest struct {
 
 func (x *RecordUiEventsRequest) Reset() {
 	*x = RecordUiEventsRequest{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[208]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[215]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13338,7 +13922,7 @@ func (x *RecordUiEventsRequest) String() string {
 func (*RecordUiEventsRequest) ProtoMessage() {}
 
 func (x *RecordUiEventsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[208]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[215]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13351,7 +13935,7 @@ func (x *RecordUiEventsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecordUiEventsRequest.ProtoReflect.Descriptor instead.
 func (*RecordUiEventsRequest) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{208}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{215}
 }
 
 func (x *RecordUiEventsRequest) GetClient() string {
@@ -13400,7 +13984,7 @@ type RecordUiEventsResponse struct {
 
 func (x *RecordUiEventsResponse) Reset() {
 	*x = RecordUiEventsResponse{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[209]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[216]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13412,7 +13996,7 @@ func (x *RecordUiEventsResponse) String() string {
 func (*RecordUiEventsResponse) ProtoMessage() {}
 
 func (x *RecordUiEventsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[209]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[216]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13425,7 +14009,7 @@ func (x *RecordUiEventsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecordUiEventsResponse.ProtoReflect.Descriptor instead.
 func (*RecordUiEventsResponse) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{209}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{216}
 }
 
 func (x *RecordUiEventsResponse) GetAccepted() int32 {
@@ -13459,7 +14043,7 @@ type GetUiAnalyticsRequest struct {
 
 func (x *GetUiAnalyticsRequest) Reset() {
 	*x = GetUiAnalyticsRequest{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[210]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[217]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13471,7 +14055,7 @@ func (x *GetUiAnalyticsRequest) String() string {
 func (*GetUiAnalyticsRequest) ProtoMessage() {}
 
 func (x *GetUiAnalyticsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[210]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[217]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13484,7 +14068,7 @@ func (x *GetUiAnalyticsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetUiAnalyticsRequest.ProtoReflect.Descriptor instead.
 func (*GetUiAnalyticsRequest) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{210}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{217}
 }
 
 func (x *GetUiAnalyticsRequest) GetDays() int32 {
@@ -13517,7 +14101,7 @@ type UiClientSummary struct {
 
 func (x *UiClientSummary) Reset() {
 	*x = UiClientSummary{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[211]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[218]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13529,7 +14113,7 @@ func (x *UiClientSummary) String() string {
 func (*UiClientSummary) ProtoMessage() {}
 
 func (x *UiClientSummary) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[211]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[218]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13542,7 +14126,7 @@ func (x *UiClientSummary) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UiClientSummary.ProtoReflect.Descriptor instead.
 func (*UiClientSummary) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{211}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{218}
 }
 
 func (x *UiClientSummary) GetClient() string {
@@ -13622,7 +14206,7 @@ type UiAnalyticsRow struct {
 
 func (x *UiAnalyticsRow) Reset() {
 	*x = UiAnalyticsRow{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[212]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[219]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13634,7 +14218,7 @@ func (x *UiAnalyticsRow) String() string {
 func (*UiAnalyticsRow) ProtoMessage() {}
 
 func (x *UiAnalyticsRow) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[212]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[219]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13647,7 +14231,7 @@ func (x *UiAnalyticsRow) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UiAnalyticsRow.ProtoReflect.Descriptor instead.
 func (*UiAnalyticsRow) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{212}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{219}
 }
 
 func (x *UiAnalyticsRow) GetClient() string {
@@ -13734,7 +14318,7 @@ type UiFlow struct {
 
 func (x *UiFlow) Reset() {
 	*x = UiFlow{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[213]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[220]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13746,7 +14330,7 @@ func (x *UiFlow) String() string {
 func (*UiFlow) ProtoMessage() {}
 
 func (x *UiFlow) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[213]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[220]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13759,7 +14343,7 @@ func (x *UiFlow) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UiFlow.ProtoReflect.Descriptor instead.
 func (*UiFlow) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{213}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{220}
 }
 
 func (x *UiFlow) GetClient() string {
@@ -13813,7 +14397,7 @@ type UiCatalogGap struct {
 
 func (x *UiCatalogGap) Reset() {
 	*x = UiCatalogGap{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[214]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[221]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13825,7 +14409,7 @@ func (x *UiCatalogGap) String() string {
 func (*UiCatalogGap) ProtoMessage() {}
 
 func (x *UiCatalogGap) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[214]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[221]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13838,7 +14422,7 @@ func (x *UiCatalogGap) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UiCatalogGap.ProtoReflect.Descriptor instead.
 func (*UiCatalogGap) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{214}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{221}
 }
 
 func (x *UiCatalogGap) GetClient() string {
@@ -13898,7 +14482,7 @@ type GetUiAnalyticsResponse struct {
 
 func (x *GetUiAnalyticsResponse) Reset() {
 	*x = GetUiAnalyticsResponse{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[215]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[222]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13910,7 +14494,7 @@ func (x *GetUiAnalyticsResponse) String() string {
 func (*GetUiAnalyticsResponse) ProtoMessage() {}
 
 func (x *GetUiAnalyticsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[215]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[222]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13923,7 +14507,7 @@ func (x *GetUiAnalyticsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetUiAnalyticsResponse.ProtoReflect.Descriptor instead.
 func (*GetUiAnalyticsResponse) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{215}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{222}
 }
 
 func (x *GetUiAnalyticsResponse) GetEnabled() bool {
@@ -13998,7 +14582,7 @@ type WorkLoopDigestTask struct {
 
 func (x *WorkLoopDigestTask) Reset() {
 	*x = WorkLoopDigestTask{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[216]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[223]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14010,7 +14594,7 @@ func (x *WorkLoopDigestTask) String() string {
 func (*WorkLoopDigestTask) ProtoMessage() {}
 
 func (x *WorkLoopDigestTask) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[216]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[223]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14023,7 +14607,7 @@ func (x *WorkLoopDigestTask) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkLoopDigestTask.ProtoReflect.Descriptor instead.
 func (*WorkLoopDigestTask) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{216}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{223}
 }
 
 func (x *WorkLoopDigestTask) GetId() string {
@@ -14139,7 +14723,7 @@ type WorkLoopSession struct {
 
 func (x *WorkLoopSession) Reset() {
 	*x = WorkLoopSession{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[217]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[224]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14151,7 +14735,7 @@ func (x *WorkLoopSession) String() string {
 func (*WorkLoopSession) ProtoMessage() {}
 
 func (x *WorkLoopSession) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[217]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[224]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14164,7 +14748,7 @@ func (x *WorkLoopSession) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkLoopSession.ProtoReflect.Descriptor instead.
 func (*WorkLoopSession) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{217}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{224}
 }
 
 func (x *WorkLoopSession) GetSessionId() string {
@@ -14299,7 +14883,7 @@ type WorkLoopInfo struct {
 
 func (x *WorkLoopInfo) Reset() {
 	*x = WorkLoopInfo{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[218]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[225]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14311,7 +14895,7 @@ func (x *WorkLoopInfo) String() string {
 func (*WorkLoopInfo) ProtoMessage() {}
 
 func (x *WorkLoopInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[218]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[225]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14324,7 +14908,7 @@ func (x *WorkLoopInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkLoopInfo.ProtoReflect.Descriptor instead.
 func (*WorkLoopInfo) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{218}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{225}
 }
 
 func (x *WorkLoopInfo) GetLoopId() string {
@@ -14572,7 +15156,7 @@ type WorkLoopSlot struct {
 
 func (x *WorkLoopSlot) Reset() {
 	*x = WorkLoopSlot{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[219]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[226]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14584,7 +15168,7 @@ func (x *WorkLoopSlot) String() string {
 func (*WorkLoopSlot) ProtoMessage() {}
 
 func (x *WorkLoopSlot) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[219]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[226]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14597,7 +15181,7 @@ func (x *WorkLoopSlot) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkLoopSlot.ProtoReflect.Descriptor instead.
 func (*WorkLoopSlot) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{219}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{226}
 }
 
 func (x *WorkLoopSlot) GetSlot() int32 {
@@ -14674,7 +15258,7 @@ type WorkLoopLanding struct {
 
 func (x *WorkLoopLanding) Reset() {
 	*x = WorkLoopLanding{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[220]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[227]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14686,7 +15270,7 @@ func (x *WorkLoopLanding) String() string {
 func (*WorkLoopLanding) ProtoMessage() {}
 
 func (x *WorkLoopLanding) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[220]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[227]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14699,7 +15283,7 @@ func (x *WorkLoopLanding) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkLoopLanding.ProtoReflect.Descriptor instead.
 func (*WorkLoopLanding) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{220}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{227}
 }
 
 func (x *WorkLoopLanding) GetSha() string {
@@ -14730,7 +15314,7 @@ type StartWorkLoopRequest struct {
 
 func (x *StartWorkLoopRequest) Reset() {
 	*x = StartWorkLoopRequest{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[221]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[228]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14742,7 +15326,7 @@ func (x *StartWorkLoopRequest) String() string {
 func (*StartWorkLoopRequest) ProtoMessage() {}
 
 func (x *StartWorkLoopRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[221]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[228]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14755,7 +15339,7 @@ func (x *StartWorkLoopRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartWorkLoopRequest.ProtoReflect.Descriptor instead.
 func (*StartWorkLoopRequest) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{221}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{228}
 }
 
 func (x *StartWorkLoopRequest) GetProject() string {
@@ -14781,7 +15365,7 @@ type StartWorkLoopResponse struct {
 
 func (x *StartWorkLoopResponse) Reset() {
 	*x = StartWorkLoopResponse{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[222]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[229]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14793,7 +15377,7 @@ func (x *StartWorkLoopResponse) String() string {
 func (*StartWorkLoopResponse) ProtoMessage() {}
 
 func (x *StartWorkLoopResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[222]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[229]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14806,7 +15390,7 @@ func (x *StartWorkLoopResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartWorkLoopResponse.ProtoReflect.Descriptor instead.
 func (*StartWorkLoopResponse) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{222}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{229}
 }
 
 func (x *StartWorkLoopResponse) GetLoop() *WorkLoopInfo {
@@ -14829,7 +15413,7 @@ type ResizeWorkLoopRequest struct {
 
 func (x *ResizeWorkLoopRequest) Reset() {
 	*x = ResizeWorkLoopRequest{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[223]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[230]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14841,7 +15425,7 @@ func (x *ResizeWorkLoopRequest) String() string {
 func (*ResizeWorkLoopRequest) ProtoMessage() {}
 
 func (x *ResizeWorkLoopRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[223]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[230]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14854,7 +15438,7 @@ func (x *ResizeWorkLoopRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResizeWorkLoopRequest.ProtoReflect.Descriptor instead.
 func (*ResizeWorkLoopRequest) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{223}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{230}
 }
 
 func (x *ResizeWorkLoopRequest) GetProject() string {
@@ -14887,7 +15471,7 @@ type ResizeWorkLoopResponse struct {
 
 func (x *ResizeWorkLoopResponse) Reset() {
 	*x = ResizeWorkLoopResponse{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[224]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[231]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14899,7 +15483,7 @@ func (x *ResizeWorkLoopResponse) String() string {
 func (*ResizeWorkLoopResponse) ProtoMessage() {}
 
 func (x *ResizeWorkLoopResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[224]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[231]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14912,7 +15496,7 @@ func (x *ResizeWorkLoopResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResizeWorkLoopResponse.ProtoReflect.Descriptor instead.
 func (*ResizeWorkLoopResponse) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{224}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{231}
 }
 
 func (x *ResizeWorkLoopResponse) GetLoop() *WorkLoopInfo {
@@ -14934,7 +15518,7 @@ type StopWorkLoopRequest struct {
 
 func (x *StopWorkLoopRequest) Reset() {
 	*x = StopWorkLoopRequest{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[225]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[232]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14946,7 +15530,7 @@ func (x *StopWorkLoopRequest) String() string {
 func (*StopWorkLoopRequest) ProtoMessage() {}
 
 func (x *StopWorkLoopRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[225]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[232]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14959,7 +15543,7 @@ func (x *StopWorkLoopRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopWorkLoopRequest.ProtoReflect.Descriptor instead.
 func (*StopWorkLoopRequest) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{225}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{232}
 }
 
 func (x *StopWorkLoopRequest) GetProject() string {
@@ -14978,7 +15562,7 @@ type StopWorkLoopResponse struct {
 
 func (x *StopWorkLoopResponse) Reset() {
 	*x = StopWorkLoopResponse{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[226]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[233]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14990,7 +15574,7 @@ func (x *StopWorkLoopResponse) String() string {
 func (*StopWorkLoopResponse) ProtoMessage() {}
 
 func (x *StopWorkLoopResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[226]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[233]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15003,7 +15587,7 @@ func (x *StopWorkLoopResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopWorkLoopResponse.ProtoReflect.Descriptor instead.
 func (*StopWorkLoopResponse) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{226}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{233}
 }
 
 func (x *StopWorkLoopResponse) GetLoop() *WorkLoopInfo {
@@ -15025,7 +15609,7 @@ type GetWorkLoopRequest struct {
 
 func (x *GetWorkLoopRequest) Reset() {
 	*x = GetWorkLoopRequest{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[227]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[234]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15037,7 +15621,7 @@ func (x *GetWorkLoopRequest) String() string {
 func (*GetWorkLoopRequest) ProtoMessage() {}
 
 func (x *GetWorkLoopRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[227]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[234]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15050,7 +15634,7 @@ func (x *GetWorkLoopRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetWorkLoopRequest.ProtoReflect.Descriptor instead.
 func (*GetWorkLoopRequest) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{227}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{234}
 }
 
 func (x *GetWorkLoopRequest) GetProject() string {
@@ -15069,7 +15653,7 @@ type GetWorkLoopResponse struct {
 
 func (x *GetWorkLoopResponse) Reset() {
 	*x = GetWorkLoopResponse{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[228]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[235]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15081,7 +15665,7 @@ func (x *GetWorkLoopResponse) String() string {
 func (*GetWorkLoopResponse) ProtoMessage() {}
 
 func (x *GetWorkLoopResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[228]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[235]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15094,7 +15678,7 @@ func (x *GetWorkLoopResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetWorkLoopResponse.ProtoReflect.Descriptor instead.
 func (*GetWorkLoopResponse) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{228}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{235}
 }
 
 func (x *GetWorkLoopResponse) GetLoop() *WorkLoopInfo {
@@ -15117,7 +15701,7 @@ type GetWorkLoopPreflightRequest struct {
 
 func (x *GetWorkLoopPreflightRequest) Reset() {
 	*x = GetWorkLoopPreflightRequest{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[229]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[236]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15129,7 +15713,7 @@ func (x *GetWorkLoopPreflightRequest) String() string {
 func (*GetWorkLoopPreflightRequest) ProtoMessage() {}
 
 func (x *GetWorkLoopPreflightRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[229]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[236]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15142,7 +15726,7 @@ func (x *GetWorkLoopPreflightRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetWorkLoopPreflightRequest.ProtoReflect.Descriptor instead.
 func (*GetWorkLoopPreflightRequest) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{229}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{236}
 }
 
 func (x *GetWorkLoopPreflightRequest) GetProject() string {
@@ -15165,7 +15749,7 @@ type GetWorkLoopPreflightResponse struct {
 
 func (x *GetWorkLoopPreflightResponse) Reset() {
 	*x = GetWorkLoopPreflightResponse{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[230]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[237]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15177,7 +15761,7 @@ func (x *GetWorkLoopPreflightResponse) String() string {
 func (*GetWorkLoopPreflightResponse) ProtoMessage() {}
 
 func (x *GetWorkLoopPreflightResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[230]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[237]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15190,7 +15774,7 @@ func (x *GetWorkLoopPreflightResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetWorkLoopPreflightResponse.ProtoReflect.Descriptor instead.
 func (*GetWorkLoopPreflightResponse) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{230}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{237}
 }
 
 func (x *GetWorkLoopPreflightResponse) GetUncommittedInReview() []*WorkLoopDigestTask {
@@ -15241,7 +15825,7 @@ type WorkstreamInfo struct {
 
 func (x *WorkstreamInfo) Reset() {
 	*x = WorkstreamInfo{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[231]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[238]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15253,7 +15837,7 @@ func (x *WorkstreamInfo) String() string {
 func (*WorkstreamInfo) ProtoMessage() {}
 
 func (x *WorkstreamInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[231]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[238]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15266,7 +15850,7 @@ func (x *WorkstreamInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkstreamInfo.ProtoReflect.Descriptor instead.
 func (*WorkstreamInfo) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{231}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{238}
 }
 
 func (x *WorkstreamInfo) GetId() string {
@@ -15407,7 +15991,7 @@ type SpawnWorkstreamRequest struct {
 
 func (x *SpawnWorkstreamRequest) Reset() {
 	*x = SpawnWorkstreamRequest{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[232]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[239]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15419,7 +16003,7 @@ func (x *SpawnWorkstreamRequest) String() string {
 func (*SpawnWorkstreamRequest) ProtoMessage() {}
 
 func (x *SpawnWorkstreamRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[232]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[239]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15432,7 +16016,7 @@ func (x *SpawnWorkstreamRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SpawnWorkstreamRequest.ProtoReflect.Descriptor instead.
 func (*SpawnWorkstreamRequest) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{232}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{239}
 }
 
 func (x *SpawnWorkstreamRequest) GetProject() string {
@@ -15514,7 +16098,7 @@ type SpawnWorkstreamResponse struct {
 
 func (x *SpawnWorkstreamResponse) Reset() {
 	*x = SpawnWorkstreamResponse{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[233]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[240]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15526,7 +16110,7 @@ func (x *SpawnWorkstreamResponse) String() string {
 func (*SpawnWorkstreamResponse) ProtoMessage() {}
 
 func (x *SpawnWorkstreamResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[233]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[240]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15539,7 +16123,7 @@ func (x *SpawnWorkstreamResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SpawnWorkstreamResponse.ProtoReflect.Descriptor instead.
 func (*SpawnWorkstreamResponse) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{233}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{240}
 }
 
 func (x *SpawnWorkstreamResponse) GetWorkstream() *WorkstreamInfo {
@@ -15559,7 +16143,7 @@ type ListWorkstreamsRequest struct {
 
 func (x *ListWorkstreamsRequest) Reset() {
 	*x = ListWorkstreamsRequest{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[234]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[241]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15571,7 +16155,7 @@ func (x *ListWorkstreamsRequest) String() string {
 func (*ListWorkstreamsRequest) ProtoMessage() {}
 
 func (x *ListWorkstreamsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[234]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[241]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15584,7 +16168,7 @@ func (x *ListWorkstreamsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListWorkstreamsRequest.ProtoReflect.Descriptor instead.
 func (*ListWorkstreamsRequest) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{234}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{241}
 }
 
 func (x *ListWorkstreamsRequest) GetProject() string {
@@ -15603,7 +16187,7 @@ type ListWorkstreamsResponse struct {
 
 func (x *ListWorkstreamsResponse) Reset() {
 	*x = ListWorkstreamsResponse{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[235]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[242]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15615,7 +16199,7 @@ func (x *ListWorkstreamsResponse) String() string {
 func (*ListWorkstreamsResponse) ProtoMessage() {}
 
 func (x *ListWorkstreamsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[235]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[242]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15628,7 +16212,7 @@ func (x *ListWorkstreamsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListWorkstreamsResponse.ProtoReflect.Descriptor instead.
 func (*ListWorkstreamsResponse) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{235}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{242}
 }
 
 func (x *ListWorkstreamsResponse) GetWorkstreams() []*WorkstreamInfo {
@@ -15651,7 +16235,7 @@ type PreviewMergeRequest struct {
 
 func (x *PreviewMergeRequest) Reset() {
 	*x = PreviewMergeRequest{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[236]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[243]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15663,7 +16247,7 @@ func (x *PreviewMergeRequest) String() string {
 func (*PreviewMergeRequest) ProtoMessage() {}
 
 func (x *PreviewMergeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[236]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[243]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15676,7 +16260,7 @@ func (x *PreviewMergeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PreviewMergeRequest.ProtoReflect.Descriptor instead.
 func (*PreviewMergeRequest) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{236}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{243}
 }
 
 func (x *PreviewMergeRequest) GetWorkstreamId() string {
@@ -15697,7 +16281,7 @@ type PreviewMergeResponse struct {
 
 func (x *PreviewMergeResponse) Reset() {
 	*x = PreviewMergeResponse{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[237]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[244]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15709,7 +16293,7 @@ func (x *PreviewMergeResponse) String() string {
 func (*PreviewMergeResponse) ProtoMessage() {}
 
 func (x *PreviewMergeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[237]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[244]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15722,7 +16306,7 @@ func (x *PreviewMergeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PreviewMergeResponse.ProtoReflect.Descriptor instead.
 func (*PreviewMergeResponse) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{237}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{244}
 }
 
 func (x *PreviewMergeResponse) GetClean() bool {
@@ -15760,7 +16344,7 @@ type MergeWorkstreamRequest struct {
 
 func (x *MergeWorkstreamRequest) Reset() {
 	*x = MergeWorkstreamRequest{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[238]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[245]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15772,7 +16356,7 @@ func (x *MergeWorkstreamRequest) String() string {
 func (*MergeWorkstreamRequest) ProtoMessage() {}
 
 func (x *MergeWorkstreamRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[238]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[245]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15785,7 +16369,7 @@ func (x *MergeWorkstreamRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MergeWorkstreamRequest.ProtoReflect.Descriptor instead.
 func (*MergeWorkstreamRequest) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{238}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{245}
 }
 
 func (x *MergeWorkstreamRequest) GetWorkstreamId() string {
@@ -15815,7 +16399,7 @@ type MergeWorkstreamResponse struct {
 
 func (x *MergeWorkstreamResponse) Reset() {
 	*x = MergeWorkstreamResponse{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[239]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[246]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15827,7 +16411,7 @@ func (x *MergeWorkstreamResponse) String() string {
 func (*MergeWorkstreamResponse) ProtoMessage() {}
 
 func (x *MergeWorkstreamResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[239]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[246]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15840,7 +16424,7 @@ func (x *MergeWorkstreamResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MergeWorkstreamResponse.ProtoReflect.Descriptor instead.
 func (*MergeWorkstreamResponse) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{239}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{246}
 }
 
 func (x *MergeWorkstreamResponse) GetMerged() bool {
@@ -15889,7 +16473,7 @@ type DiscardWorkstreamRequest struct {
 
 func (x *DiscardWorkstreamRequest) Reset() {
 	*x = DiscardWorkstreamRequest{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[240]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[247]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15901,7 +16485,7 @@ func (x *DiscardWorkstreamRequest) String() string {
 func (*DiscardWorkstreamRequest) ProtoMessage() {}
 
 func (x *DiscardWorkstreamRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[240]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[247]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15914,7 +16498,7 @@ func (x *DiscardWorkstreamRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiscardWorkstreamRequest.ProtoReflect.Descriptor instead.
 func (*DiscardWorkstreamRequest) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{240}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{247}
 }
 
 func (x *DiscardWorkstreamRequest) GetWorkstreamId() string {
@@ -15932,7 +16516,7 @@ type DiscardWorkstreamResponse struct {
 
 func (x *DiscardWorkstreamResponse) Reset() {
 	*x = DiscardWorkstreamResponse{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[241]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[248]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15944,7 +16528,7 @@ func (x *DiscardWorkstreamResponse) String() string {
 func (*DiscardWorkstreamResponse) ProtoMessage() {}
 
 func (x *DiscardWorkstreamResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[241]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[248]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15957,7 +16541,7 @@ func (x *DiscardWorkstreamResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiscardWorkstreamResponse.ProtoReflect.Descriptor instead.
 func (*DiscardWorkstreamResponse) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{241}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{248}
 }
 
 // RetryIntegration re-queues a ready or needs-attention workstream for automatic
@@ -15972,7 +16556,7 @@ type RetryIntegrationRequest struct {
 
 func (x *RetryIntegrationRequest) Reset() {
 	*x = RetryIntegrationRequest{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[242]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[249]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15984,7 +16568,7 @@ func (x *RetryIntegrationRequest) String() string {
 func (*RetryIntegrationRequest) ProtoMessage() {}
 
 func (x *RetryIntegrationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[242]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[249]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15997,7 +16581,7 @@ func (x *RetryIntegrationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RetryIntegrationRequest.ProtoReflect.Descriptor instead.
 func (*RetryIntegrationRequest) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{242}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{249}
 }
 
 func (x *RetryIntegrationRequest) GetWorkstreamId() string {
@@ -16016,7 +16600,7 @@ type RetryIntegrationResponse struct {
 
 func (x *RetryIntegrationResponse) Reset() {
 	*x = RetryIntegrationResponse{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[243]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[250]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16028,7 +16612,7 @@ func (x *RetryIntegrationResponse) String() string {
 func (*RetryIntegrationResponse) ProtoMessage() {}
 
 func (x *RetryIntegrationResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[243]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[250]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16041,7 +16625,7 @@ func (x *RetryIntegrationResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RetryIntegrationResponse.ProtoReflect.Descriptor instead.
 func (*RetryIntegrationResponse) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{243}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{250}
 }
 
 func (x *RetryIntegrationResponse) GetWorkstream() *WorkstreamInfo {
@@ -16063,7 +16647,7 @@ type SessionModelUsage struct {
 
 func (x *SessionModelUsage) Reset() {
 	*x = SessionModelUsage{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[244]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[251]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16075,7 +16659,7 @@ func (x *SessionModelUsage) String() string {
 func (*SessionModelUsage) ProtoMessage() {}
 
 func (x *SessionModelUsage) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[244]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[251]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16088,7 +16672,7 @@ func (x *SessionModelUsage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionModelUsage.ProtoReflect.Descriptor instead.
 func (*SessionModelUsage) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{244}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{251}
 }
 
 func (x *SessionModelUsage) GetModel() string {
@@ -16118,7 +16702,7 @@ type TestModelRequest struct {
 
 func (x *TestModelRequest) Reset() {
 	*x = TestModelRequest{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[245]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[252]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16130,7 +16714,7 @@ func (x *TestModelRequest) String() string {
 func (*TestModelRequest) ProtoMessage() {}
 
 func (x *TestModelRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[245]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[252]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16143,7 +16727,7 @@ func (x *TestModelRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TestModelRequest.ProtoReflect.Descriptor instead.
 func (*TestModelRequest) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{245}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{252}
 }
 
 func (x *TestModelRequest) GetModel() *ModelConfig {
@@ -16166,7 +16750,7 @@ type TestModelResponse struct {
 
 func (x *TestModelResponse) Reset() {
 	*x = TestModelResponse{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[246]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[253]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16178,7 +16762,7 @@ func (x *TestModelResponse) String() string {
 func (*TestModelResponse) ProtoMessage() {}
 
 func (x *TestModelResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[246]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[253]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16191,7 +16775,7 @@ func (x *TestModelResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TestModelResponse.ProtoReflect.Descriptor instead.
 func (*TestModelResponse) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{246}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{253}
 }
 
 func (x *TestModelResponse) GetSuccess() bool {
@@ -16242,7 +16826,7 @@ type GetWorkingChangesRequest struct {
 
 func (x *GetWorkingChangesRequest) Reset() {
 	*x = GetWorkingChangesRequest{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[247]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[254]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16254,7 +16838,7 @@ func (x *GetWorkingChangesRequest) String() string {
 func (*GetWorkingChangesRequest) ProtoMessage() {}
 
 func (x *GetWorkingChangesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[247]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[254]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16267,7 +16851,7 @@ func (x *GetWorkingChangesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetWorkingChangesRequest.ProtoReflect.Descriptor instead.
 func (*GetWorkingChangesRequest) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{247}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{254}
 }
 
 func (x *GetWorkingChangesRequest) GetProject() string {
@@ -16321,7 +16905,7 @@ type GetWorkingChangesResponse struct {
 
 func (x *GetWorkingChangesResponse) Reset() {
 	*x = GetWorkingChangesResponse{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[248]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[255]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16333,7 +16917,7 @@ func (x *GetWorkingChangesResponse) String() string {
 func (*GetWorkingChangesResponse) ProtoMessage() {}
 
 func (x *GetWorkingChangesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[248]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[255]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16346,7 +16930,7 @@ func (x *GetWorkingChangesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetWorkingChangesResponse.ProtoReflect.Descriptor instead.
 func (*GetWorkingChangesResponse) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{248}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{255}
 }
 
 func (x *GetWorkingChangesResponse) GetSnapshotId() string {
@@ -16473,7 +17057,7 @@ type ActivityStep struct {
 
 func (x *ActivityStep) Reset() {
 	*x = ActivityStep{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[249]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[256]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16485,7 +17069,7 @@ func (x *ActivityStep) String() string {
 func (*ActivityStep) ProtoMessage() {}
 
 func (x *ActivityStep) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[249]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[256]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16498,7 +17082,7 @@ func (x *ActivityStep) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ActivityStep.ProtoReflect.Descriptor instead.
 func (*ActivityStep) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{249}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{256}
 }
 
 func (x *ActivityStep) GetKind() string {
@@ -16577,7 +17161,7 @@ type ActivityStepTotal struct {
 
 func (x *ActivityStepTotal) Reset() {
 	*x = ActivityStepTotal{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[250]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[257]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16589,7 +17173,7 @@ func (x *ActivityStepTotal) String() string {
 func (*ActivityStepTotal) ProtoMessage() {}
 
 func (x *ActivityStepTotal) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[250]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[257]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16602,7 +17186,7 @@ func (x *ActivityStepTotal) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ActivityStepTotal.ProtoReflect.Descriptor instead.
 func (*ActivityStepTotal) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{250}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{257}
 }
 
 func (x *ActivityStepTotal) GetKind() string {
@@ -16647,7 +17231,7 @@ type GetActivityStepsRequest struct {
 
 func (x *GetActivityStepsRequest) Reset() {
 	*x = GetActivityStepsRequest{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[251]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[258]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16659,7 +17243,7 @@ func (x *GetActivityStepsRequest) String() string {
 func (*GetActivityStepsRequest) ProtoMessage() {}
 
 func (x *GetActivityStepsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[251]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[258]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16672,7 +17256,7 @@ func (x *GetActivityStepsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetActivityStepsRequest.ProtoReflect.Descriptor instead.
 func (*GetActivityStepsRequest) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{251}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{258}
 }
 
 func (x *GetActivityStepsRequest) GetProject() string {
@@ -16728,7 +17312,7 @@ type GetActivityStepsResponse struct {
 
 func (x *GetActivityStepsResponse) Reset() {
 	*x = GetActivityStepsResponse{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[252]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[259]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16740,7 +17324,7 @@ func (x *GetActivityStepsResponse) String() string {
 func (*GetActivityStepsResponse) ProtoMessage() {}
 
 func (x *GetActivityStepsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[252]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[259]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16753,7 +17337,7 @@ func (x *GetActivityStepsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetActivityStepsResponse.ProtoReflect.Descriptor instead.
 func (*GetActivityStepsResponse) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{252}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{259}
 }
 
 func (x *GetActivityStepsResponse) GetSteps() []*ActivityStep {
@@ -16797,7 +17381,7 @@ type WatchDefinition struct {
 
 func (x *WatchDefinition) Reset() {
 	*x = WatchDefinition{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[253]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[260]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16809,7 +17393,7 @@ func (x *WatchDefinition) String() string {
 func (*WatchDefinition) ProtoMessage() {}
 
 func (x *WatchDefinition) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[253]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[260]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16822,7 +17406,7 @@ func (x *WatchDefinition) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchDefinition.ProtoReflect.Descriptor instead.
 func (*WatchDefinition) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{253}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{260}
 }
 
 func (x *WatchDefinition) GetName() string {
@@ -16899,7 +17483,7 @@ type WatchAction struct {
 
 func (x *WatchAction) Reset() {
 	*x = WatchAction{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[254]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[261]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16911,7 +17495,7 @@ func (x *WatchAction) String() string {
 func (*WatchAction) ProtoMessage() {}
 
 func (x *WatchAction) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[254]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[261]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16924,7 +17508,7 @@ func (x *WatchAction) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchAction.ProtoReflect.Descriptor instead.
 func (*WatchAction) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{254}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{261}
 }
 
 func (x *WatchAction) GetAction() string {
@@ -16957,7 +17541,7 @@ type WatchReport struct {
 
 func (x *WatchReport) Reset() {
 	*x = WatchReport{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[255]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[262]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16969,7 +17553,7 @@ func (x *WatchReport) String() string {
 func (*WatchReport) ProtoMessage() {}
 
 func (x *WatchReport) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[255]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[262]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16982,7 +17566,7 @@ func (x *WatchReport) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchReport.ProtoReflect.Descriptor instead.
 func (*WatchReport) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{255}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{262}
 }
 
 func (x *WatchReport) GetAt() string {
@@ -17048,7 +17632,7 @@ type WatchDecision struct {
 
 func (x *WatchDecision) Reset() {
 	*x = WatchDecision{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[256]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[263]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17060,7 +17644,7 @@ func (x *WatchDecision) String() string {
 func (*WatchDecision) ProtoMessage() {}
 
 func (x *WatchDecision) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[256]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[263]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17073,7 +17657,7 @@ func (x *WatchDecision) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchDecision.ProtoReflect.Descriptor instead.
 func (*WatchDecision) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{256}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{263}
 }
 
 func (x *WatchDecision) GetAt() string {
@@ -17134,7 +17718,7 @@ type Watch struct {
 
 func (x *Watch) Reset() {
 	*x = Watch{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[257]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[264]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17146,7 +17730,7 @@ func (x *Watch) String() string {
 func (*Watch) ProtoMessage() {}
 
 func (x *Watch) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[257]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[264]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17159,7 +17743,7 @@ func (x *Watch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Watch.ProtoReflect.Descriptor instead.
 func (*Watch) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{257}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{264}
 }
 
 func (x *Watch) GetProject() string {
@@ -17256,7 +17840,7 @@ type ListWatchesRequest struct {
 
 func (x *ListWatchesRequest) Reset() {
 	*x = ListWatchesRequest{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[258]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[265]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17268,7 +17852,7 @@ func (x *ListWatchesRequest) String() string {
 func (*ListWatchesRequest) ProtoMessage() {}
 
 func (x *ListWatchesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[258]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[265]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17281,7 +17865,7 @@ func (x *ListWatchesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListWatchesRequest.ProtoReflect.Descriptor instead.
 func (*ListWatchesRequest) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{258}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{265}
 }
 
 func (x *ListWatchesRequest) GetProject() string {
@@ -17300,7 +17884,7 @@ type ListWatchesResponse struct {
 
 func (x *ListWatchesResponse) Reset() {
 	*x = ListWatchesResponse{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[259]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[266]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17312,7 +17896,7 @@ func (x *ListWatchesResponse) String() string {
 func (*ListWatchesResponse) ProtoMessage() {}
 
 func (x *ListWatchesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[259]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[266]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17325,7 +17909,7 @@ func (x *ListWatchesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListWatchesResponse.ProtoReflect.Descriptor instead.
 func (*ListWatchesResponse) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{259}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{266}
 }
 
 func (x *ListWatchesResponse) GetWatches() []*Watch {
@@ -17346,7 +17930,7 @@ type GetWatchRequest struct {
 
 func (x *GetWatchRequest) Reset() {
 	*x = GetWatchRequest{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[260]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[267]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17358,7 +17942,7 @@ func (x *GetWatchRequest) String() string {
 func (*GetWatchRequest) ProtoMessage() {}
 
 func (x *GetWatchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[260]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[267]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17371,7 +17955,7 @@ func (x *GetWatchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetWatchRequest.ProtoReflect.Descriptor instead.
 func (*GetWatchRequest) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{260}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{267}
 }
 
 func (x *GetWatchRequest) GetProject() string {
@@ -17405,7 +17989,7 @@ type GetWatchResponse struct {
 
 func (x *GetWatchResponse) Reset() {
 	*x = GetWatchResponse{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[261]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[268]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17417,7 +18001,7 @@ func (x *GetWatchResponse) String() string {
 func (*GetWatchResponse) ProtoMessage() {}
 
 func (x *GetWatchResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[261]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[268]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17430,7 +18014,7 @@ func (x *GetWatchResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetWatchResponse.ProtoReflect.Descriptor instead.
 func (*GetWatchResponse) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{261}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{268}
 }
 
 func (x *GetWatchResponse) GetWatch() *Watch {
@@ -17458,7 +18042,7 @@ type CreateWatchRequest struct {
 
 func (x *CreateWatchRequest) Reset() {
 	*x = CreateWatchRequest{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[262]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[269]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17470,7 +18054,7 @@ func (x *CreateWatchRequest) String() string {
 func (*CreateWatchRequest) ProtoMessage() {}
 
 func (x *CreateWatchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[262]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[269]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17483,7 +18067,7 @@ func (x *CreateWatchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateWatchRequest.ProtoReflect.Descriptor instead.
 func (*CreateWatchRequest) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{262}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{269}
 }
 
 func (x *CreateWatchRequest) GetProject() string {
@@ -17509,7 +18093,7 @@ type CreateWatchResponse struct {
 
 func (x *CreateWatchResponse) Reset() {
 	*x = CreateWatchResponse{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[263]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[270]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17521,7 +18105,7 @@ func (x *CreateWatchResponse) String() string {
 func (*CreateWatchResponse) ProtoMessage() {}
 
 func (x *CreateWatchResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[263]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[270]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17534,7 +18118,7 @@ func (x *CreateWatchResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateWatchResponse.ProtoReflect.Descriptor instead.
 func (*CreateWatchResponse) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{263}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{270}
 }
 
 func (x *CreateWatchResponse) GetWatch() *Watch {
@@ -17556,7 +18140,7 @@ type UpdateWatchRequest struct {
 
 func (x *UpdateWatchRequest) Reset() {
 	*x = UpdateWatchRequest{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[264]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[271]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17568,7 +18152,7 @@ func (x *UpdateWatchRequest) String() string {
 func (*UpdateWatchRequest) ProtoMessage() {}
 
 func (x *UpdateWatchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[264]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[271]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17581,7 +18165,7 @@ func (x *UpdateWatchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateWatchRequest.ProtoReflect.Descriptor instead.
 func (*UpdateWatchRequest) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{264}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{271}
 }
 
 func (x *UpdateWatchRequest) GetProject() string {
@@ -17607,7 +18191,7 @@ type UpdateWatchResponse struct {
 
 func (x *UpdateWatchResponse) Reset() {
 	*x = UpdateWatchResponse{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[265]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[272]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17619,7 +18203,7 @@ func (x *UpdateWatchResponse) String() string {
 func (*UpdateWatchResponse) ProtoMessage() {}
 
 func (x *UpdateWatchResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[265]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[272]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17632,7 +18216,7 @@ func (x *UpdateWatchResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateWatchResponse.ProtoReflect.Descriptor instead.
 func (*UpdateWatchResponse) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{265}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{272}
 }
 
 func (x *UpdateWatchResponse) GetWatch() *Watch {
@@ -17653,7 +18237,7 @@ type DeleteWatchRequest struct {
 
 func (x *DeleteWatchRequest) Reset() {
 	*x = DeleteWatchRequest{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[266]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[273]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17665,7 +18249,7 @@ func (x *DeleteWatchRequest) String() string {
 func (*DeleteWatchRequest) ProtoMessage() {}
 
 func (x *DeleteWatchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[266]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[273]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17678,7 +18262,7 @@ func (x *DeleteWatchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteWatchRequest.ProtoReflect.Descriptor instead.
 func (*DeleteWatchRequest) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{266}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{273}
 }
 
 func (x *DeleteWatchRequest) GetProject() string {
@@ -17703,7 +18287,7 @@ type DeleteWatchResponse struct {
 
 func (x *DeleteWatchResponse) Reset() {
 	*x = DeleteWatchResponse{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[267]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[274]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17715,7 +18299,7 @@ func (x *DeleteWatchResponse) String() string {
 func (*DeleteWatchResponse) ProtoMessage() {}
 
 func (x *DeleteWatchResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[267]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[274]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17728,7 +18312,7 @@ func (x *DeleteWatchResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteWatchResponse.ProtoReflect.Descriptor instead.
 func (*DeleteWatchResponse) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{267}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{274}
 }
 
 // SetWatchPaused pauses or resumes a watch. Resuming does not replay missed runs.
@@ -17743,7 +18327,7 @@ type SetWatchPausedRequest struct {
 
 func (x *SetWatchPausedRequest) Reset() {
 	*x = SetWatchPausedRequest{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[268]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[275]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17755,7 +18339,7 @@ func (x *SetWatchPausedRequest) String() string {
 func (*SetWatchPausedRequest) ProtoMessage() {}
 
 func (x *SetWatchPausedRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[268]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[275]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17768,7 +18352,7 @@ func (x *SetWatchPausedRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetWatchPausedRequest.ProtoReflect.Descriptor instead.
 func (*SetWatchPausedRequest) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{268}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{275}
 }
 
 func (x *SetWatchPausedRequest) GetProject() string {
@@ -17801,7 +18385,7 @@ type SetWatchPausedResponse struct {
 
 func (x *SetWatchPausedResponse) Reset() {
 	*x = SetWatchPausedResponse{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[269]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[276]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17813,7 +18397,7 @@ func (x *SetWatchPausedResponse) String() string {
 func (*SetWatchPausedResponse) ProtoMessage() {}
 
 func (x *SetWatchPausedResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[269]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[276]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17826,7 +18410,7 @@ func (x *SetWatchPausedResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetWatchPausedResponse.ProtoReflect.Descriptor instead.
 func (*SetWatchPausedResponse) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{269}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{276}
 }
 
 func (x *SetWatchPausedResponse) GetWatch() *Watch {
@@ -17848,7 +18432,7 @@ type RunWatchNowRequest struct {
 
 func (x *RunWatchNowRequest) Reset() {
 	*x = RunWatchNowRequest{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[270]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[277]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17860,7 +18444,7 @@ func (x *RunWatchNowRequest) String() string {
 func (*RunWatchNowRequest) ProtoMessage() {}
 
 func (x *RunWatchNowRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[270]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[277]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17873,7 +18457,7 @@ func (x *RunWatchNowRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunWatchNowRequest.ProtoReflect.Descriptor instead.
 func (*RunWatchNowRequest) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{270}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{277}
 }
 
 func (x *RunWatchNowRequest) GetProject() string {
@@ -17898,7 +18482,7 @@ type RunWatchNowResponse struct {
 
 func (x *RunWatchNowResponse) Reset() {
 	*x = RunWatchNowResponse{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[271]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[278]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17910,7 +18494,7 @@ func (x *RunWatchNowResponse) String() string {
 func (*RunWatchNowResponse) ProtoMessage() {}
 
 func (x *RunWatchNowResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[271]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[278]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17923,7 +18507,7 @@ func (x *RunWatchNowResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunWatchNowResponse.ProtoReflect.Descriptor instead.
 func (*RunWatchNowResponse) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{271}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{278}
 }
 
 // Session-only logical model choices for spawn_agent. Absent allows all enabled
@@ -17937,7 +18521,7 @@ type SubagentModelAllowlist struct {
 
 func (x *SubagentModelAllowlist) Reset() {
 	*x = SubagentModelAllowlist{}
-	mi := &file_ycc_v1_ycc_proto_msgTypes[272]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[279]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17949,7 +18533,7 @@ func (x *SubagentModelAllowlist) String() string {
 func (*SubagentModelAllowlist) ProtoMessage() {}
 
 func (x *SubagentModelAllowlist) ProtoReflect() protoreflect.Message {
-	mi := &file_ycc_v1_ycc_proto_msgTypes[272]
+	mi := &file_ycc_v1_ycc_proto_msgTypes[279]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17962,7 +18546,7 @@ func (x *SubagentModelAllowlist) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SubagentModelAllowlist.ProtoReflect.Descriptor instead.
 func (*SubagentModelAllowlist) Descriptor() ([]byte, []int) {
-	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{272}
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{279}
 }
 
 func (x *SubagentModelAllowlist) GetNames() []string {
@@ -18608,7 +19192,7 @@ const file_ycc_v1_ycc_proto_rawDesc = "" +
 	"\x14coordinator_thinking\x18\x05 \x01(\tR\x13coordinatorThinking\x121\n" +
 	"\x14implementer_thinking\x18\x06 \x01(\tR\x13implementerThinking\x12-\n" +
 	"\x12reviewers_thinking\x18\a \x01(\tR\x11reviewersThinking\x12/\n" +
-	"\x13work_implementation\x18\b \x01(\tR\x12workImplementation\"\x89\x05\n" +
+	"\x13work_implementation\x18\b \x01(\tR\x12workImplementation\"\xc3\x05\n" +
 	"\vModelConfig\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
 	"\abackend\x18\x02 \x01(\tR\abackend\x12\x19\n" +
@@ -18627,13 +19211,15 @@ const file_ycc_v1_ycc_proto_rawDesc = "" +
 	"\x04auth\x18\r \x01(\tR\x04auth\x12\x1f\n" +
 	"\bdisabled\x18\x0e \x01(\bH\x04R\bdisabled\x88\x01\x01\x12\x19\n" +
 	"\x05notes\x18\x0f \x01(\tH\x05R\x05notes\x88\x01\x01\x12B\n" +
-	"\x0fthinking_levels\x18\x10 \x01(\v2\x19.ycc.v1.ThinkingLevelListR\x0ethinkingLevelsB\x0e\n" +
+	"\x0fthinking_levels\x18\x10 \x01(\v2\x19.ycc.v1.ThinkingLevelListR\x0ethinkingLevels\x12'\n" +
+	"\fsubscription\x18\x11 \x01(\tH\x06R\fsubscription\x88\x01\x01B\x0e\n" +
 	"\f_price_inputB\x0f\n" +
 	"\r_price_outputB\x13\n" +
 	"\x11_price_cache_readB\x14\n" +
 	"\x12_price_cache_writeB\v\n" +
 	"\t_disabledB\b\n" +
-	"\x06_notes\"+\n" +
+	"\x06_notesB\x0f\n" +
+	"\r_subscription\"+\n" +
 	"\x11ThinkingLevelList\x12\x16\n" +
 	"\x06levels\x18\x01 \x03(\tR\x06levels\"Y\n" +
 	"\x12UpsertModelRequest\x12)\n" +
@@ -18887,8 +19473,13 @@ const file_ycc_v1_ycc_proto_rawDesc = "" +
 	"\fbusy_seconds\x18\x04 \x01(\x03R\vbusySeconds\"^\n" +
 	"\x15GetUsageHoursResponse\x12'\n" +
 	"\x05hours\x18\x01 \x03(\v2\x11.ycc.v1.UsageHourR\x05hours\x12\x1c\n" +
-	"\tworkspace\x18\x02 \x01(\tR\tworkspace\"\x1c\n" +
-	"\x1aBeginAnthropicLoginRequest\"\x91\x01\n" +
+	"\tworkspace\x18\x02 \x01(\tR\tworkspace\"r\n" +
+	"\x1aBeginAnthropicLoginRequest\x12\x1d\n" +
+	"\n" +
+	"account_id\x18\x01 \x01(\tR\taccountId\x12\x14\n" +
+	"\x05label\x18\x02 \x01(\tR\x05label\x12\x1f\n" +
+	"\vadd_account\x18\x03 \x01(\bR\n" +
+	"addAccount\"\x91\x01\n" +
 	"\x1bBeginAnthropicLoginResponse\x12\x1d\n" +
 	"\n" +
 	"attempt_id\x18\x01 \x01(\tR\tattemptId\x12+\n" +
@@ -18897,8 +19488,13 @@ const file_ycc_v1_ycc_proto_rawDesc = "" +
 	"\x1dCompleteAnthropicLoginRequest\x12\x1d\n" +
 	"\n" +
 	"attempt_id\x18\x01 \x01(\tR\tattemptId\x12\x12\n" +
-	"\x04code\x18\x02 \x01(\tR\x04code\" \n" +
-	"\x1eCompleteAnthropicLoginResponse\"<\n" +
+	"\x04code\x18\x02 \x01(\tR\x04code\"\x85\x01\n" +
+	"\x1eCompleteAnthropicLoginResponse\x12\x1d\n" +
+	"\n" +
+	"account_id\x18\x01 \x01(\tR\taccountId\x12\x14\n" +
+	"\x05label\x18\x02 \x01(\tR\x05label\x12\x14\n" +
+	"\x05email\x18\x03 \x01(\tR\x05email\x12\x18\n" +
+	"\awarning\x18\x04 \x01(\tR\awarning\"<\n" +
 	"\x1bCancelAnthropicLoginRequest\x12\x1d\n" +
 	"\n" +
 	"attempt_id\x18\x01 \x01(\tR\tattemptId\"\x1e\n" +
@@ -18941,7 +19537,7 @@ const file_ycc_v1_ycc_proto_rawDesc = "" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12!\n" +
 	"\fused_percent\x18\x03 \x01(\x01R\vusedPercent\x12$\n" +
 	"\x0eresets_at_unix\x18\x04 \x01(\x03R\fresetsAtUnix\x12%\n" +
-	"\x0ewindow_seconds\x18\x05 \x01(\x03R\rwindowSeconds\"\xf5\x01\n" +
+	"\x0ewindow_seconds\x18\x05 \x01(\x03R\rwindowSeconds\"\xf4\x03\n" +
 	"\x18SubscriptionUsageAccount\x12\x1a\n" +
 	"\bprovider\x18\x01 \x01(\tR\bprovider\x12\x12\n" +
 	"\x04plan\x18\x02 \x01(\tR\x04plan\x12\x16\n" +
@@ -18949,9 +19545,63 @@ const file_ycc_v1_ycc_proto_rawDesc = "" +
 	"\awindows\x18\x04 \x03(\v2\x1f.ycc.v1.SubscriptionUsageWindowR\awindows\x12\x14\n" +
 	"\x05state\x18\x05 \x01(\tR\x05state\x12&\n" +
 	"\x0ffetched_at_unix\x18\x06 \x01(\x03R\rfetchedAtUnix\x12\x18\n" +
-	"\amessage\x18\a \x01(\tR\amessage\"\\\n" +
+	"\amessage\x18\a \x01(\tR\amessage\x12\x1d\n" +
+	"\n" +
+	"account_id\x18\b \x01(\tR\taccountId\x12\x14\n" +
+	"\x05label\x18\t \x01(\tR\x05label\x12\x14\n" +
+	"\x05email\x18\n" +
+	" \x01(\tR\x05email\x12\x1d\n" +
+	"\n" +
+	"soft_limit\x18\v \x01(\x01R\tsoftLimit\x12\x1d\n" +
+	"\n" +
+	"hard_limit\x18\f \x01(\x01R\thardLimit\x12\x1f\n" +
+	"\vpool_status\x18\r \x01(\tR\n" +
+	"poolStatus\x12.\n" +
+	"\x13cooldown_until_unix\x18\x0e \x01(\x03R\x11cooldownUntilUnix\x12#\n" +
+	"\ractive_leases\x18\x0f \x01(\x05R\factiveLeases\"\\\n" +
 	"\x1cGetSubscriptionUsageResponse\x12<\n" +
-	"\baccounts\x18\x01 \x03(\v2 .ycc.v1.SubscriptionUsageAccountR\baccounts\"\x12\n" +
+	"\baccounts\x18\x01 \x03(\v2 .ycc.v1.SubscriptionUsageAccountR\baccounts\"\xa8\x03\n" +
+	"\x13SubscriptionAccount\x12\x1a\n" +
+	"\bprovider\x18\x01 \x01(\tR\bprovider\x12\x0e\n" +
+	"\x02id\x18\x02 \x01(\tR\x02id\x12\x14\n" +
+	"\x05label\x18\x03 \x01(\tR\x05label\x12\x14\n" +
+	"\x05email\x18\x04 \x01(\tR\x05email\x12\x19\n" +
+	"\borg_name\x18\x05 \x01(\tR\aorgName\x12'\n" +
+	"\x0fhas_credentials\x18\x06 \x01(\bR\x0ehasCredentials\x12\x1a\n" +
+	"\bdisabled\x18\a \x01(\bR\bdisabled\x12\x1d\n" +
+	"\n" +
+	"soft_limit\x18\b \x01(\x01R\tsoftLimit\x12\x1d\n" +
+	"\n" +
+	"hard_limit\x18\t \x01(\x01R\thardLimit\x12\x1f\n" +
+	"\vpool_status\x18\n" +
+	" \x01(\tR\n" +
+	"poolStatus\x12%\n" +
+	"\x0estatus_message\x18\v \x01(\tR\rstatusMessage\x12.\n" +
+	"\x13cooldown_until_unix\x18\f \x01(\x03R\x11cooldownUntilUnix\x12#\n" +
+	"\ractive_leases\x18\r \x01(\x05R\factiveLeases\"=\n" +
+	"\x1fListSubscriptionAccountsRequest\x12\x1a\n" +
+	"\bprovider\x18\x01 \x01(\tR\bprovider\"[\n" +
+	" ListSubscriptionAccountsResponse\x127\n" +
+	"\baccounts\x18\x01 \x03(\v2\x1b.ycc.v1.SubscriptionAccountR\baccounts\"\x87\x02\n" +
+	" UpdateSubscriptionAccountRequest\x12\x1a\n" +
+	"\bprovider\x18\x01 \x01(\tR\bprovider\x12\x0e\n" +
+	"\x02id\x18\x02 \x01(\tR\x02id\x12\x19\n" +
+	"\x05label\x18\x03 \x01(\tH\x00R\x05label\x88\x01\x01\x12\x1f\n" +
+	"\bdisabled\x18\x04 \x01(\bH\x01R\bdisabled\x88\x01\x01\x12\"\n" +
+	"\n" +
+	"soft_limit\x18\x05 \x01(\x01H\x02R\tsoftLimit\x88\x01\x01\x12\"\n" +
+	"\n" +
+	"hard_limit\x18\x06 \x01(\x01H\x03R\thardLimit\x88\x01\x01B\b\n" +
+	"\x06_labelB\v\n" +
+	"\t_disabledB\r\n" +
+	"\v_soft_limitB\r\n" +
+	"\v_hard_limit\"Z\n" +
+	"!UpdateSubscriptionAccountResponse\x125\n" +
+	"\aaccount\x18\x01 \x01(\v2\x1b.ycc.v1.SubscriptionAccountR\aaccount\"N\n" +
+	" RemoveSubscriptionAccountRequest\x12\x1a\n" +
+	"\bprovider\x18\x01 \x01(\tR\bprovider\x12\x0e\n" +
+	"\x02id\x18\x02 \x01(\tR\x02id\"#\n" +
+	"!RemoveSubscriptionAccountResponse\"\x12\n" +
 	"\x10GetBudgetRequest\"\x9b\x01\n" +
 	"\x11GetBudgetResponse\x12!\n" +
 	"\fsession_cost\x18\x01 \x01(\x01R\vsessionCost\x12%\n" +
@@ -19400,7 +20050,7 @@ const file_ycc_v1_ycc_proto_rawDesc = "" +
 	"\x04name\x18\x02 \x01(\tR\x04name\"\x15\n" +
 	"\x13RunWatchNowResponse\".\n" +
 	"\x16SubagentModelAllowlist\x12\x14\n" +
-	"\x05names\x18\x01 \x03(\tR\x05names2\xce@\n" +
+	"\x05names\x18\x01 \x03(\tR\x05names2\xa1C\n" +
 	"\x0eSessionService\x12@\n" +
 	"\tListModes\x12\x18.ycc.v1.ListModesRequest\x1a\x19.ycc.v1.ListModesResponse\x12I\n" +
 	"\fStartSession\x12\x1b.ycc.v1.StartSessionRequest\x1a\x1c.ycc.v1.StartSessionResponse\x12I\n" +
@@ -19487,7 +20137,10 @@ const file_ycc_v1_ycc_proto_rawDesc = "" +
 	"\x10BeginGoogleLogin\x12\x1f.ycc.v1.BeginGoogleLoginRequest\x1a .ycc.v1.BeginGoogleLoginResponse\x12^\n" +
 	"\x13CompleteGoogleLogin\x12\".ycc.v1.CompleteGoogleLoginRequest\x1a#.ycc.v1.CompleteGoogleLoginResponse\x12X\n" +
 	"\x11CancelGoogleLogin\x12 .ycc.v1.CancelGoogleLoginRequest\x1a!.ycc.v1.CancelGoogleLoginResponse\x12a\n" +
-	"\x14GetSubscriptionUsage\x12#.ycc.v1.GetSubscriptionUsageRequest\x1a$.ycc.v1.GetSubscriptionUsageResponse\x12@\n" +
+	"\x14GetSubscriptionUsage\x12#.ycc.v1.GetSubscriptionUsageRequest\x1a$.ycc.v1.GetSubscriptionUsageResponse\x12m\n" +
+	"\x18ListSubscriptionAccounts\x12'.ycc.v1.ListSubscriptionAccountsRequest\x1a(.ycc.v1.ListSubscriptionAccountsResponse\x12p\n" +
+	"\x19UpdateSubscriptionAccount\x12(.ycc.v1.UpdateSubscriptionAccountRequest\x1a).ycc.v1.UpdateSubscriptionAccountResponse\x12p\n" +
+	"\x19RemoveSubscriptionAccount\x12(.ycc.v1.RemoveSubscriptionAccountRequest\x1a).ycc.v1.RemoveSubscriptionAccountResponse\x12@\n" +
 	"\tGetBudget\x12\x18.ycc.v1.GetBudgetRequest\x1a\x19.ycc.v1.GetBudgetResponse\x127\n" +
 	"\x06Notify\x12\x15.ycc.v1.NotifyRequest\x1a\x16.ycc.v1.NotifyResponse\x12@\n" +
 	"\tGetHealth\x12\x18.ycc.v1.GetHealthRequest\x1a\x19.ycc.v1.GetHealthResponse\x12O\n" +
@@ -19524,289 +20177,296 @@ func file_ycc_v1_ycc_proto_rawDescGZIP() []byte {
 	return file_ycc_v1_ycc_proto_rawDescData
 }
 
-var file_ycc_v1_ycc_proto_msgTypes = make([]protoimpl.MessageInfo, 277)
+var file_ycc_v1_ycc_proto_msgTypes = make([]protoimpl.MessageInfo, 284)
 var file_ycc_v1_ycc_proto_goTypes = []any{
-	(*Event)(nil),                          // 0: ycc.v1.Event
-	(*StartSessionRequest)(nil),            // 1: ycc.v1.StartSessionRequest
-	(*StartSessionResponse)(nil),           // 2: ycc.v1.StartSessionResponse
-	(*ProjectInfo)(nil),                    // 3: ycc.v1.ProjectInfo
-	(*GitStatus)(nil),                      // 4: ycc.v1.GitStatus
-	(*ListProjectsRequest)(nil),            // 5: ycc.v1.ListProjectsRequest
-	(*ListProjectsResponse)(nil),           // 6: ycc.v1.ListProjectsResponse
-	(*AddProjectRequest)(nil),              // 7: ycc.v1.AddProjectRequest
-	(*AddProjectResponse)(nil),             // 8: ycc.v1.AddProjectResponse
-	(*RemoveProjectRequest)(nil),           // 9: ycc.v1.RemoveProjectRequest
-	(*RemoveProjectResponse)(nil),          // 10: ycc.v1.RemoveProjectResponse
-	(*RenameProjectRequest)(nil),           // 11: ycc.v1.RenameProjectRequest
-	(*RenameProjectResponse)(nil),          // 12: ycc.v1.RenameProjectResponse
-	(*SetProjectSettingsRequest)(nil),      // 13: ycc.v1.SetProjectSettingsRequest
-	(*SetProjectSettingsResponse)(nil),     // 14: ycc.v1.SetProjectSettingsResponse
-	(*ProjectNotice)(nil),                  // 15: ycc.v1.ProjectNotice
-	(*SessionIntent)(nil),                  // 16: ycc.v1.SessionIntent
-	(*ClaimedPath)(nil),                    // 17: ycc.v1.ClaimedPath
-	(*ProjectLiveSession)(nil),             // 18: ycc.v1.ProjectLiveSession
-	(*SessionLease)(nil),                   // 19: ycc.v1.SessionLease
-	(*ListProjectNoticesRequest)(nil),      // 20: ycc.v1.ListProjectNoticesRequest
-	(*ListProjectNoticesResponse)(nil),     // 21: ycc.v1.ListProjectNoticesResponse
-	(*PostProjectNoticeRequest)(nil),       // 22: ycc.v1.PostProjectNoticeRequest
-	(*PostProjectNoticeResponse)(nil),      // 23: ycc.v1.PostProjectNoticeResponse
-	(*ClearProjectNoticeRequest)(nil),      // 24: ycc.v1.ClearProjectNoticeRequest
-	(*ClearProjectNoticeResponse)(nil),     // 25: ycc.v1.ClearProjectNoticeResponse
-	(*DirEntry)(nil),                       // 26: ycc.v1.DirEntry
-	(*ListDirRequest)(nil),                 // 27: ycc.v1.ListDirRequest
-	(*ListDirResponse)(nil),                // 28: ycc.v1.ListDirResponse
-	(*FileEntry)(nil),                      // 29: ycc.v1.FileEntry
-	(*ListFilesRequest)(nil),               // 30: ycc.v1.ListFilesRequest
-	(*ListFilesResponse)(nil),              // 31: ycc.v1.ListFilesResponse
-	(*ReadFileRequest)(nil),                // 32: ycc.v1.ReadFileRequest
-	(*ReadFileResponse)(nil),               // 33: ycc.v1.ReadFileResponse
-	(*PublishTarget)(nil),                  // 34: ycc.v1.PublishTarget
-	(*Publication)(nil),                    // 35: ycc.v1.Publication
-	(*GetPublicationsRequest)(nil),         // 36: ycc.v1.GetPublicationsRequest
-	(*GetPublicationsResponse)(nil),        // 37: ycc.v1.GetPublicationsResponse
-	(*PublishFileRequest)(nil),             // 38: ycc.v1.PublishFileRequest
-	(*PublishFileResponse)(nil),            // 39: ycc.v1.PublishFileResponse
-	(*UnpublishFileRequest)(nil),           // 40: ycc.v1.UnpublishFileRequest
-	(*UnpublishFileResponse)(nil),          // 41: ycc.v1.UnpublishFileResponse
-	(*SubscribeRequest)(nil),               // 42: ycc.v1.SubscribeRequest
-	(*ImageAttachment)(nil),                // 43: ycc.v1.ImageAttachment
-	(*SendInputRequest)(nil),               // 44: ycc.v1.SendInputRequest
-	(*SendInputResponse)(nil),              // 45: ycc.v1.SendInputResponse
-	(*AnswerQuestionRequest)(nil),          // 46: ycc.v1.AnswerQuestionRequest
-	(*AnswerQuestionResponse)(nil),         // 47: ycc.v1.AnswerQuestionResponse
-	(*QuestionAnswer)(nil),                 // 48: ycc.v1.QuestionAnswer
-	(*AnswerQuestionsRequest)(nil),         // 49: ycc.v1.AnswerQuestionsRequest
-	(*AnswerQuestionsResponse)(nil),        // 50: ycc.v1.AnswerQuestionsResponse
-	(*InterruptRequest)(nil),               // 51: ycc.v1.InterruptRequest
-	(*InterruptResponse)(nil),              // 52: ycc.v1.InterruptResponse
-	(*SetPlanOnlyRequest)(nil),             // 53: ycc.v1.SetPlanOnlyRequest
-	(*SetPlanOnlyResponse)(nil),            // 54: ycc.v1.SetPlanOnlyResponse
-	(*ResumeRequest)(nil),                  // 55: ycc.v1.ResumeRequest
-	(*ResumeResponse)(nil),                 // 56: ycc.v1.ResumeResponse
-	(*StopSessionRequest)(nil),             // 57: ycc.v1.StopSessionRequest
-	(*StopSessionResponse)(nil),            // 58: ycc.v1.StopSessionResponse
-	(*ResumeSessionRequest)(nil),           // 59: ycc.v1.ResumeSessionRequest
-	(*ResumeSessionResponse)(nil),          // 60: ycc.v1.ResumeSessionResponse
-	(*ForkSessionRequest)(nil),             // 61: ycc.v1.ForkSessionRequest
-	(*ForkSessionResponse)(nil),            // 62: ycc.v1.ForkSessionResponse
-	(*ListModesRequest)(nil),               // 63: ycc.v1.ListModesRequest
-	(*Mode)(nil),                           // 64: ycc.v1.Mode
-	(*Preset)(nil),                         // 65: ycc.v1.Preset
-	(*ListModesResponse)(nil),              // 66: ycc.v1.ListModesResponse
-	(*ListSessionsRequest)(nil),            // 67: ycc.v1.ListSessionsRequest
-	(*SessionInfo)(nil),                    // 68: ycc.v1.SessionInfo
-	(*ListSessionsResponse)(nil),           // 69: ycc.v1.ListSessionsResponse
-	(*ListSessionHistoryRequest)(nil),      // 70: ycc.v1.ListSessionHistoryRequest
-	(*SessionSummary)(nil),                 // 71: ycc.v1.SessionSummary
-	(*ListSessionHistoryResponse)(nil),     // 72: ycc.v1.ListSessionHistoryResponse
-	(*SearchSessionsRequest)(nil),          // 73: ycc.v1.SearchSessionsRequest
-	(*SessionSearchSpan)(nil),              // 74: ycc.v1.SessionSearchSpan
-	(*SessionSearchHit)(nil),               // 75: ycc.v1.SessionSearchHit
-	(*SearchSessionsResponse)(nil),         // 76: ycc.v1.SearchSessionsResponse
-	(*ListHomeSessionsRequest)(nil),        // 77: ycc.v1.ListHomeSessionsRequest
-	(*ProjectSessionPage)(nil),             // 78: ycc.v1.ProjectSessionPage
-	(*ListHomeSessionsResponse)(nil),       // 79: ycc.v1.ListHomeSessionsResponse
-	(*SetSessionFollowUpRequest)(nil),      // 80: ycc.v1.SetSessionFollowUpRequest
-	(*SetSessionFollowUpResponse)(nil),     // 81: ycc.v1.SetSessionFollowUpResponse
-	(*SessionReadMark)(nil),                // 82: ycc.v1.SessionReadMark
-	(*MarkSessionsReadRequest)(nil),        // 83: ycc.v1.MarkSessionsReadRequest
-	(*MarkSessionsReadResponse)(nil),       // 84: ycc.v1.MarkSessionsReadResponse
-	(*QuickReply)(nil),                     // 85: ycc.v1.QuickReply
-	(*GetQuickRepliesRequest)(nil),         // 86: ycc.v1.GetQuickRepliesRequest
-	(*GetQuickRepliesResponse)(nil),        // 87: ycc.v1.GetQuickRepliesResponse
-	(*SetQuickRepliesRequest)(nil),         // 88: ycc.v1.SetQuickRepliesRequest
-	(*SetQuickRepliesResponse)(nil),        // 89: ycc.v1.SetQuickRepliesResponse
-	(*GetSessionTranscriptRequest)(nil),    // 90: ycc.v1.GetSessionTranscriptRequest
-	(*GetSessionTranscriptResponse)(nil),   // 91: ycc.v1.GetSessionTranscriptResponse
-	(*SessionPresentationRow)(nil),         // 92: ycc.v1.SessionPresentationRow
-	(*SessionViewQuestion)(nil),            // 93: ycc.v1.SessionViewQuestion
-	(*SessionViewState)(nil),               // 94: ycc.v1.SessionViewState
-	(*GetSessionViewRequest)(nil),          // 95: ycc.v1.GetSessionViewRequest
-	(*GetSessionViewResponse)(nil),         // 96: ycc.v1.GetSessionViewResponse
-	(*GetSessionViewPageRequest)(nil),      // 97: ycc.v1.GetSessionViewPageRequest
-	(*GetSessionViewPageResponse)(nil),     // 98: ycc.v1.GetSessionViewPageResponse
-	(*GetSessionViewDetailRequest)(nil),    // 99: ycc.v1.GetSessionViewDetailRequest
-	(*GetSessionViewDetailResponse)(nil),   // 100: ycc.v1.GetSessionViewDetailResponse
-	(*SubscribeSessionViewRequest)(nil),    // 101: ycc.v1.SubscribeSessionViewRequest
-	(*SessionViewUpdate)(nil),              // 102: ycc.v1.SessionViewUpdate
-	(*ActivitySpan)(nil),                   // 103: ycc.v1.ActivitySpan
-	(*ActivityNode)(nil),                   // 104: ycc.v1.ActivityNode
-	(*GetSessionActivityRequest)(nil),      // 105: ycc.v1.GetSessionActivityRequest
-	(*GetSessionActivityResponse)(nil),     // 106: ycc.v1.GetSessionActivityResponse
-	(*GetJobOutputRequest)(nil),            // 107: ycc.v1.GetJobOutputRequest
-	(*GetJobOutputResponse)(nil),           // 108: ycc.v1.GetJobOutputResponse
-	(*GetSessionAttachmentRequest)(nil),    // 109: ycc.v1.GetSessionAttachmentRequest
-	(*GetSessionAttachmentResponse)(nil),   // 110: ycc.v1.GetSessionAttachmentResponse
-	(*GetCommitDiffRequest)(nil),           // 111: ycc.v1.GetCommitDiffRequest
-	(*GetCommitDiffResponse)(nil),          // 112: ycc.v1.GetCommitDiffResponse
-	(*ListCommitsRequest)(nil),             // 113: ycc.v1.ListCommitsRequest
-	(*CommitSummary)(nil),                  // 114: ycc.v1.CommitSummary
-	(*BranchRef)(nil),                      // 115: ycc.v1.BranchRef
-	(*ListCommitsResponse)(nil),            // 116: ycc.v1.ListCommitsResponse
-	(*ListModelsRequest)(nil),              // 117: ycc.v1.ListModelsRequest
-	(*ModelInfo)(nil),                      // 118: ycc.v1.ModelInfo
-	(*ListModelsResponse)(nil),             // 119: ycc.v1.ListModelsResponse
-	(*ModelConfig)(nil),                    // 120: ycc.v1.ModelConfig
-	(*ThinkingLevelList)(nil),              // 121: ycc.v1.ThinkingLevelList
-	(*UpsertModelRequest)(nil),             // 122: ycc.v1.UpsertModelRequest
-	(*UpsertModelResponse)(nil),            // 123: ycc.v1.UpsertModelResponse
-	(*RemoveModelRequest)(nil),             // 124: ycc.v1.RemoveModelRequest
-	(*RemoveModelResponse)(nil),            // 125: ycc.v1.RemoveModelResponse
-	(*GetModelConfigRequest)(nil),          // 126: ycc.v1.GetModelConfigRequest
-	(*GetModelConfigResponse)(nil),         // 127: ycc.v1.GetModelConfigResponse
-	(*DiscoverModelsRequest)(nil),          // 128: ycc.v1.DiscoverModelsRequest
-	(*DiscoverModelsResponse)(nil),         // 129: ycc.v1.DiscoverModelsResponse
-	(*SetRoleConfigRequest)(nil),           // 130: ycc.v1.SetRoleConfigRequest
-	(*SetRoleConfigResponse)(nil),          // 131: ycc.v1.SetRoleConfigResponse
-	(*SetThinkingRequest)(nil),             // 132: ycc.v1.SetThinkingRequest
-	(*SetThinkingResponse)(nil),            // 133: ycc.v1.SetThinkingResponse
-	(*SetWorkImplementationRequest)(nil),   // 134: ycc.v1.SetWorkImplementationRequest
-	(*SetWorkImplementationResponse)(nil),  // 135: ycc.v1.SetWorkImplementationResponse
-	(*ReviewerSlot)(nil),                   // 136: ycc.v1.ReviewerSlot
-	(*ReviewTierInfo)(nil),                 // 137: ycc.v1.ReviewTierInfo
-	(*ListReviewTiersRequest)(nil),         // 138: ycc.v1.ListReviewTiersRequest
-	(*ListReviewTiersResponse)(nil),        // 139: ycc.v1.ListReviewTiersResponse
-	(*UpsertReviewTierRequest)(nil),        // 140: ycc.v1.UpsertReviewTierRequest
-	(*UpsertReviewTierResponse)(nil),       // 141: ycc.v1.UpsertReviewTierResponse
-	(*RemoveReviewTierRequest)(nil),        // 142: ycc.v1.RemoveReviewTierRequest
-	(*RemoveReviewTierResponse)(nil),       // 143: ycc.v1.RemoveReviewTierResponse
-	(*SetReviewDefaultRequest)(nil),        // 144: ycc.v1.SetReviewDefaultRequest
-	(*SetReviewDefaultResponse)(nil),       // 145: ycc.v1.SetReviewDefaultResponse
-	(*ListBacklogRequest)(nil),             // 146: ycc.v1.ListBacklogRequest
-	(*BacklogTaskSummary)(nil),             // 147: ycc.v1.BacklogTaskSummary
-	(*TaskHolder)(nil),                     // 148: ycc.v1.TaskHolder
-	(*ListBacklogResponse)(nil),            // 149: ycc.v1.ListBacklogResponse
-	(*GetTaskRequest)(nil),                 // 150: ycc.v1.GetTaskRequest
-	(*TaskDetail)(nil),                     // 151: ycc.v1.TaskDetail
-	(*GetTaskResponse)(nil),                // 152: ycc.v1.GetTaskResponse
-	(*UpdateTaskRequest)(nil),              // 153: ycc.v1.UpdateTaskRequest
-	(*UpdateTaskResponse)(nil),             // 154: ycc.v1.UpdateTaskResponse
-	(*CreateTaskRequest)(nil),              // 155: ycc.v1.CreateTaskRequest
-	(*CreateTaskResponse)(nil),             // 156: ycc.v1.CreateTaskResponse
-	(*DeleteTaskRequest)(nil),              // 157: ycc.v1.DeleteTaskRequest
-	(*DeleteTaskResponse)(nil),             // 158: ycc.v1.DeleteTaskResponse
-	(*GetBacklogGroomRequest)(nil),         // 159: ycc.v1.GetBacklogGroomRequest
-	(*GetBacklogGroomResponse)(nil),        // 160: ycc.v1.GetBacklogGroomResponse
-	(*BacklogGroomRun)(nil),                // 161: ycc.v1.BacklogGroomRun
-	(*ListPlansRequest)(nil),               // 162: ycc.v1.ListPlansRequest
-	(*PlanSummary)(nil),                    // 163: ycc.v1.PlanSummary
-	(*ListPlansResponse)(nil),              // 164: ycc.v1.ListPlansResponse
-	(*GetPlanRequest)(nil),                 // 165: ycc.v1.GetPlanRequest
-	(*GetPlanResponse)(nil),                // 166: ycc.v1.GetPlanResponse
-	(*GetMemoryRequest)(nil),               // 167: ycc.v1.GetMemoryRequest
-	(*GetMemoryResponse)(nil),              // 168: ycc.v1.GetMemoryResponse
-	(*MemoryGroomRun)(nil),                 // 169: ycc.v1.MemoryGroomRun
-	(*CaptureBacklogItemRequest)(nil),      // 170: ycc.v1.CaptureBacklogItemRequest
-	(*GetUsageRequest)(nil),                // 171: ycc.v1.GetUsageRequest
-	(*UsageRow)(nil),                       // 172: ycc.v1.UsageRow
-	(*GetUsageResponse)(nil),               // 173: ycc.v1.GetUsageResponse
-	(*GetUsageHoursRequest)(nil),           // 174: ycc.v1.GetUsageHoursRequest
-	(*UsageHour)(nil),                      // 175: ycc.v1.UsageHour
-	(*GetUsageHoursResponse)(nil),          // 176: ycc.v1.GetUsageHoursResponse
-	(*BeginAnthropicLoginRequest)(nil),     // 177: ycc.v1.BeginAnthropicLoginRequest
-	(*BeginAnthropicLoginResponse)(nil),    // 178: ycc.v1.BeginAnthropicLoginResponse
-	(*CompleteAnthropicLoginRequest)(nil),  // 179: ycc.v1.CompleteAnthropicLoginRequest
-	(*CompleteAnthropicLoginResponse)(nil), // 180: ycc.v1.CompleteAnthropicLoginResponse
-	(*CancelAnthropicLoginRequest)(nil),    // 181: ycc.v1.CancelAnthropicLoginRequest
-	(*CancelAnthropicLoginResponse)(nil),   // 182: ycc.v1.CancelAnthropicLoginResponse
-	(*BeginOpenAILoginRequest)(nil),        // 183: ycc.v1.BeginOpenAILoginRequest
-	(*BeginOpenAILoginResponse)(nil),       // 184: ycc.v1.BeginOpenAILoginResponse
-	(*CompleteOpenAILoginRequest)(nil),     // 185: ycc.v1.CompleteOpenAILoginRequest
-	(*CompleteOpenAILoginResponse)(nil),    // 186: ycc.v1.CompleteOpenAILoginResponse
-	(*CancelOpenAILoginRequest)(nil),       // 187: ycc.v1.CancelOpenAILoginRequest
-	(*CancelOpenAILoginResponse)(nil),      // 188: ycc.v1.CancelOpenAILoginResponse
-	(*BeginGoogleLoginRequest)(nil),        // 189: ycc.v1.BeginGoogleLoginRequest
-	(*BeginGoogleLoginResponse)(nil),       // 190: ycc.v1.BeginGoogleLoginResponse
-	(*CompleteGoogleLoginRequest)(nil),     // 191: ycc.v1.CompleteGoogleLoginRequest
-	(*CompleteGoogleLoginResponse)(nil),    // 192: ycc.v1.CompleteGoogleLoginResponse
-	(*CancelGoogleLoginRequest)(nil),       // 193: ycc.v1.CancelGoogleLoginRequest
-	(*CancelGoogleLoginResponse)(nil),      // 194: ycc.v1.CancelGoogleLoginResponse
-	(*GetSubscriptionUsageRequest)(nil),    // 195: ycc.v1.GetSubscriptionUsageRequest
-	(*SubscriptionUsageWindow)(nil),        // 196: ycc.v1.SubscriptionUsageWindow
-	(*SubscriptionUsageAccount)(nil),       // 197: ycc.v1.SubscriptionUsageAccount
-	(*GetSubscriptionUsageResponse)(nil),   // 198: ycc.v1.GetSubscriptionUsageResponse
-	(*GetBudgetRequest)(nil),               // 199: ycc.v1.GetBudgetRequest
-	(*GetBudgetResponse)(nil),              // 200: ycc.v1.GetBudgetResponse
-	(*NotifyRequest)(nil),                  // 201: ycc.v1.NotifyRequest
-	(*NotifyResponse)(nil),                 // 202: ycc.v1.NotifyResponse
-	(*GetHealthRequest)(nil),               // 203: ycc.v1.GetHealthRequest
-	(*GetHealthResponse)(nil),              // 204: ycc.v1.GetHealthResponse
-	(*HealthCheck)(nil),                    // 205: ycc.v1.HealthCheck
-	(*UiEvent)(nil),                        // 206: ycc.v1.UiEvent
-	(*UiCatalogEntry)(nil),                 // 207: ycc.v1.UiCatalogEntry
-	(*RecordUiEventsRequest)(nil),          // 208: ycc.v1.RecordUiEventsRequest
-	(*RecordUiEventsResponse)(nil),         // 209: ycc.v1.RecordUiEventsResponse
-	(*GetUiAnalyticsRequest)(nil),          // 210: ycc.v1.GetUiAnalyticsRequest
-	(*UiClientSummary)(nil),                // 211: ycc.v1.UiClientSummary
-	(*UiAnalyticsRow)(nil),                 // 212: ycc.v1.UiAnalyticsRow
-	(*UiFlow)(nil),                         // 213: ycc.v1.UiFlow
-	(*UiCatalogGap)(nil),                   // 214: ycc.v1.UiCatalogGap
-	(*GetUiAnalyticsResponse)(nil),         // 215: ycc.v1.GetUiAnalyticsResponse
-	(*WorkLoopDigestTask)(nil),             // 216: ycc.v1.WorkLoopDigestTask
-	(*WorkLoopSession)(nil),                // 217: ycc.v1.WorkLoopSession
-	(*WorkLoopInfo)(nil),                   // 218: ycc.v1.WorkLoopInfo
-	(*WorkLoopSlot)(nil),                   // 219: ycc.v1.WorkLoopSlot
-	(*WorkLoopLanding)(nil),                // 220: ycc.v1.WorkLoopLanding
-	(*StartWorkLoopRequest)(nil),           // 221: ycc.v1.StartWorkLoopRequest
-	(*StartWorkLoopResponse)(nil),          // 222: ycc.v1.StartWorkLoopResponse
-	(*ResizeWorkLoopRequest)(nil),          // 223: ycc.v1.ResizeWorkLoopRequest
-	(*ResizeWorkLoopResponse)(nil),         // 224: ycc.v1.ResizeWorkLoopResponse
-	(*StopWorkLoopRequest)(nil),            // 225: ycc.v1.StopWorkLoopRequest
-	(*StopWorkLoopResponse)(nil),           // 226: ycc.v1.StopWorkLoopResponse
-	(*GetWorkLoopRequest)(nil),             // 227: ycc.v1.GetWorkLoopRequest
-	(*GetWorkLoopResponse)(nil),            // 228: ycc.v1.GetWorkLoopResponse
-	(*GetWorkLoopPreflightRequest)(nil),    // 229: ycc.v1.GetWorkLoopPreflightRequest
-	(*GetWorkLoopPreflightResponse)(nil),   // 230: ycc.v1.GetWorkLoopPreflightResponse
-	(*WorkstreamInfo)(nil),                 // 231: ycc.v1.WorkstreamInfo
-	(*SpawnWorkstreamRequest)(nil),         // 232: ycc.v1.SpawnWorkstreamRequest
-	(*SpawnWorkstreamResponse)(nil),        // 233: ycc.v1.SpawnWorkstreamResponse
-	(*ListWorkstreamsRequest)(nil),         // 234: ycc.v1.ListWorkstreamsRequest
-	(*ListWorkstreamsResponse)(nil),        // 235: ycc.v1.ListWorkstreamsResponse
-	(*PreviewMergeRequest)(nil),            // 236: ycc.v1.PreviewMergeRequest
-	(*PreviewMergeResponse)(nil),           // 237: ycc.v1.PreviewMergeResponse
-	(*MergeWorkstreamRequest)(nil),         // 238: ycc.v1.MergeWorkstreamRequest
-	(*MergeWorkstreamResponse)(nil),        // 239: ycc.v1.MergeWorkstreamResponse
-	(*DiscardWorkstreamRequest)(nil),       // 240: ycc.v1.DiscardWorkstreamRequest
-	(*DiscardWorkstreamResponse)(nil),      // 241: ycc.v1.DiscardWorkstreamResponse
-	(*RetryIntegrationRequest)(nil),        // 242: ycc.v1.RetryIntegrationRequest
-	(*RetryIntegrationResponse)(nil),       // 243: ycc.v1.RetryIntegrationResponse
-	(*SessionModelUsage)(nil),              // 244: ycc.v1.SessionModelUsage
-	(*TestModelRequest)(nil),               // 245: ycc.v1.TestModelRequest
-	(*TestModelResponse)(nil),              // 246: ycc.v1.TestModelResponse
-	(*GetWorkingChangesRequest)(nil),       // 247: ycc.v1.GetWorkingChangesRequest
-	(*GetWorkingChangesResponse)(nil),      // 248: ycc.v1.GetWorkingChangesResponse
-	(*ActivityStep)(nil),                   // 249: ycc.v1.ActivityStep
-	(*ActivityStepTotal)(nil),              // 250: ycc.v1.ActivityStepTotal
-	(*GetActivityStepsRequest)(nil),        // 251: ycc.v1.GetActivityStepsRequest
-	(*GetActivityStepsResponse)(nil),       // 252: ycc.v1.GetActivityStepsResponse
-	(*WatchDefinition)(nil),                // 253: ycc.v1.WatchDefinition
-	(*WatchAction)(nil),                    // 254: ycc.v1.WatchAction
-	(*WatchReport)(nil),                    // 255: ycc.v1.WatchReport
-	(*WatchDecision)(nil),                  // 256: ycc.v1.WatchDecision
-	(*Watch)(nil),                          // 257: ycc.v1.Watch
-	(*ListWatchesRequest)(nil),             // 258: ycc.v1.ListWatchesRequest
-	(*ListWatchesResponse)(nil),            // 259: ycc.v1.ListWatchesResponse
-	(*GetWatchRequest)(nil),                // 260: ycc.v1.GetWatchRequest
-	(*GetWatchResponse)(nil),               // 261: ycc.v1.GetWatchResponse
-	(*CreateWatchRequest)(nil),             // 262: ycc.v1.CreateWatchRequest
-	(*CreateWatchResponse)(nil),            // 263: ycc.v1.CreateWatchResponse
-	(*UpdateWatchRequest)(nil),             // 264: ycc.v1.UpdateWatchRequest
-	(*UpdateWatchResponse)(nil),            // 265: ycc.v1.UpdateWatchResponse
-	(*DeleteWatchRequest)(nil),             // 266: ycc.v1.DeleteWatchRequest
-	(*DeleteWatchResponse)(nil),            // 267: ycc.v1.DeleteWatchResponse
-	(*SetWatchPausedRequest)(nil),          // 268: ycc.v1.SetWatchPausedRequest
-	(*SetWatchPausedResponse)(nil),         // 269: ycc.v1.SetWatchPausedResponse
-	(*RunWatchNowRequest)(nil),             // 270: ycc.v1.RunWatchNowRequest
-	(*RunWatchNowResponse)(nil),            // 271: ycc.v1.RunWatchNowResponse
-	(*SubagentModelAllowlist)(nil),         // 272: ycc.v1.SubagentModelAllowlist
-	nil,                                    // 273: ycc.v1.UiEvent.AttrsEntry
-	nil,                                    // 274: ycc.v1.UiClientSummary.VisitAttrsEntry
-	nil,                                    // 275: ycc.v1.UiAnalyticsRow.BreakdownEntry
-	nil,                                    // 276: ycc.v1.UiAnalyticsRow.ContextsEntry
+	(*Event)(nil),                             // 0: ycc.v1.Event
+	(*StartSessionRequest)(nil),               // 1: ycc.v1.StartSessionRequest
+	(*StartSessionResponse)(nil),              // 2: ycc.v1.StartSessionResponse
+	(*ProjectInfo)(nil),                       // 3: ycc.v1.ProjectInfo
+	(*GitStatus)(nil),                         // 4: ycc.v1.GitStatus
+	(*ListProjectsRequest)(nil),               // 5: ycc.v1.ListProjectsRequest
+	(*ListProjectsResponse)(nil),              // 6: ycc.v1.ListProjectsResponse
+	(*AddProjectRequest)(nil),                 // 7: ycc.v1.AddProjectRequest
+	(*AddProjectResponse)(nil),                // 8: ycc.v1.AddProjectResponse
+	(*RemoveProjectRequest)(nil),              // 9: ycc.v1.RemoveProjectRequest
+	(*RemoveProjectResponse)(nil),             // 10: ycc.v1.RemoveProjectResponse
+	(*RenameProjectRequest)(nil),              // 11: ycc.v1.RenameProjectRequest
+	(*RenameProjectResponse)(nil),             // 12: ycc.v1.RenameProjectResponse
+	(*SetProjectSettingsRequest)(nil),         // 13: ycc.v1.SetProjectSettingsRequest
+	(*SetProjectSettingsResponse)(nil),        // 14: ycc.v1.SetProjectSettingsResponse
+	(*ProjectNotice)(nil),                     // 15: ycc.v1.ProjectNotice
+	(*SessionIntent)(nil),                     // 16: ycc.v1.SessionIntent
+	(*ClaimedPath)(nil),                       // 17: ycc.v1.ClaimedPath
+	(*ProjectLiveSession)(nil),                // 18: ycc.v1.ProjectLiveSession
+	(*SessionLease)(nil),                      // 19: ycc.v1.SessionLease
+	(*ListProjectNoticesRequest)(nil),         // 20: ycc.v1.ListProjectNoticesRequest
+	(*ListProjectNoticesResponse)(nil),        // 21: ycc.v1.ListProjectNoticesResponse
+	(*PostProjectNoticeRequest)(nil),          // 22: ycc.v1.PostProjectNoticeRequest
+	(*PostProjectNoticeResponse)(nil),         // 23: ycc.v1.PostProjectNoticeResponse
+	(*ClearProjectNoticeRequest)(nil),         // 24: ycc.v1.ClearProjectNoticeRequest
+	(*ClearProjectNoticeResponse)(nil),        // 25: ycc.v1.ClearProjectNoticeResponse
+	(*DirEntry)(nil),                          // 26: ycc.v1.DirEntry
+	(*ListDirRequest)(nil),                    // 27: ycc.v1.ListDirRequest
+	(*ListDirResponse)(nil),                   // 28: ycc.v1.ListDirResponse
+	(*FileEntry)(nil),                         // 29: ycc.v1.FileEntry
+	(*ListFilesRequest)(nil),                  // 30: ycc.v1.ListFilesRequest
+	(*ListFilesResponse)(nil),                 // 31: ycc.v1.ListFilesResponse
+	(*ReadFileRequest)(nil),                   // 32: ycc.v1.ReadFileRequest
+	(*ReadFileResponse)(nil),                  // 33: ycc.v1.ReadFileResponse
+	(*PublishTarget)(nil),                     // 34: ycc.v1.PublishTarget
+	(*Publication)(nil),                       // 35: ycc.v1.Publication
+	(*GetPublicationsRequest)(nil),            // 36: ycc.v1.GetPublicationsRequest
+	(*GetPublicationsResponse)(nil),           // 37: ycc.v1.GetPublicationsResponse
+	(*PublishFileRequest)(nil),                // 38: ycc.v1.PublishFileRequest
+	(*PublishFileResponse)(nil),               // 39: ycc.v1.PublishFileResponse
+	(*UnpublishFileRequest)(nil),              // 40: ycc.v1.UnpublishFileRequest
+	(*UnpublishFileResponse)(nil),             // 41: ycc.v1.UnpublishFileResponse
+	(*SubscribeRequest)(nil),                  // 42: ycc.v1.SubscribeRequest
+	(*ImageAttachment)(nil),                   // 43: ycc.v1.ImageAttachment
+	(*SendInputRequest)(nil),                  // 44: ycc.v1.SendInputRequest
+	(*SendInputResponse)(nil),                 // 45: ycc.v1.SendInputResponse
+	(*AnswerQuestionRequest)(nil),             // 46: ycc.v1.AnswerQuestionRequest
+	(*AnswerQuestionResponse)(nil),            // 47: ycc.v1.AnswerQuestionResponse
+	(*QuestionAnswer)(nil),                    // 48: ycc.v1.QuestionAnswer
+	(*AnswerQuestionsRequest)(nil),            // 49: ycc.v1.AnswerQuestionsRequest
+	(*AnswerQuestionsResponse)(nil),           // 50: ycc.v1.AnswerQuestionsResponse
+	(*InterruptRequest)(nil),                  // 51: ycc.v1.InterruptRequest
+	(*InterruptResponse)(nil),                 // 52: ycc.v1.InterruptResponse
+	(*SetPlanOnlyRequest)(nil),                // 53: ycc.v1.SetPlanOnlyRequest
+	(*SetPlanOnlyResponse)(nil),               // 54: ycc.v1.SetPlanOnlyResponse
+	(*ResumeRequest)(nil),                     // 55: ycc.v1.ResumeRequest
+	(*ResumeResponse)(nil),                    // 56: ycc.v1.ResumeResponse
+	(*StopSessionRequest)(nil),                // 57: ycc.v1.StopSessionRequest
+	(*StopSessionResponse)(nil),               // 58: ycc.v1.StopSessionResponse
+	(*ResumeSessionRequest)(nil),              // 59: ycc.v1.ResumeSessionRequest
+	(*ResumeSessionResponse)(nil),             // 60: ycc.v1.ResumeSessionResponse
+	(*ForkSessionRequest)(nil),                // 61: ycc.v1.ForkSessionRequest
+	(*ForkSessionResponse)(nil),               // 62: ycc.v1.ForkSessionResponse
+	(*ListModesRequest)(nil),                  // 63: ycc.v1.ListModesRequest
+	(*Mode)(nil),                              // 64: ycc.v1.Mode
+	(*Preset)(nil),                            // 65: ycc.v1.Preset
+	(*ListModesResponse)(nil),                 // 66: ycc.v1.ListModesResponse
+	(*ListSessionsRequest)(nil),               // 67: ycc.v1.ListSessionsRequest
+	(*SessionInfo)(nil),                       // 68: ycc.v1.SessionInfo
+	(*ListSessionsResponse)(nil),              // 69: ycc.v1.ListSessionsResponse
+	(*ListSessionHistoryRequest)(nil),         // 70: ycc.v1.ListSessionHistoryRequest
+	(*SessionSummary)(nil),                    // 71: ycc.v1.SessionSummary
+	(*ListSessionHistoryResponse)(nil),        // 72: ycc.v1.ListSessionHistoryResponse
+	(*SearchSessionsRequest)(nil),             // 73: ycc.v1.SearchSessionsRequest
+	(*SessionSearchSpan)(nil),                 // 74: ycc.v1.SessionSearchSpan
+	(*SessionSearchHit)(nil),                  // 75: ycc.v1.SessionSearchHit
+	(*SearchSessionsResponse)(nil),            // 76: ycc.v1.SearchSessionsResponse
+	(*ListHomeSessionsRequest)(nil),           // 77: ycc.v1.ListHomeSessionsRequest
+	(*ProjectSessionPage)(nil),                // 78: ycc.v1.ProjectSessionPage
+	(*ListHomeSessionsResponse)(nil),          // 79: ycc.v1.ListHomeSessionsResponse
+	(*SetSessionFollowUpRequest)(nil),         // 80: ycc.v1.SetSessionFollowUpRequest
+	(*SetSessionFollowUpResponse)(nil),        // 81: ycc.v1.SetSessionFollowUpResponse
+	(*SessionReadMark)(nil),                   // 82: ycc.v1.SessionReadMark
+	(*MarkSessionsReadRequest)(nil),           // 83: ycc.v1.MarkSessionsReadRequest
+	(*MarkSessionsReadResponse)(nil),          // 84: ycc.v1.MarkSessionsReadResponse
+	(*QuickReply)(nil),                        // 85: ycc.v1.QuickReply
+	(*GetQuickRepliesRequest)(nil),            // 86: ycc.v1.GetQuickRepliesRequest
+	(*GetQuickRepliesResponse)(nil),           // 87: ycc.v1.GetQuickRepliesResponse
+	(*SetQuickRepliesRequest)(nil),            // 88: ycc.v1.SetQuickRepliesRequest
+	(*SetQuickRepliesResponse)(nil),           // 89: ycc.v1.SetQuickRepliesResponse
+	(*GetSessionTranscriptRequest)(nil),       // 90: ycc.v1.GetSessionTranscriptRequest
+	(*GetSessionTranscriptResponse)(nil),      // 91: ycc.v1.GetSessionTranscriptResponse
+	(*SessionPresentationRow)(nil),            // 92: ycc.v1.SessionPresentationRow
+	(*SessionViewQuestion)(nil),               // 93: ycc.v1.SessionViewQuestion
+	(*SessionViewState)(nil),                  // 94: ycc.v1.SessionViewState
+	(*GetSessionViewRequest)(nil),             // 95: ycc.v1.GetSessionViewRequest
+	(*GetSessionViewResponse)(nil),            // 96: ycc.v1.GetSessionViewResponse
+	(*GetSessionViewPageRequest)(nil),         // 97: ycc.v1.GetSessionViewPageRequest
+	(*GetSessionViewPageResponse)(nil),        // 98: ycc.v1.GetSessionViewPageResponse
+	(*GetSessionViewDetailRequest)(nil),       // 99: ycc.v1.GetSessionViewDetailRequest
+	(*GetSessionViewDetailResponse)(nil),      // 100: ycc.v1.GetSessionViewDetailResponse
+	(*SubscribeSessionViewRequest)(nil),       // 101: ycc.v1.SubscribeSessionViewRequest
+	(*SessionViewUpdate)(nil),                 // 102: ycc.v1.SessionViewUpdate
+	(*ActivitySpan)(nil),                      // 103: ycc.v1.ActivitySpan
+	(*ActivityNode)(nil),                      // 104: ycc.v1.ActivityNode
+	(*GetSessionActivityRequest)(nil),         // 105: ycc.v1.GetSessionActivityRequest
+	(*GetSessionActivityResponse)(nil),        // 106: ycc.v1.GetSessionActivityResponse
+	(*GetJobOutputRequest)(nil),               // 107: ycc.v1.GetJobOutputRequest
+	(*GetJobOutputResponse)(nil),              // 108: ycc.v1.GetJobOutputResponse
+	(*GetSessionAttachmentRequest)(nil),       // 109: ycc.v1.GetSessionAttachmentRequest
+	(*GetSessionAttachmentResponse)(nil),      // 110: ycc.v1.GetSessionAttachmentResponse
+	(*GetCommitDiffRequest)(nil),              // 111: ycc.v1.GetCommitDiffRequest
+	(*GetCommitDiffResponse)(nil),             // 112: ycc.v1.GetCommitDiffResponse
+	(*ListCommitsRequest)(nil),                // 113: ycc.v1.ListCommitsRequest
+	(*CommitSummary)(nil),                     // 114: ycc.v1.CommitSummary
+	(*BranchRef)(nil),                         // 115: ycc.v1.BranchRef
+	(*ListCommitsResponse)(nil),               // 116: ycc.v1.ListCommitsResponse
+	(*ListModelsRequest)(nil),                 // 117: ycc.v1.ListModelsRequest
+	(*ModelInfo)(nil),                         // 118: ycc.v1.ModelInfo
+	(*ListModelsResponse)(nil),                // 119: ycc.v1.ListModelsResponse
+	(*ModelConfig)(nil),                       // 120: ycc.v1.ModelConfig
+	(*ThinkingLevelList)(nil),                 // 121: ycc.v1.ThinkingLevelList
+	(*UpsertModelRequest)(nil),                // 122: ycc.v1.UpsertModelRequest
+	(*UpsertModelResponse)(nil),               // 123: ycc.v1.UpsertModelResponse
+	(*RemoveModelRequest)(nil),                // 124: ycc.v1.RemoveModelRequest
+	(*RemoveModelResponse)(nil),               // 125: ycc.v1.RemoveModelResponse
+	(*GetModelConfigRequest)(nil),             // 126: ycc.v1.GetModelConfigRequest
+	(*GetModelConfigResponse)(nil),            // 127: ycc.v1.GetModelConfigResponse
+	(*DiscoverModelsRequest)(nil),             // 128: ycc.v1.DiscoverModelsRequest
+	(*DiscoverModelsResponse)(nil),            // 129: ycc.v1.DiscoverModelsResponse
+	(*SetRoleConfigRequest)(nil),              // 130: ycc.v1.SetRoleConfigRequest
+	(*SetRoleConfigResponse)(nil),             // 131: ycc.v1.SetRoleConfigResponse
+	(*SetThinkingRequest)(nil),                // 132: ycc.v1.SetThinkingRequest
+	(*SetThinkingResponse)(nil),               // 133: ycc.v1.SetThinkingResponse
+	(*SetWorkImplementationRequest)(nil),      // 134: ycc.v1.SetWorkImplementationRequest
+	(*SetWorkImplementationResponse)(nil),     // 135: ycc.v1.SetWorkImplementationResponse
+	(*ReviewerSlot)(nil),                      // 136: ycc.v1.ReviewerSlot
+	(*ReviewTierInfo)(nil),                    // 137: ycc.v1.ReviewTierInfo
+	(*ListReviewTiersRequest)(nil),            // 138: ycc.v1.ListReviewTiersRequest
+	(*ListReviewTiersResponse)(nil),           // 139: ycc.v1.ListReviewTiersResponse
+	(*UpsertReviewTierRequest)(nil),           // 140: ycc.v1.UpsertReviewTierRequest
+	(*UpsertReviewTierResponse)(nil),          // 141: ycc.v1.UpsertReviewTierResponse
+	(*RemoveReviewTierRequest)(nil),           // 142: ycc.v1.RemoveReviewTierRequest
+	(*RemoveReviewTierResponse)(nil),          // 143: ycc.v1.RemoveReviewTierResponse
+	(*SetReviewDefaultRequest)(nil),           // 144: ycc.v1.SetReviewDefaultRequest
+	(*SetReviewDefaultResponse)(nil),          // 145: ycc.v1.SetReviewDefaultResponse
+	(*ListBacklogRequest)(nil),                // 146: ycc.v1.ListBacklogRequest
+	(*BacklogTaskSummary)(nil),                // 147: ycc.v1.BacklogTaskSummary
+	(*TaskHolder)(nil),                        // 148: ycc.v1.TaskHolder
+	(*ListBacklogResponse)(nil),               // 149: ycc.v1.ListBacklogResponse
+	(*GetTaskRequest)(nil),                    // 150: ycc.v1.GetTaskRequest
+	(*TaskDetail)(nil),                        // 151: ycc.v1.TaskDetail
+	(*GetTaskResponse)(nil),                   // 152: ycc.v1.GetTaskResponse
+	(*UpdateTaskRequest)(nil),                 // 153: ycc.v1.UpdateTaskRequest
+	(*UpdateTaskResponse)(nil),                // 154: ycc.v1.UpdateTaskResponse
+	(*CreateTaskRequest)(nil),                 // 155: ycc.v1.CreateTaskRequest
+	(*CreateTaskResponse)(nil),                // 156: ycc.v1.CreateTaskResponse
+	(*DeleteTaskRequest)(nil),                 // 157: ycc.v1.DeleteTaskRequest
+	(*DeleteTaskResponse)(nil),                // 158: ycc.v1.DeleteTaskResponse
+	(*GetBacklogGroomRequest)(nil),            // 159: ycc.v1.GetBacklogGroomRequest
+	(*GetBacklogGroomResponse)(nil),           // 160: ycc.v1.GetBacklogGroomResponse
+	(*BacklogGroomRun)(nil),                   // 161: ycc.v1.BacklogGroomRun
+	(*ListPlansRequest)(nil),                  // 162: ycc.v1.ListPlansRequest
+	(*PlanSummary)(nil),                       // 163: ycc.v1.PlanSummary
+	(*ListPlansResponse)(nil),                 // 164: ycc.v1.ListPlansResponse
+	(*GetPlanRequest)(nil),                    // 165: ycc.v1.GetPlanRequest
+	(*GetPlanResponse)(nil),                   // 166: ycc.v1.GetPlanResponse
+	(*GetMemoryRequest)(nil),                  // 167: ycc.v1.GetMemoryRequest
+	(*GetMemoryResponse)(nil),                 // 168: ycc.v1.GetMemoryResponse
+	(*MemoryGroomRun)(nil),                    // 169: ycc.v1.MemoryGroomRun
+	(*CaptureBacklogItemRequest)(nil),         // 170: ycc.v1.CaptureBacklogItemRequest
+	(*GetUsageRequest)(nil),                   // 171: ycc.v1.GetUsageRequest
+	(*UsageRow)(nil),                          // 172: ycc.v1.UsageRow
+	(*GetUsageResponse)(nil),                  // 173: ycc.v1.GetUsageResponse
+	(*GetUsageHoursRequest)(nil),              // 174: ycc.v1.GetUsageHoursRequest
+	(*UsageHour)(nil),                         // 175: ycc.v1.UsageHour
+	(*GetUsageHoursResponse)(nil),             // 176: ycc.v1.GetUsageHoursResponse
+	(*BeginAnthropicLoginRequest)(nil),        // 177: ycc.v1.BeginAnthropicLoginRequest
+	(*BeginAnthropicLoginResponse)(nil),       // 178: ycc.v1.BeginAnthropicLoginResponse
+	(*CompleteAnthropicLoginRequest)(nil),     // 179: ycc.v1.CompleteAnthropicLoginRequest
+	(*CompleteAnthropicLoginResponse)(nil),    // 180: ycc.v1.CompleteAnthropicLoginResponse
+	(*CancelAnthropicLoginRequest)(nil),       // 181: ycc.v1.CancelAnthropicLoginRequest
+	(*CancelAnthropicLoginResponse)(nil),      // 182: ycc.v1.CancelAnthropicLoginResponse
+	(*BeginOpenAILoginRequest)(nil),           // 183: ycc.v1.BeginOpenAILoginRequest
+	(*BeginOpenAILoginResponse)(nil),          // 184: ycc.v1.BeginOpenAILoginResponse
+	(*CompleteOpenAILoginRequest)(nil),        // 185: ycc.v1.CompleteOpenAILoginRequest
+	(*CompleteOpenAILoginResponse)(nil),       // 186: ycc.v1.CompleteOpenAILoginResponse
+	(*CancelOpenAILoginRequest)(nil),          // 187: ycc.v1.CancelOpenAILoginRequest
+	(*CancelOpenAILoginResponse)(nil),         // 188: ycc.v1.CancelOpenAILoginResponse
+	(*BeginGoogleLoginRequest)(nil),           // 189: ycc.v1.BeginGoogleLoginRequest
+	(*BeginGoogleLoginResponse)(nil),          // 190: ycc.v1.BeginGoogleLoginResponse
+	(*CompleteGoogleLoginRequest)(nil),        // 191: ycc.v1.CompleteGoogleLoginRequest
+	(*CompleteGoogleLoginResponse)(nil),       // 192: ycc.v1.CompleteGoogleLoginResponse
+	(*CancelGoogleLoginRequest)(nil),          // 193: ycc.v1.CancelGoogleLoginRequest
+	(*CancelGoogleLoginResponse)(nil),         // 194: ycc.v1.CancelGoogleLoginResponse
+	(*GetSubscriptionUsageRequest)(nil),       // 195: ycc.v1.GetSubscriptionUsageRequest
+	(*SubscriptionUsageWindow)(nil),           // 196: ycc.v1.SubscriptionUsageWindow
+	(*SubscriptionUsageAccount)(nil),          // 197: ycc.v1.SubscriptionUsageAccount
+	(*GetSubscriptionUsageResponse)(nil),      // 198: ycc.v1.GetSubscriptionUsageResponse
+	(*SubscriptionAccount)(nil),               // 199: ycc.v1.SubscriptionAccount
+	(*ListSubscriptionAccountsRequest)(nil),   // 200: ycc.v1.ListSubscriptionAccountsRequest
+	(*ListSubscriptionAccountsResponse)(nil),  // 201: ycc.v1.ListSubscriptionAccountsResponse
+	(*UpdateSubscriptionAccountRequest)(nil),  // 202: ycc.v1.UpdateSubscriptionAccountRequest
+	(*UpdateSubscriptionAccountResponse)(nil), // 203: ycc.v1.UpdateSubscriptionAccountResponse
+	(*RemoveSubscriptionAccountRequest)(nil),  // 204: ycc.v1.RemoveSubscriptionAccountRequest
+	(*RemoveSubscriptionAccountResponse)(nil), // 205: ycc.v1.RemoveSubscriptionAccountResponse
+	(*GetBudgetRequest)(nil),                  // 206: ycc.v1.GetBudgetRequest
+	(*GetBudgetResponse)(nil),                 // 207: ycc.v1.GetBudgetResponse
+	(*NotifyRequest)(nil),                     // 208: ycc.v1.NotifyRequest
+	(*NotifyResponse)(nil),                    // 209: ycc.v1.NotifyResponse
+	(*GetHealthRequest)(nil),                  // 210: ycc.v1.GetHealthRequest
+	(*GetHealthResponse)(nil),                 // 211: ycc.v1.GetHealthResponse
+	(*HealthCheck)(nil),                       // 212: ycc.v1.HealthCheck
+	(*UiEvent)(nil),                           // 213: ycc.v1.UiEvent
+	(*UiCatalogEntry)(nil),                    // 214: ycc.v1.UiCatalogEntry
+	(*RecordUiEventsRequest)(nil),             // 215: ycc.v1.RecordUiEventsRequest
+	(*RecordUiEventsResponse)(nil),            // 216: ycc.v1.RecordUiEventsResponse
+	(*GetUiAnalyticsRequest)(nil),             // 217: ycc.v1.GetUiAnalyticsRequest
+	(*UiClientSummary)(nil),                   // 218: ycc.v1.UiClientSummary
+	(*UiAnalyticsRow)(nil),                    // 219: ycc.v1.UiAnalyticsRow
+	(*UiFlow)(nil),                            // 220: ycc.v1.UiFlow
+	(*UiCatalogGap)(nil),                      // 221: ycc.v1.UiCatalogGap
+	(*GetUiAnalyticsResponse)(nil),            // 222: ycc.v1.GetUiAnalyticsResponse
+	(*WorkLoopDigestTask)(nil),                // 223: ycc.v1.WorkLoopDigestTask
+	(*WorkLoopSession)(nil),                   // 224: ycc.v1.WorkLoopSession
+	(*WorkLoopInfo)(nil),                      // 225: ycc.v1.WorkLoopInfo
+	(*WorkLoopSlot)(nil),                      // 226: ycc.v1.WorkLoopSlot
+	(*WorkLoopLanding)(nil),                   // 227: ycc.v1.WorkLoopLanding
+	(*StartWorkLoopRequest)(nil),              // 228: ycc.v1.StartWorkLoopRequest
+	(*StartWorkLoopResponse)(nil),             // 229: ycc.v1.StartWorkLoopResponse
+	(*ResizeWorkLoopRequest)(nil),             // 230: ycc.v1.ResizeWorkLoopRequest
+	(*ResizeWorkLoopResponse)(nil),            // 231: ycc.v1.ResizeWorkLoopResponse
+	(*StopWorkLoopRequest)(nil),               // 232: ycc.v1.StopWorkLoopRequest
+	(*StopWorkLoopResponse)(nil),              // 233: ycc.v1.StopWorkLoopResponse
+	(*GetWorkLoopRequest)(nil),                // 234: ycc.v1.GetWorkLoopRequest
+	(*GetWorkLoopResponse)(nil),               // 235: ycc.v1.GetWorkLoopResponse
+	(*GetWorkLoopPreflightRequest)(nil),       // 236: ycc.v1.GetWorkLoopPreflightRequest
+	(*GetWorkLoopPreflightResponse)(nil),      // 237: ycc.v1.GetWorkLoopPreflightResponse
+	(*WorkstreamInfo)(nil),                    // 238: ycc.v1.WorkstreamInfo
+	(*SpawnWorkstreamRequest)(nil),            // 239: ycc.v1.SpawnWorkstreamRequest
+	(*SpawnWorkstreamResponse)(nil),           // 240: ycc.v1.SpawnWorkstreamResponse
+	(*ListWorkstreamsRequest)(nil),            // 241: ycc.v1.ListWorkstreamsRequest
+	(*ListWorkstreamsResponse)(nil),           // 242: ycc.v1.ListWorkstreamsResponse
+	(*PreviewMergeRequest)(nil),               // 243: ycc.v1.PreviewMergeRequest
+	(*PreviewMergeResponse)(nil),              // 244: ycc.v1.PreviewMergeResponse
+	(*MergeWorkstreamRequest)(nil),            // 245: ycc.v1.MergeWorkstreamRequest
+	(*MergeWorkstreamResponse)(nil),           // 246: ycc.v1.MergeWorkstreamResponse
+	(*DiscardWorkstreamRequest)(nil),          // 247: ycc.v1.DiscardWorkstreamRequest
+	(*DiscardWorkstreamResponse)(nil),         // 248: ycc.v1.DiscardWorkstreamResponse
+	(*RetryIntegrationRequest)(nil),           // 249: ycc.v1.RetryIntegrationRequest
+	(*RetryIntegrationResponse)(nil),          // 250: ycc.v1.RetryIntegrationResponse
+	(*SessionModelUsage)(nil),                 // 251: ycc.v1.SessionModelUsage
+	(*TestModelRequest)(nil),                  // 252: ycc.v1.TestModelRequest
+	(*TestModelResponse)(nil),                 // 253: ycc.v1.TestModelResponse
+	(*GetWorkingChangesRequest)(nil),          // 254: ycc.v1.GetWorkingChangesRequest
+	(*GetWorkingChangesResponse)(nil),         // 255: ycc.v1.GetWorkingChangesResponse
+	(*ActivityStep)(nil),                      // 256: ycc.v1.ActivityStep
+	(*ActivityStepTotal)(nil),                 // 257: ycc.v1.ActivityStepTotal
+	(*GetActivityStepsRequest)(nil),           // 258: ycc.v1.GetActivityStepsRequest
+	(*GetActivityStepsResponse)(nil),          // 259: ycc.v1.GetActivityStepsResponse
+	(*WatchDefinition)(nil),                   // 260: ycc.v1.WatchDefinition
+	(*WatchAction)(nil),                       // 261: ycc.v1.WatchAction
+	(*WatchReport)(nil),                       // 262: ycc.v1.WatchReport
+	(*WatchDecision)(nil),                     // 263: ycc.v1.WatchDecision
+	(*Watch)(nil),                             // 264: ycc.v1.Watch
+	(*ListWatchesRequest)(nil),                // 265: ycc.v1.ListWatchesRequest
+	(*ListWatchesResponse)(nil),               // 266: ycc.v1.ListWatchesResponse
+	(*GetWatchRequest)(nil),                   // 267: ycc.v1.GetWatchRequest
+	(*GetWatchResponse)(nil),                  // 268: ycc.v1.GetWatchResponse
+	(*CreateWatchRequest)(nil),                // 269: ycc.v1.CreateWatchRequest
+	(*CreateWatchResponse)(nil),               // 270: ycc.v1.CreateWatchResponse
+	(*UpdateWatchRequest)(nil),                // 271: ycc.v1.UpdateWatchRequest
+	(*UpdateWatchResponse)(nil),               // 272: ycc.v1.UpdateWatchResponse
+	(*DeleteWatchRequest)(nil),                // 273: ycc.v1.DeleteWatchRequest
+	(*DeleteWatchResponse)(nil),               // 274: ycc.v1.DeleteWatchResponse
+	(*SetWatchPausedRequest)(nil),             // 275: ycc.v1.SetWatchPausedRequest
+	(*SetWatchPausedResponse)(nil),            // 276: ycc.v1.SetWatchPausedResponse
+	(*RunWatchNowRequest)(nil),                // 277: ycc.v1.RunWatchNowRequest
+	(*RunWatchNowResponse)(nil),               // 278: ycc.v1.RunWatchNowResponse
+	(*SubagentModelAllowlist)(nil),            // 279: ycc.v1.SubagentModelAllowlist
+	nil,                                       // 280: ycc.v1.UiEvent.AttrsEntry
+	nil,                                       // 281: ycc.v1.UiClientSummary.VisitAttrsEntry
+	nil,                                       // 282: ycc.v1.UiAnalyticsRow.BreakdownEntry
+	nil,                                       // 283: ycc.v1.UiAnalyticsRow.ContextsEntry
 }
 var file_ycc_v1_ycc_proto_depIdxs = []int32{
 	43,  // 0: ycc.v1.StartSessionRequest.images:type_name -> ycc.v1.ImageAttachment
-	272, // 1: ycc.v1.StartSessionRequest.subagent_models:type_name -> ycc.v1.SubagentModelAllowlist
+	279, // 1: ycc.v1.StartSessionRequest.subagent_models:type_name -> ycc.v1.SubagentModelAllowlist
 	4,   // 2: ycc.v1.ProjectInfo.git:type_name -> ycc.v1.GitStatus
 	3,   // 3: ycc.v1.ListProjectsResponse.projects:type_name -> ycc.v1.ProjectInfo
 	3,   // 4: ycc.v1.AddProjectResponse.project:type_name -> ycc.v1.ProjectInfo
@@ -19828,7 +20488,7 @@ var file_ycc_v1_ycc_proto_depIdxs = []int32{
 	64,  // 20: ycc.v1.ListModesResponse.modes:type_name -> ycc.v1.Mode
 	65,  // 21: ycc.v1.ListModesResponse.presets:type_name -> ycc.v1.Preset
 	68,  // 22: ycc.v1.ListSessionsResponse.sessions:type_name -> ycc.v1.SessionInfo
-	244, // 23: ycc.v1.SessionSummary.model_usage:type_name -> ycc.v1.SessionModelUsage
+	251, // 23: ycc.v1.SessionSummary.model_usage:type_name -> ycc.v1.SessionModelUsage
 	71,  // 24: ycc.v1.ListSessionHistoryResponse.sessions:type_name -> ycc.v1.SessionSummary
 	71,  // 25: ycc.v1.ListSessionHistoryResponse.pinned:type_name -> ycc.v1.SessionSummary
 	71,  // 26: ycc.v1.SessionSearchHit.session:type_name -> ycc.v1.SessionSummary
@@ -19879,264 +20539,272 @@ var file_ycc_v1_ycc_proto_depIdxs = []int32{
 	175, // 71: ycc.v1.GetUsageHoursResponse.hours:type_name -> ycc.v1.UsageHour
 	196, // 72: ycc.v1.SubscriptionUsageAccount.windows:type_name -> ycc.v1.SubscriptionUsageWindow
 	197, // 73: ycc.v1.GetSubscriptionUsageResponse.accounts:type_name -> ycc.v1.SubscriptionUsageAccount
-	205, // 74: ycc.v1.GetHealthResponse.checks:type_name -> ycc.v1.HealthCheck
-	273, // 75: ycc.v1.UiEvent.attrs:type_name -> ycc.v1.UiEvent.AttrsEntry
-	206, // 76: ycc.v1.RecordUiEventsRequest.events:type_name -> ycc.v1.UiEvent
-	207, // 77: ycc.v1.RecordUiEventsRequest.catalog:type_name -> ycc.v1.UiCatalogEntry
-	274, // 78: ycc.v1.UiClientSummary.visit_attrs:type_name -> ycc.v1.UiClientSummary.VisitAttrsEntry
-	275, // 79: ycc.v1.UiAnalyticsRow.breakdown:type_name -> ycc.v1.UiAnalyticsRow.BreakdownEntry
-	276, // 80: ycc.v1.UiAnalyticsRow.contexts:type_name -> ycc.v1.UiAnalyticsRow.ContextsEntry
-	211, // 81: ycc.v1.GetUiAnalyticsResponse.clients:type_name -> ycc.v1.UiClientSummary
-	212, // 82: ycc.v1.GetUiAnalyticsResponse.rows:type_name -> ycc.v1.UiAnalyticsRow
-	213, // 83: ycc.v1.GetUiAnalyticsResponse.flows:type_name -> ycc.v1.UiFlow
-	214, // 84: ycc.v1.GetUiAnalyticsResponse.gaps:type_name -> ycc.v1.UiCatalogGap
-	217, // 85: ycc.v1.WorkLoopInfo.sessions:type_name -> ycc.v1.WorkLoopSession
-	216, // 86: ycc.v1.WorkLoopInfo.completed:type_name -> ycc.v1.WorkLoopDigestTask
-	216, // 87: ycc.v1.WorkLoopInfo.blocked:type_name -> ycc.v1.WorkLoopDigestTask
-	216, // 88: ycc.v1.WorkLoopInfo.in_review:type_name -> ycc.v1.WorkLoopDigestTask
-	216, // 89: ycc.v1.WorkLoopInfo.created:type_name -> ycc.v1.WorkLoopDigestTask
-	216, // 90: ycc.v1.WorkLoopInfo.unfinished:type_name -> ycc.v1.WorkLoopDigestTask
-	216, // 91: ycc.v1.WorkLoopInfo.uncommitted_in_review:type_name -> ycc.v1.WorkLoopDigestTask
-	219, // 92: ycc.v1.WorkLoopInfo.slots:type_name -> ycc.v1.WorkLoopSlot
-	220, // 93: ycc.v1.WorkLoopInfo.manual_landings:type_name -> ycc.v1.WorkLoopLanding
-	218, // 94: ycc.v1.StartWorkLoopResponse.loop:type_name -> ycc.v1.WorkLoopInfo
-	218, // 95: ycc.v1.ResizeWorkLoopResponse.loop:type_name -> ycc.v1.WorkLoopInfo
-	218, // 96: ycc.v1.StopWorkLoopResponse.loop:type_name -> ycc.v1.WorkLoopInfo
-	218, // 97: ycc.v1.GetWorkLoopResponse.loop:type_name -> ycc.v1.WorkLoopInfo
-	216, // 98: ycc.v1.GetWorkLoopPreflightResponse.uncommitted_in_review:type_name -> ycc.v1.WorkLoopDigestTask
-	43,  // 99: ycc.v1.SpawnWorkstreamRequest.images:type_name -> ycc.v1.ImageAttachment
-	272, // 100: ycc.v1.SpawnWorkstreamRequest.subagent_models:type_name -> ycc.v1.SubagentModelAllowlist
-	231, // 101: ycc.v1.SpawnWorkstreamResponse.workstream:type_name -> ycc.v1.WorkstreamInfo
-	231, // 102: ycc.v1.ListWorkstreamsResponse.workstreams:type_name -> ycc.v1.WorkstreamInfo
-	231, // 103: ycc.v1.RetryIntegrationResponse.workstream:type_name -> ycc.v1.WorkstreamInfo
-	120, // 104: ycc.v1.TestModelRequest.model:type_name -> ycc.v1.ModelConfig
-	249, // 105: ycc.v1.GetActivityStepsResponse.steps:type_name -> ycc.v1.ActivityStep
-	250, // 106: ycc.v1.GetActivityStepsResponse.totals:type_name -> ycc.v1.ActivityStepTotal
-	254, // 107: ycc.v1.WatchReport.actions:type_name -> ycc.v1.WatchAction
-	253, // 108: ycc.v1.Watch.definition:type_name -> ycc.v1.WatchDefinition
-	256, // 109: ycc.v1.Watch.decisions:type_name -> ycc.v1.WatchDecision
-	255, // 110: ycc.v1.Watch.last:type_name -> ycc.v1.WatchReport
-	257, // 111: ycc.v1.ListWatchesResponse.watches:type_name -> ycc.v1.Watch
-	257, // 112: ycc.v1.GetWatchResponse.watch:type_name -> ycc.v1.Watch
-	255, // 113: ycc.v1.GetWatchResponse.reports:type_name -> ycc.v1.WatchReport
-	253, // 114: ycc.v1.CreateWatchRequest.definition:type_name -> ycc.v1.WatchDefinition
-	257, // 115: ycc.v1.CreateWatchResponse.watch:type_name -> ycc.v1.Watch
-	253, // 116: ycc.v1.UpdateWatchRequest.definition:type_name -> ycc.v1.WatchDefinition
-	257, // 117: ycc.v1.UpdateWatchResponse.watch:type_name -> ycc.v1.Watch
-	257, // 118: ycc.v1.SetWatchPausedResponse.watch:type_name -> ycc.v1.Watch
-	63,  // 119: ycc.v1.SessionService.ListModes:input_type -> ycc.v1.ListModesRequest
-	1,   // 120: ycc.v1.SessionService.StartSession:input_type -> ycc.v1.StartSessionRequest
-	67,  // 121: ycc.v1.SessionService.ListSessions:input_type -> ycc.v1.ListSessionsRequest
-	70,  // 122: ycc.v1.SessionService.ListSessionHistory:input_type -> ycc.v1.ListSessionHistoryRequest
-	73,  // 123: ycc.v1.SessionService.SearchSessions:input_type -> ycc.v1.SearchSessionsRequest
-	77,  // 124: ycc.v1.SessionService.ListHomeSessions:input_type -> ycc.v1.ListHomeSessionsRequest
-	80,  // 125: ycc.v1.SessionService.SetSessionFollowUp:input_type -> ycc.v1.SetSessionFollowUpRequest
-	83,  // 126: ycc.v1.SessionService.MarkSessionsRead:input_type -> ycc.v1.MarkSessionsReadRequest
-	86,  // 127: ycc.v1.SessionService.GetQuickReplies:input_type -> ycc.v1.GetQuickRepliesRequest
-	88,  // 128: ycc.v1.SessionService.SetQuickReplies:input_type -> ycc.v1.SetQuickRepliesRequest
-	90,  // 129: ycc.v1.SessionService.GetSessionTranscript:input_type -> ycc.v1.GetSessionTranscriptRequest
-	95,  // 130: ycc.v1.SessionService.GetSessionView:input_type -> ycc.v1.GetSessionViewRequest
-	97,  // 131: ycc.v1.SessionService.GetSessionViewPage:input_type -> ycc.v1.GetSessionViewPageRequest
-	99,  // 132: ycc.v1.SessionService.GetSessionViewDetail:input_type -> ycc.v1.GetSessionViewDetailRequest
-	101, // 133: ycc.v1.SessionService.SubscribeSessionView:input_type -> ycc.v1.SubscribeSessionViewRequest
-	105, // 134: ycc.v1.SessionService.GetSessionActivity:input_type -> ycc.v1.GetSessionActivityRequest
-	107, // 135: ycc.v1.SessionService.GetJobOutput:input_type -> ycc.v1.GetJobOutputRequest
-	251, // 136: ycc.v1.SessionService.GetActivitySteps:input_type -> ycc.v1.GetActivityStepsRequest
-	109, // 137: ycc.v1.SessionService.GetSessionAttachment:input_type -> ycc.v1.GetSessionAttachmentRequest
-	111, // 138: ycc.v1.SessionService.GetCommitDiff:input_type -> ycc.v1.GetCommitDiffRequest
-	113, // 139: ycc.v1.SessionService.ListCommits:input_type -> ycc.v1.ListCommitsRequest
-	247, // 140: ycc.v1.SessionService.GetWorkingChanges:input_type -> ycc.v1.GetWorkingChangesRequest
-	42,  // 141: ycc.v1.SessionService.Subscribe:input_type -> ycc.v1.SubscribeRequest
-	44,  // 142: ycc.v1.SessionService.SendInput:input_type -> ycc.v1.SendInputRequest
-	46,  // 143: ycc.v1.SessionService.AnswerQuestion:input_type -> ycc.v1.AnswerQuestionRequest
-	49,  // 144: ycc.v1.SessionService.AnswerQuestions:input_type -> ycc.v1.AnswerQuestionsRequest
-	51,  // 145: ycc.v1.SessionService.Interrupt:input_type -> ycc.v1.InterruptRequest
-	55,  // 146: ycc.v1.SessionService.Resume:input_type -> ycc.v1.ResumeRequest
-	53,  // 147: ycc.v1.SessionService.SetPlanOnly:input_type -> ycc.v1.SetPlanOnlyRequest
-	57,  // 148: ycc.v1.SessionService.StopSession:input_type -> ycc.v1.StopSessionRequest
-	59,  // 149: ycc.v1.SessionService.ResumeSession:input_type -> ycc.v1.ResumeSessionRequest
-	61,  // 150: ycc.v1.SessionService.ForkSession:input_type -> ycc.v1.ForkSessionRequest
-	5,   // 151: ycc.v1.SessionService.ListProjects:input_type -> ycc.v1.ListProjectsRequest
-	7,   // 152: ycc.v1.SessionService.AddProject:input_type -> ycc.v1.AddProjectRequest
-	9,   // 153: ycc.v1.SessionService.RemoveProject:input_type -> ycc.v1.RemoveProjectRequest
-	11,  // 154: ycc.v1.SessionService.RenameProject:input_type -> ycc.v1.RenameProjectRequest
-	13,  // 155: ycc.v1.SessionService.SetProjectSettings:input_type -> ycc.v1.SetProjectSettingsRequest
-	20,  // 156: ycc.v1.SessionService.ListProjectNotices:input_type -> ycc.v1.ListProjectNoticesRequest
-	22,  // 157: ycc.v1.SessionService.PostProjectNotice:input_type -> ycc.v1.PostProjectNoticeRequest
-	24,  // 158: ycc.v1.SessionService.ClearProjectNotice:input_type -> ycc.v1.ClearProjectNoticeRequest
-	27,  // 159: ycc.v1.SessionService.ListDir:input_type -> ycc.v1.ListDirRequest
-	30,  // 160: ycc.v1.SessionService.ListFiles:input_type -> ycc.v1.ListFilesRequest
-	32,  // 161: ycc.v1.SessionService.ReadFile:input_type -> ycc.v1.ReadFileRequest
-	36,  // 162: ycc.v1.SessionService.GetPublications:input_type -> ycc.v1.GetPublicationsRequest
-	38,  // 163: ycc.v1.SessionService.PublishFile:input_type -> ycc.v1.PublishFileRequest
-	40,  // 164: ycc.v1.SessionService.UnpublishFile:input_type -> ycc.v1.UnpublishFileRequest
-	117, // 165: ycc.v1.SessionService.ListModels:input_type -> ycc.v1.ListModelsRequest
-	130, // 166: ycc.v1.SessionService.SetRoleConfig:input_type -> ycc.v1.SetRoleConfigRequest
-	132, // 167: ycc.v1.SessionService.SetThinking:input_type -> ycc.v1.SetThinkingRequest
-	134, // 168: ycc.v1.SessionService.SetWorkImplementation:input_type -> ycc.v1.SetWorkImplementationRequest
-	122, // 169: ycc.v1.SessionService.UpsertModel:input_type -> ycc.v1.UpsertModelRequest
-	124, // 170: ycc.v1.SessionService.RemoveModel:input_type -> ycc.v1.RemoveModelRequest
-	126, // 171: ycc.v1.SessionService.GetModelConfig:input_type -> ycc.v1.GetModelConfigRequest
-	128, // 172: ycc.v1.SessionService.DiscoverModels:input_type -> ycc.v1.DiscoverModelsRequest
-	245, // 173: ycc.v1.SessionService.TestModel:input_type -> ycc.v1.TestModelRequest
-	138, // 174: ycc.v1.SessionService.ListReviewTiers:input_type -> ycc.v1.ListReviewTiersRequest
-	140, // 175: ycc.v1.SessionService.UpsertReviewTier:input_type -> ycc.v1.UpsertReviewTierRequest
-	142, // 176: ycc.v1.SessionService.RemoveReviewTier:input_type -> ycc.v1.RemoveReviewTierRequest
-	144, // 177: ycc.v1.SessionService.SetReviewDefault:input_type -> ycc.v1.SetReviewDefaultRequest
-	146, // 178: ycc.v1.SessionService.ListBacklog:input_type -> ycc.v1.ListBacklogRequest
-	150, // 179: ycc.v1.SessionService.GetTask:input_type -> ycc.v1.GetTaskRequest
-	153, // 180: ycc.v1.SessionService.UpdateTask:input_type -> ycc.v1.UpdateTaskRequest
-	155, // 181: ycc.v1.SessionService.CreateTask:input_type -> ycc.v1.CreateTaskRequest
-	157, // 182: ycc.v1.SessionService.DeleteTask:input_type -> ycc.v1.DeleteTaskRequest
-	159, // 183: ycc.v1.SessionService.GetBacklogGroom:input_type -> ycc.v1.GetBacklogGroomRequest
-	162, // 184: ycc.v1.SessionService.ListPlans:input_type -> ycc.v1.ListPlansRequest
-	165, // 185: ycc.v1.SessionService.GetPlan:input_type -> ycc.v1.GetPlanRequest
-	167, // 186: ycc.v1.SessionService.GetMemory:input_type -> ycc.v1.GetMemoryRequest
-	170, // 187: ycc.v1.SessionService.CaptureBacklogItem:input_type -> ycc.v1.CaptureBacklogItemRequest
-	171, // 188: ycc.v1.SessionService.GetUsage:input_type -> ycc.v1.GetUsageRequest
-	174, // 189: ycc.v1.SessionService.GetUsageHours:input_type -> ycc.v1.GetUsageHoursRequest
-	177, // 190: ycc.v1.SessionService.BeginAnthropicLogin:input_type -> ycc.v1.BeginAnthropicLoginRequest
-	179, // 191: ycc.v1.SessionService.CompleteAnthropicLogin:input_type -> ycc.v1.CompleteAnthropicLoginRequest
-	181, // 192: ycc.v1.SessionService.CancelAnthropicLogin:input_type -> ycc.v1.CancelAnthropicLoginRequest
-	183, // 193: ycc.v1.SessionService.BeginOpenAILogin:input_type -> ycc.v1.BeginOpenAILoginRequest
-	185, // 194: ycc.v1.SessionService.CompleteOpenAILogin:input_type -> ycc.v1.CompleteOpenAILoginRequest
-	187, // 195: ycc.v1.SessionService.CancelOpenAILogin:input_type -> ycc.v1.CancelOpenAILoginRequest
-	189, // 196: ycc.v1.SessionService.BeginGoogleLogin:input_type -> ycc.v1.BeginGoogleLoginRequest
-	191, // 197: ycc.v1.SessionService.CompleteGoogleLogin:input_type -> ycc.v1.CompleteGoogleLoginRequest
-	193, // 198: ycc.v1.SessionService.CancelGoogleLogin:input_type -> ycc.v1.CancelGoogleLoginRequest
-	195, // 199: ycc.v1.SessionService.GetSubscriptionUsage:input_type -> ycc.v1.GetSubscriptionUsageRequest
-	199, // 200: ycc.v1.SessionService.GetBudget:input_type -> ycc.v1.GetBudgetRequest
-	201, // 201: ycc.v1.SessionService.Notify:input_type -> ycc.v1.NotifyRequest
-	203, // 202: ycc.v1.SessionService.GetHealth:input_type -> ycc.v1.GetHealthRequest
-	208, // 203: ycc.v1.SessionService.RecordUiEvents:input_type -> ycc.v1.RecordUiEventsRequest
-	210, // 204: ycc.v1.SessionService.GetUiAnalytics:input_type -> ycc.v1.GetUiAnalyticsRequest
-	221, // 205: ycc.v1.SessionService.StartWorkLoop:input_type -> ycc.v1.StartWorkLoopRequest
-	223, // 206: ycc.v1.SessionService.ResizeWorkLoop:input_type -> ycc.v1.ResizeWorkLoopRequest
-	225, // 207: ycc.v1.SessionService.StopWorkLoop:input_type -> ycc.v1.StopWorkLoopRequest
-	227, // 208: ycc.v1.SessionService.GetWorkLoop:input_type -> ycc.v1.GetWorkLoopRequest
-	229, // 209: ycc.v1.SessionService.GetWorkLoopPreflight:input_type -> ycc.v1.GetWorkLoopPreflightRequest
-	232, // 210: ycc.v1.SessionService.SpawnWorkstream:input_type -> ycc.v1.SpawnWorkstreamRequest
-	234, // 211: ycc.v1.SessionService.ListWorkstreams:input_type -> ycc.v1.ListWorkstreamsRequest
-	236, // 212: ycc.v1.SessionService.PreviewMerge:input_type -> ycc.v1.PreviewMergeRequest
-	238, // 213: ycc.v1.SessionService.MergeWorkstream:input_type -> ycc.v1.MergeWorkstreamRequest
-	240, // 214: ycc.v1.SessionService.DiscardWorkstream:input_type -> ycc.v1.DiscardWorkstreamRequest
-	242, // 215: ycc.v1.SessionService.RetryIntegration:input_type -> ycc.v1.RetryIntegrationRequest
-	258, // 216: ycc.v1.SessionService.ListWatches:input_type -> ycc.v1.ListWatchesRequest
-	260, // 217: ycc.v1.SessionService.GetWatch:input_type -> ycc.v1.GetWatchRequest
-	262, // 218: ycc.v1.SessionService.CreateWatch:input_type -> ycc.v1.CreateWatchRequest
-	264, // 219: ycc.v1.SessionService.UpdateWatch:input_type -> ycc.v1.UpdateWatchRequest
-	266, // 220: ycc.v1.SessionService.DeleteWatch:input_type -> ycc.v1.DeleteWatchRequest
-	268, // 221: ycc.v1.SessionService.SetWatchPaused:input_type -> ycc.v1.SetWatchPausedRequest
-	270, // 222: ycc.v1.SessionService.RunWatchNow:input_type -> ycc.v1.RunWatchNowRequest
-	66,  // 223: ycc.v1.SessionService.ListModes:output_type -> ycc.v1.ListModesResponse
-	2,   // 224: ycc.v1.SessionService.StartSession:output_type -> ycc.v1.StartSessionResponse
-	69,  // 225: ycc.v1.SessionService.ListSessions:output_type -> ycc.v1.ListSessionsResponse
-	72,  // 226: ycc.v1.SessionService.ListSessionHistory:output_type -> ycc.v1.ListSessionHistoryResponse
-	76,  // 227: ycc.v1.SessionService.SearchSessions:output_type -> ycc.v1.SearchSessionsResponse
-	79,  // 228: ycc.v1.SessionService.ListHomeSessions:output_type -> ycc.v1.ListHomeSessionsResponse
-	81,  // 229: ycc.v1.SessionService.SetSessionFollowUp:output_type -> ycc.v1.SetSessionFollowUpResponse
-	84,  // 230: ycc.v1.SessionService.MarkSessionsRead:output_type -> ycc.v1.MarkSessionsReadResponse
-	87,  // 231: ycc.v1.SessionService.GetQuickReplies:output_type -> ycc.v1.GetQuickRepliesResponse
-	89,  // 232: ycc.v1.SessionService.SetQuickReplies:output_type -> ycc.v1.SetQuickRepliesResponse
-	91,  // 233: ycc.v1.SessionService.GetSessionTranscript:output_type -> ycc.v1.GetSessionTranscriptResponse
-	96,  // 234: ycc.v1.SessionService.GetSessionView:output_type -> ycc.v1.GetSessionViewResponse
-	98,  // 235: ycc.v1.SessionService.GetSessionViewPage:output_type -> ycc.v1.GetSessionViewPageResponse
-	100, // 236: ycc.v1.SessionService.GetSessionViewDetail:output_type -> ycc.v1.GetSessionViewDetailResponse
-	102, // 237: ycc.v1.SessionService.SubscribeSessionView:output_type -> ycc.v1.SessionViewUpdate
-	106, // 238: ycc.v1.SessionService.GetSessionActivity:output_type -> ycc.v1.GetSessionActivityResponse
-	108, // 239: ycc.v1.SessionService.GetJobOutput:output_type -> ycc.v1.GetJobOutputResponse
-	252, // 240: ycc.v1.SessionService.GetActivitySteps:output_type -> ycc.v1.GetActivityStepsResponse
-	110, // 241: ycc.v1.SessionService.GetSessionAttachment:output_type -> ycc.v1.GetSessionAttachmentResponse
-	112, // 242: ycc.v1.SessionService.GetCommitDiff:output_type -> ycc.v1.GetCommitDiffResponse
-	116, // 243: ycc.v1.SessionService.ListCommits:output_type -> ycc.v1.ListCommitsResponse
-	248, // 244: ycc.v1.SessionService.GetWorkingChanges:output_type -> ycc.v1.GetWorkingChangesResponse
-	0,   // 245: ycc.v1.SessionService.Subscribe:output_type -> ycc.v1.Event
-	45,  // 246: ycc.v1.SessionService.SendInput:output_type -> ycc.v1.SendInputResponse
-	47,  // 247: ycc.v1.SessionService.AnswerQuestion:output_type -> ycc.v1.AnswerQuestionResponse
-	50,  // 248: ycc.v1.SessionService.AnswerQuestions:output_type -> ycc.v1.AnswerQuestionsResponse
-	52,  // 249: ycc.v1.SessionService.Interrupt:output_type -> ycc.v1.InterruptResponse
-	56,  // 250: ycc.v1.SessionService.Resume:output_type -> ycc.v1.ResumeResponse
-	54,  // 251: ycc.v1.SessionService.SetPlanOnly:output_type -> ycc.v1.SetPlanOnlyResponse
-	58,  // 252: ycc.v1.SessionService.StopSession:output_type -> ycc.v1.StopSessionResponse
-	60,  // 253: ycc.v1.SessionService.ResumeSession:output_type -> ycc.v1.ResumeSessionResponse
-	62,  // 254: ycc.v1.SessionService.ForkSession:output_type -> ycc.v1.ForkSessionResponse
-	6,   // 255: ycc.v1.SessionService.ListProjects:output_type -> ycc.v1.ListProjectsResponse
-	8,   // 256: ycc.v1.SessionService.AddProject:output_type -> ycc.v1.AddProjectResponse
-	10,  // 257: ycc.v1.SessionService.RemoveProject:output_type -> ycc.v1.RemoveProjectResponse
-	12,  // 258: ycc.v1.SessionService.RenameProject:output_type -> ycc.v1.RenameProjectResponse
-	14,  // 259: ycc.v1.SessionService.SetProjectSettings:output_type -> ycc.v1.SetProjectSettingsResponse
-	21,  // 260: ycc.v1.SessionService.ListProjectNotices:output_type -> ycc.v1.ListProjectNoticesResponse
-	23,  // 261: ycc.v1.SessionService.PostProjectNotice:output_type -> ycc.v1.PostProjectNoticeResponse
-	25,  // 262: ycc.v1.SessionService.ClearProjectNotice:output_type -> ycc.v1.ClearProjectNoticeResponse
-	28,  // 263: ycc.v1.SessionService.ListDir:output_type -> ycc.v1.ListDirResponse
-	31,  // 264: ycc.v1.SessionService.ListFiles:output_type -> ycc.v1.ListFilesResponse
-	33,  // 265: ycc.v1.SessionService.ReadFile:output_type -> ycc.v1.ReadFileResponse
-	37,  // 266: ycc.v1.SessionService.GetPublications:output_type -> ycc.v1.GetPublicationsResponse
-	39,  // 267: ycc.v1.SessionService.PublishFile:output_type -> ycc.v1.PublishFileResponse
-	41,  // 268: ycc.v1.SessionService.UnpublishFile:output_type -> ycc.v1.UnpublishFileResponse
-	119, // 269: ycc.v1.SessionService.ListModels:output_type -> ycc.v1.ListModelsResponse
-	131, // 270: ycc.v1.SessionService.SetRoleConfig:output_type -> ycc.v1.SetRoleConfigResponse
-	133, // 271: ycc.v1.SessionService.SetThinking:output_type -> ycc.v1.SetThinkingResponse
-	135, // 272: ycc.v1.SessionService.SetWorkImplementation:output_type -> ycc.v1.SetWorkImplementationResponse
-	123, // 273: ycc.v1.SessionService.UpsertModel:output_type -> ycc.v1.UpsertModelResponse
-	125, // 274: ycc.v1.SessionService.RemoveModel:output_type -> ycc.v1.RemoveModelResponse
-	127, // 275: ycc.v1.SessionService.GetModelConfig:output_type -> ycc.v1.GetModelConfigResponse
-	129, // 276: ycc.v1.SessionService.DiscoverModels:output_type -> ycc.v1.DiscoverModelsResponse
-	246, // 277: ycc.v1.SessionService.TestModel:output_type -> ycc.v1.TestModelResponse
-	139, // 278: ycc.v1.SessionService.ListReviewTiers:output_type -> ycc.v1.ListReviewTiersResponse
-	141, // 279: ycc.v1.SessionService.UpsertReviewTier:output_type -> ycc.v1.UpsertReviewTierResponse
-	143, // 280: ycc.v1.SessionService.RemoveReviewTier:output_type -> ycc.v1.RemoveReviewTierResponse
-	145, // 281: ycc.v1.SessionService.SetReviewDefault:output_type -> ycc.v1.SetReviewDefaultResponse
-	149, // 282: ycc.v1.SessionService.ListBacklog:output_type -> ycc.v1.ListBacklogResponse
-	152, // 283: ycc.v1.SessionService.GetTask:output_type -> ycc.v1.GetTaskResponse
-	154, // 284: ycc.v1.SessionService.UpdateTask:output_type -> ycc.v1.UpdateTaskResponse
-	156, // 285: ycc.v1.SessionService.CreateTask:output_type -> ycc.v1.CreateTaskResponse
-	158, // 286: ycc.v1.SessionService.DeleteTask:output_type -> ycc.v1.DeleteTaskResponse
-	160, // 287: ycc.v1.SessionService.GetBacklogGroom:output_type -> ycc.v1.GetBacklogGroomResponse
-	164, // 288: ycc.v1.SessionService.ListPlans:output_type -> ycc.v1.ListPlansResponse
-	166, // 289: ycc.v1.SessionService.GetPlan:output_type -> ycc.v1.GetPlanResponse
-	168, // 290: ycc.v1.SessionService.GetMemory:output_type -> ycc.v1.GetMemoryResponse
-	0,   // 291: ycc.v1.SessionService.CaptureBacklogItem:output_type -> ycc.v1.Event
-	173, // 292: ycc.v1.SessionService.GetUsage:output_type -> ycc.v1.GetUsageResponse
-	176, // 293: ycc.v1.SessionService.GetUsageHours:output_type -> ycc.v1.GetUsageHoursResponse
-	178, // 294: ycc.v1.SessionService.BeginAnthropicLogin:output_type -> ycc.v1.BeginAnthropicLoginResponse
-	180, // 295: ycc.v1.SessionService.CompleteAnthropicLogin:output_type -> ycc.v1.CompleteAnthropicLoginResponse
-	182, // 296: ycc.v1.SessionService.CancelAnthropicLogin:output_type -> ycc.v1.CancelAnthropicLoginResponse
-	184, // 297: ycc.v1.SessionService.BeginOpenAILogin:output_type -> ycc.v1.BeginOpenAILoginResponse
-	186, // 298: ycc.v1.SessionService.CompleteOpenAILogin:output_type -> ycc.v1.CompleteOpenAILoginResponse
-	188, // 299: ycc.v1.SessionService.CancelOpenAILogin:output_type -> ycc.v1.CancelOpenAILoginResponse
-	190, // 300: ycc.v1.SessionService.BeginGoogleLogin:output_type -> ycc.v1.BeginGoogleLoginResponse
-	192, // 301: ycc.v1.SessionService.CompleteGoogleLogin:output_type -> ycc.v1.CompleteGoogleLoginResponse
-	194, // 302: ycc.v1.SessionService.CancelGoogleLogin:output_type -> ycc.v1.CancelGoogleLoginResponse
-	198, // 303: ycc.v1.SessionService.GetSubscriptionUsage:output_type -> ycc.v1.GetSubscriptionUsageResponse
-	200, // 304: ycc.v1.SessionService.GetBudget:output_type -> ycc.v1.GetBudgetResponse
-	202, // 305: ycc.v1.SessionService.Notify:output_type -> ycc.v1.NotifyResponse
-	204, // 306: ycc.v1.SessionService.GetHealth:output_type -> ycc.v1.GetHealthResponse
-	209, // 307: ycc.v1.SessionService.RecordUiEvents:output_type -> ycc.v1.RecordUiEventsResponse
-	215, // 308: ycc.v1.SessionService.GetUiAnalytics:output_type -> ycc.v1.GetUiAnalyticsResponse
-	222, // 309: ycc.v1.SessionService.StartWorkLoop:output_type -> ycc.v1.StartWorkLoopResponse
-	224, // 310: ycc.v1.SessionService.ResizeWorkLoop:output_type -> ycc.v1.ResizeWorkLoopResponse
-	226, // 311: ycc.v1.SessionService.StopWorkLoop:output_type -> ycc.v1.StopWorkLoopResponse
-	228, // 312: ycc.v1.SessionService.GetWorkLoop:output_type -> ycc.v1.GetWorkLoopResponse
-	230, // 313: ycc.v1.SessionService.GetWorkLoopPreflight:output_type -> ycc.v1.GetWorkLoopPreflightResponse
-	233, // 314: ycc.v1.SessionService.SpawnWorkstream:output_type -> ycc.v1.SpawnWorkstreamResponse
-	235, // 315: ycc.v1.SessionService.ListWorkstreams:output_type -> ycc.v1.ListWorkstreamsResponse
-	237, // 316: ycc.v1.SessionService.PreviewMerge:output_type -> ycc.v1.PreviewMergeResponse
-	239, // 317: ycc.v1.SessionService.MergeWorkstream:output_type -> ycc.v1.MergeWorkstreamResponse
-	241, // 318: ycc.v1.SessionService.DiscardWorkstream:output_type -> ycc.v1.DiscardWorkstreamResponse
-	243, // 319: ycc.v1.SessionService.RetryIntegration:output_type -> ycc.v1.RetryIntegrationResponse
-	259, // 320: ycc.v1.SessionService.ListWatches:output_type -> ycc.v1.ListWatchesResponse
-	261, // 321: ycc.v1.SessionService.GetWatch:output_type -> ycc.v1.GetWatchResponse
-	263, // 322: ycc.v1.SessionService.CreateWatch:output_type -> ycc.v1.CreateWatchResponse
-	265, // 323: ycc.v1.SessionService.UpdateWatch:output_type -> ycc.v1.UpdateWatchResponse
-	267, // 324: ycc.v1.SessionService.DeleteWatch:output_type -> ycc.v1.DeleteWatchResponse
-	269, // 325: ycc.v1.SessionService.SetWatchPaused:output_type -> ycc.v1.SetWatchPausedResponse
-	271, // 326: ycc.v1.SessionService.RunWatchNow:output_type -> ycc.v1.RunWatchNowResponse
-	223, // [223:327] is the sub-list for method output_type
-	119, // [119:223] is the sub-list for method input_type
-	119, // [119:119] is the sub-list for extension type_name
-	119, // [119:119] is the sub-list for extension extendee
-	0,   // [0:119] is the sub-list for field type_name
+	199, // 74: ycc.v1.ListSubscriptionAccountsResponse.accounts:type_name -> ycc.v1.SubscriptionAccount
+	199, // 75: ycc.v1.UpdateSubscriptionAccountResponse.account:type_name -> ycc.v1.SubscriptionAccount
+	212, // 76: ycc.v1.GetHealthResponse.checks:type_name -> ycc.v1.HealthCheck
+	280, // 77: ycc.v1.UiEvent.attrs:type_name -> ycc.v1.UiEvent.AttrsEntry
+	213, // 78: ycc.v1.RecordUiEventsRequest.events:type_name -> ycc.v1.UiEvent
+	214, // 79: ycc.v1.RecordUiEventsRequest.catalog:type_name -> ycc.v1.UiCatalogEntry
+	281, // 80: ycc.v1.UiClientSummary.visit_attrs:type_name -> ycc.v1.UiClientSummary.VisitAttrsEntry
+	282, // 81: ycc.v1.UiAnalyticsRow.breakdown:type_name -> ycc.v1.UiAnalyticsRow.BreakdownEntry
+	283, // 82: ycc.v1.UiAnalyticsRow.contexts:type_name -> ycc.v1.UiAnalyticsRow.ContextsEntry
+	218, // 83: ycc.v1.GetUiAnalyticsResponse.clients:type_name -> ycc.v1.UiClientSummary
+	219, // 84: ycc.v1.GetUiAnalyticsResponse.rows:type_name -> ycc.v1.UiAnalyticsRow
+	220, // 85: ycc.v1.GetUiAnalyticsResponse.flows:type_name -> ycc.v1.UiFlow
+	221, // 86: ycc.v1.GetUiAnalyticsResponse.gaps:type_name -> ycc.v1.UiCatalogGap
+	224, // 87: ycc.v1.WorkLoopInfo.sessions:type_name -> ycc.v1.WorkLoopSession
+	223, // 88: ycc.v1.WorkLoopInfo.completed:type_name -> ycc.v1.WorkLoopDigestTask
+	223, // 89: ycc.v1.WorkLoopInfo.blocked:type_name -> ycc.v1.WorkLoopDigestTask
+	223, // 90: ycc.v1.WorkLoopInfo.in_review:type_name -> ycc.v1.WorkLoopDigestTask
+	223, // 91: ycc.v1.WorkLoopInfo.created:type_name -> ycc.v1.WorkLoopDigestTask
+	223, // 92: ycc.v1.WorkLoopInfo.unfinished:type_name -> ycc.v1.WorkLoopDigestTask
+	223, // 93: ycc.v1.WorkLoopInfo.uncommitted_in_review:type_name -> ycc.v1.WorkLoopDigestTask
+	226, // 94: ycc.v1.WorkLoopInfo.slots:type_name -> ycc.v1.WorkLoopSlot
+	227, // 95: ycc.v1.WorkLoopInfo.manual_landings:type_name -> ycc.v1.WorkLoopLanding
+	225, // 96: ycc.v1.StartWorkLoopResponse.loop:type_name -> ycc.v1.WorkLoopInfo
+	225, // 97: ycc.v1.ResizeWorkLoopResponse.loop:type_name -> ycc.v1.WorkLoopInfo
+	225, // 98: ycc.v1.StopWorkLoopResponse.loop:type_name -> ycc.v1.WorkLoopInfo
+	225, // 99: ycc.v1.GetWorkLoopResponse.loop:type_name -> ycc.v1.WorkLoopInfo
+	223, // 100: ycc.v1.GetWorkLoopPreflightResponse.uncommitted_in_review:type_name -> ycc.v1.WorkLoopDigestTask
+	43,  // 101: ycc.v1.SpawnWorkstreamRequest.images:type_name -> ycc.v1.ImageAttachment
+	279, // 102: ycc.v1.SpawnWorkstreamRequest.subagent_models:type_name -> ycc.v1.SubagentModelAllowlist
+	238, // 103: ycc.v1.SpawnWorkstreamResponse.workstream:type_name -> ycc.v1.WorkstreamInfo
+	238, // 104: ycc.v1.ListWorkstreamsResponse.workstreams:type_name -> ycc.v1.WorkstreamInfo
+	238, // 105: ycc.v1.RetryIntegrationResponse.workstream:type_name -> ycc.v1.WorkstreamInfo
+	120, // 106: ycc.v1.TestModelRequest.model:type_name -> ycc.v1.ModelConfig
+	256, // 107: ycc.v1.GetActivityStepsResponse.steps:type_name -> ycc.v1.ActivityStep
+	257, // 108: ycc.v1.GetActivityStepsResponse.totals:type_name -> ycc.v1.ActivityStepTotal
+	261, // 109: ycc.v1.WatchReport.actions:type_name -> ycc.v1.WatchAction
+	260, // 110: ycc.v1.Watch.definition:type_name -> ycc.v1.WatchDefinition
+	263, // 111: ycc.v1.Watch.decisions:type_name -> ycc.v1.WatchDecision
+	262, // 112: ycc.v1.Watch.last:type_name -> ycc.v1.WatchReport
+	264, // 113: ycc.v1.ListWatchesResponse.watches:type_name -> ycc.v1.Watch
+	264, // 114: ycc.v1.GetWatchResponse.watch:type_name -> ycc.v1.Watch
+	262, // 115: ycc.v1.GetWatchResponse.reports:type_name -> ycc.v1.WatchReport
+	260, // 116: ycc.v1.CreateWatchRequest.definition:type_name -> ycc.v1.WatchDefinition
+	264, // 117: ycc.v1.CreateWatchResponse.watch:type_name -> ycc.v1.Watch
+	260, // 118: ycc.v1.UpdateWatchRequest.definition:type_name -> ycc.v1.WatchDefinition
+	264, // 119: ycc.v1.UpdateWatchResponse.watch:type_name -> ycc.v1.Watch
+	264, // 120: ycc.v1.SetWatchPausedResponse.watch:type_name -> ycc.v1.Watch
+	63,  // 121: ycc.v1.SessionService.ListModes:input_type -> ycc.v1.ListModesRequest
+	1,   // 122: ycc.v1.SessionService.StartSession:input_type -> ycc.v1.StartSessionRequest
+	67,  // 123: ycc.v1.SessionService.ListSessions:input_type -> ycc.v1.ListSessionsRequest
+	70,  // 124: ycc.v1.SessionService.ListSessionHistory:input_type -> ycc.v1.ListSessionHistoryRequest
+	73,  // 125: ycc.v1.SessionService.SearchSessions:input_type -> ycc.v1.SearchSessionsRequest
+	77,  // 126: ycc.v1.SessionService.ListHomeSessions:input_type -> ycc.v1.ListHomeSessionsRequest
+	80,  // 127: ycc.v1.SessionService.SetSessionFollowUp:input_type -> ycc.v1.SetSessionFollowUpRequest
+	83,  // 128: ycc.v1.SessionService.MarkSessionsRead:input_type -> ycc.v1.MarkSessionsReadRequest
+	86,  // 129: ycc.v1.SessionService.GetQuickReplies:input_type -> ycc.v1.GetQuickRepliesRequest
+	88,  // 130: ycc.v1.SessionService.SetQuickReplies:input_type -> ycc.v1.SetQuickRepliesRequest
+	90,  // 131: ycc.v1.SessionService.GetSessionTranscript:input_type -> ycc.v1.GetSessionTranscriptRequest
+	95,  // 132: ycc.v1.SessionService.GetSessionView:input_type -> ycc.v1.GetSessionViewRequest
+	97,  // 133: ycc.v1.SessionService.GetSessionViewPage:input_type -> ycc.v1.GetSessionViewPageRequest
+	99,  // 134: ycc.v1.SessionService.GetSessionViewDetail:input_type -> ycc.v1.GetSessionViewDetailRequest
+	101, // 135: ycc.v1.SessionService.SubscribeSessionView:input_type -> ycc.v1.SubscribeSessionViewRequest
+	105, // 136: ycc.v1.SessionService.GetSessionActivity:input_type -> ycc.v1.GetSessionActivityRequest
+	107, // 137: ycc.v1.SessionService.GetJobOutput:input_type -> ycc.v1.GetJobOutputRequest
+	258, // 138: ycc.v1.SessionService.GetActivitySteps:input_type -> ycc.v1.GetActivityStepsRequest
+	109, // 139: ycc.v1.SessionService.GetSessionAttachment:input_type -> ycc.v1.GetSessionAttachmentRequest
+	111, // 140: ycc.v1.SessionService.GetCommitDiff:input_type -> ycc.v1.GetCommitDiffRequest
+	113, // 141: ycc.v1.SessionService.ListCommits:input_type -> ycc.v1.ListCommitsRequest
+	254, // 142: ycc.v1.SessionService.GetWorkingChanges:input_type -> ycc.v1.GetWorkingChangesRequest
+	42,  // 143: ycc.v1.SessionService.Subscribe:input_type -> ycc.v1.SubscribeRequest
+	44,  // 144: ycc.v1.SessionService.SendInput:input_type -> ycc.v1.SendInputRequest
+	46,  // 145: ycc.v1.SessionService.AnswerQuestion:input_type -> ycc.v1.AnswerQuestionRequest
+	49,  // 146: ycc.v1.SessionService.AnswerQuestions:input_type -> ycc.v1.AnswerQuestionsRequest
+	51,  // 147: ycc.v1.SessionService.Interrupt:input_type -> ycc.v1.InterruptRequest
+	55,  // 148: ycc.v1.SessionService.Resume:input_type -> ycc.v1.ResumeRequest
+	53,  // 149: ycc.v1.SessionService.SetPlanOnly:input_type -> ycc.v1.SetPlanOnlyRequest
+	57,  // 150: ycc.v1.SessionService.StopSession:input_type -> ycc.v1.StopSessionRequest
+	59,  // 151: ycc.v1.SessionService.ResumeSession:input_type -> ycc.v1.ResumeSessionRequest
+	61,  // 152: ycc.v1.SessionService.ForkSession:input_type -> ycc.v1.ForkSessionRequest
+	5,   // 153: ycc.v1.SessionService.ListProjects:input_type -> ycc.v1.ListProjectsRequest
+	7,   // 154: ycc.v1.SessionService.AddProject:input_type -> ycc.v1.AddProjectRequest
+	9,   // 155: ycc.v1.SessionService.RemoveProject:input_type -> ycc.v1.RemoveProjectRequest
+	11,  // 156: ycc.v1.SessionService.RenameProject:input_type -> ycc.v1.RenameProjectRequest
+	13,  // 157: ycc.v1.SessionService.SetProjectSettings:input_type -> ycc.v1.SetProjectSettingsRequest
+	20,  // 158: ycc.v1.SessionService.ListProjectNotices:input_type -> ycc.v1.ListProjectNoticesRequest
+	22,  // 159: ycc.v1.SessionService.PostProjectNotice:input_type -> ycc.v1.PostProjectNoticeRequest
+	24,  // 160: ycc.v1.SessionService.ClearProjectNotice:input_type -> ycc.v1.ClearProjectNoticeRequest
+	27,  // 161: ycc.v1.SessionService.ListDir:input_type -> ycc.v1.ListDirRequest
+	30,  // 162: ycc.v1.SessionService.ListFiles:input_type -> ycc.v1.ListFilesRequest
+	32,  // 163: ycc.v1.SessionService.ReadFile:input_type -> ycc.v1.ReadFileRequest
+	36,  // 164: ycc.v1.SessionService.GetPublications:input_type -> ycc.v1.GetPublicationsRequest
+	38,  // 165: ycc.v1.SessionService.PublishFile:input_type -> ycc.v1.PublishFileRequest
+	40,  // 166: ycc.v1.SessionService.UnpublishFile:input_type -> ycc.v1.UnpublishFileRequest
+	117, // 167: ycc.v1.SessionService.ListModels:input_type -> ycc.v1.ListModelsRequest
+	130, // 168: ycc.v1.SessionService.SetRoleConfig:input_type -> ycc.v1.SetRoleConfigRequest
+	132, // 169: ycc.v1.SessionService.SetThinking:input_type -> ycc.v1.SetThinkingRequest
+	134, // 170: ycc.v1.SessionService.SetWorkImplementation:input_type -> ycc.v1.SetWorkImplementationRequest
+	122, // 171: ycc.v1.SessionService.UpsertModel:input_type -> ycc.v1.UpsertModelRequest
+	124, // 172: ycc.v1.SessionService.RemoveModel:input_type -> ycc.v1.RemoveModelRequest
+	126, // 173: ycc.v1.SessionService.GetModelConfig:input_type -> ycc.v1.GetModelConfigRequest
+	128, // 174: ycc.v1.SessionService.DiscoverModels:input_type -> ycc.v1.DiscoverModelsRequest
+	252, // 175: ycc.v1.SessionService.TestModel:input_type -> ycc.v1.TestModelRequest
+	138, // 176: ycc.v1.SessionService.ListReviewTiers:input_type -> ycc.v1.ListReviewTiersRequest
+	140, // 177: ycc.v1.SessionService.UpsertReviewTier:input_type -> ycc.v1.UpsertReviewTierRequest
+	142, // 178: ycc.v1.SessionService.RemoveReviewTier:input_type -> ycc.v1.RemoveReviewTierRequest
+	144, // 179: ycc.v1.SessionService.SetReviewDefault:input_type -> ycc.v1.SetReviewDefaultRequest
+	146, // 180: ycc.v1.SessionService.ListBacklog:input_type -> ycc.v1.ListBacklogRequest
+	150, // 181: ycc.v1.SessionService.GetTask:input_type -> ycc.v1.GetTaskRequest
+	153, // 182: ycc.v1.SessionService.UpdateTask:input_type -> ycc.v1.UpdateTaskRequest
+	155, // 183: ycc.v1.SessionService.CreateTask:input_type -> ycc.v1.CreateTaskRequest
+	157, // 184: ycc.v1.SessionService.DeleteTask:input_type -> ycc.v1.DeleteTaskRequest
+	159, // 185: ycc.v1.SessionService.GetBacklogGroom:input_type -> ycc.v1.GetBacklogGroomRequest
+	162, // 186: ycc.v1.SessionService.ListPlans:input_type -> ycc.v1.ListPlansRequest
+	165, // 187: ycc.v1.SessionService.GetPlan:input_type -> ycc.v1.GetPlanRequest
+	167, // 188: ycc.v1.SessionService.GetMemory:input_type -> ycc.v1.GetMemoryRequest
+	170, // 189: ycc.v1.SessionService.CaptureBacklogItem:input_type -> ycc.v1.CaptureBacklogItemRequest
+	171, // 190: ycc.v1.SessionService.GetUsage:input_type -> ycc.v1.GetUsageRequest
+	174, // 191: ycc.v1.SessionService.GetUsageHours:input_type -> ycc.v1.GetUsageHoursRequest
+	177, // 192: ycc.v1.SessionService.BeginAnthropicLogin:input_type -> ycc.v1.BeginAnthropicLoginRequest
+	179, // 193: ycc.v1.SessionService.CompleteAnthropicLogin:input_type -> ycc.v1.CompleteAnthropicLoginRequest
+	181, // 194: ycc.v1.SessionService.CancelAnthropicLogin:input_type -> ycc.v1.CancelAnthropicLoginRequest
+	183, // 195: ycc.v1.SessionService.BeginOpenAILogin:input_type -> ycc.v1.BeginOpenAILoginRequest
+	185, // 196: ycc.v1.SessionService.CompleteOpenAILogin:input_type -> ycc.v1.CompleteOpenAILoginRequest
+	187, // 197: ycc.v1.SessionService.CancelOpenAILogin:input_type -> ycc.v1.CancelOpenAILoginRequest
+	189, // 198: ycc.v1.SessionService.BeginGoogleLogin:input_type -> ycc.v1.BeginGoogleLoginRequest
+	191, // 199: ycc.v1.SessionService.CompleteGoogleLogin:input_type -> ycc.v1.CompleteGoogleLoginRequest
+	193, // 200: ycc.v1.SessionService.CancelGoogleLogin:input_type -> ycc.v1.CancelGoogleLoginRequest
+	195, // 201: ycc.v1.SessionService.GetSubscriptionUsage:input_type -> ycc.v1.GetSubscriptionUsageRequest
+	200, // 202: ycc.v1.SessionService.ListSubscriptionAccounts:input_type -> ycc.v1.ListSubscriptionAccountsRequest
+	202, // 203: ycc.v1.SessionService.UpdateSubscriptionAccount:input_type -> ycc.v1.UpdateSubscriptionAccountRequest
+	204, // 204: ycc.v1.SessionService.RemoveSubscriptionAccount:input_type -> ycc.v1.RemoveSubscriptionAccountRequest
+	206, // 205: ycc.v1.SessionService.GetBudget:input_type -> ycc.v1.GetBudgetRequest
+	208, // 206: ycc.v1.SessionService.Notify:input_type -> ycc.v1.NotifyRequest
+	210, // 207: ycc.v1.SessionService.GetHealth:input_type -> ycc.v1.GetHealthRequest
+	215, // 208: ycc.v1.SessionService.RecordUiEvents:input_type -> ycc.v1.RecordUiEventsRequest
+	217, // 209: ycc.v1.SessionService.GetUiAnalytics:input_type -> ycc.v1.GetUiAnalyticsRequest
+	228, // 210: ycc.v1.SessionService.StartWorkLoop:input_type -> ycc.v1.StartWorkLoopRequest
+	230, // 211: ycc.v1.SessionService.ResizeWorkLoop:input_type -> ycc.v1.ResizeWorkLoopRequest
+	232, // 212: ycc.v1.SessionService.StopWorkLoop:input_type -> ycc.v1.StopWorkLoopRequest
+	234, // 213: ycc.v1.SessionService.GetWorkLoop:input_type -> ycc.v1.GetWorkLoopRequest
+	236, // 214: ycc.v1.SessionService.GetWorkLoopPreflight:input_type -> ycc.v1.GetWorkLoopPreflightRequest
+	239, // 215: ycc.v1.SessionService.SpawnWorkstream:input_type -> ycc.v1.SpawnWorkstreamRequest
+	241, // 216: ycc.v1.SessionService.ListWorkstreams:input_type -> ycc.v1.ListWorkstreamsRequest
+	243, // 217: ycc.v1.SessionService.PreviewMerge:input_type -> ycc.v1.PreviewMergeRequest
+	245, // 218: ycc.v1.SessionService.MergeWorkstream:input_type -> ycc.v1.MergeWorkstreamRequest
+	247, // 219: ycc.v1.SessionService.DiscardWorkstream:input_type -> ycc.v1.DiscardWorkstreamRequest
+	249, // 220: ycc.v1.SessionService.RetryIntegration:input_type -> ycc.v1.RetryIntegrationRequest
+	265, // 221: ycc.v1.SessionService.ListWatches:input_type -> ycc.v1.ListWatchesRequest
+	267, // 222: ycc.v1.SessionService.GetWatch:input_type -> ycc.v1.GetWatchRequest
+	269, // 223: ycc.v1.SessionService.CreateWatch:input_type -> ycc.v1.CreateWatchRequest
+	271, // 224: ycc.v1.SessionService.UpdateWatch:input_type -> ycc.v1.UpdateWatchRequest
+	273, // 225: ycc.v1.SessionService.DeleteWatch:input_type -> ycc.v1.DeleteWatchRequest
+	275, // 226: ycc.v1.SessionService.SetWatchPaused:input_type -> ycc.v1.SetWatchPausedRequest
+	277, // 227: ycc.v1.SessionService.RunWatchNow:input_type -> ycc.v1.RunWatchNowRequest
+	66,  // 228: ycc.v1.SessionService.ListModes:output_type -> ycc.v1.ListModesResponse
+	2,   // 229: ycc.v1.SessionService.StartSession:output_type -> ycc.v1.StartSessionResponse
+	69,  // 230: ycc.v1.SessionService.ListSessions:output_type -> ycc.v1.ListSessionsResponse
+	72,  // 231: ycc.v1.SessionService.ListSessionHistory:output_type -> ycc.v1.ListSessionHistoryResponse
+	76,  // 232: ycc.v1.SessionService.SearchSessions:output_type -> ycc.v1.SearchSessionsResponse
+	79,  // 233: ycc.v1.SessionService.ListHomeSessions:output_type -> ycc.v1.ListHomeSessionsResponse
+	81,  // 234: ycc.v1.SessionService.SetSessionFollowUp:output_type -> ycc.v1.SetSessionFollowUpResponse
+	84,  // 235: ycc.v1.SessionService.MarkSessionsRead:output_type -> ycc.v1.MarkSessionsReadResponse
+	87,  // 236: ycc.v1.SessionService.GetQuickReplies:output_type -> ycc.v1.GetQuickRepliesResponse
+	89,  // 237: ycc.v1.SessionService.SetQuickReplies:output_type -> ycc.v1.SetQuickRepliesResponse
+	91,  // 238: ycc.v1.SessionService.GetSessionTranscript:output_type -> ycc.v1.GetSessionTranscriptResponse
+	96,  // 239: ycc.v1.SessionService.GetSessionView:output_type -> ycc.v1.GetSessionViewResponse
+	98,  // 240: ycc.v1.SessionService.GetSessionViewPage:output_type -> ycc.v1.GetSessionViewPageResponse
+	100, // 241: ycc.v1.SessionService.GetSessionViewDetail:output_type -> ycc.v1.GetSessionViewDetailResponse
+	102, // 242: ycc.v1.SessionService.SubscribeSessionView:output_type -> ycc.v1.SessionViewUpdate
+	106, // 243: ycc.v1.SessionService.GetSessionActivity:output_type -> ycc.v1.GetSessionActivityResponse
+	108, // 244: ycc.v1.SessionService.GetJobOutput:output_type -> ycc.v1.GetJobOutputResponse
+	259, // 245: ycc.v1.SessionService.GetActivitySteps:output_type -> ycc.v1.GetActivityStepsResponse
+	110, // 246: ycc.v1.SessionService.GetSessionAttachment:output_type -> ycc.v1.GetSessionAttachmentResponse
+	112, // 247: ycc.v1.SessionService.GetCommitDiff:output_type -> ycc.v1.GetCommitDiffResponse
+	116, // 248: ycc.v1.SessionService.ListCommits:output_type -> ycc.v1.ListCommitsResponse
+	255, // 249: ycc.v1.SessionService.GetWorkingChanges:output_type -> ycc.v1.GetWorkingChangesResponse
+	0,   // 250: ycc.v1.SessionService.Subscribe:output_type -> ycc.v1.Event
+	45,  // 251: ycc.v1.SessionService.SendInput:output_type -> ycc.v1.SendInputResponse
+	47,  // 252: ycc.v1.SessionService.AnswerQuestion:output_type -> ycc.v1.AnswerQuestionResponse
+	50,  // 253: ycc.v1.SessionService.AnswerQuestions:output_type -> ycc.v1.AnswerQuestionsResponse
+	52,  // 254: ycc.v1.SessionService.Interrupt:output_type -> ycc.v1.InterruptResponse
+	56,  // 255: ycc.v1.SessionService.Resume:output_type -> ycc.v1.ResumeResponse
+	54,  // 256: ycc.v1.SessionService.SetPlanOnly:output_type -> ycc.v1.SetPlanOnlyResponse
+	58,  // 257: ycc.v1.SessionService.StopSession:output_type -> ycc.v1.StopSessionResponse
+	60,  // 258: ycc.v1.SessionService.ResumeSession:output_type -> ycc.v1.ResumeSessionResponse
+	62,  // 259: ycc.v1.SessionService.ForkSession:output_type -> ycc.v1.ForkSessionResponse
+	6,   // 260: ycc.v1.SessionService.ListProjects:output_type -> ycc.v1.ListProjectsResponse
+	8,   // 261: ycc.v1.SessionService.AddProject:output_type -> ycc.v1.AddProjectResponse
+	10,  // 262: ycc.v1.SessionService.RemoveProject:output_type -> ycc.v1.RemoveProjectResponse
+	12,  // 263: ycc.v1.SessionService.RenameProject:output_type -> ycc.v1.RenameProjectResponse
+	14,  // 264: ycc.v1.SessionService.SetProjectSettings:output_type -> ycc.v1.SetProjectSettingsResponse
+	21,  // 265: ycc.v1.SessionService.ListProjectNotices:output_type -> ycc.v1.ListProjectNoticesResponse
+	23,  // 266: ycc.v1.SessionService.PostProjectNotice:output_type -> ycc.v1.PostProjectNoticeResponse
+	25,  // 267: ycc.v1.SessionService.ClearProjectNotice:output_type -> ycc.v1.ClearProjectNoticeResponse
+	28,  // 268: ycc.v1.SessionService.ListDir:output_type -> ycc.v1.ListDirResponse
+	31,  // 269: ycc.v1.SessionService.ListFiles:output_type -> ycc.v1.ListFilesResponse
+	33,  // 270: ycc.v1.SessionService.ReadFile:output_type -> ycc.v1.ReadFileResponse
+	37,  // 271: ycc.v1.SessionService.GetPublications:output_type -> ycc.v1.GetPublicationsResponse
+	39,  // 272: ycc.v1.SessionService.PublishFile:output_type -> ycc.v1.PublishFileResponse
+	41,  // 273: ycc.v1.SessionService.UnpublishFile:output_type -> ycc.v1.UnpublishFileResponse
+	119, // 274: ycc.v1.SessionService.ListModels:output_type -> ycc.v1.ListModelsResponse
+	131, // 275: ycc.v1.SessionService.SetRoleConfig:output_type -> ycc.v1.SetRoleConfigResponse
+	133, // 276: ycc.v1.SessionService.SetThinking:output_type -> ycc.v1.SetThinkingResponse
+	135, // 277: ycc.v1.SessionService.SetWorkImplementation:output_type -> ycc.v1.SetWorkImplementationResponse
+	123, // 278: ycc.v1.SessionService.UpsertModel:output_type -> ycc.v1.UpsertModelResponse
+	125, // 279: ycc.v1.SessionService.RemoveModel:output_type -> ycc.v1.RemoveModelResponse
+	127, // 280: ycc.v1.SessionService.GetModelConfig:output_type -> ycc.v1.GetModelConfigResponse
+	129, // 281: ycc.v1.SessionService.DiscoverModels:output_type -> ycc.v1.DiscoverModelsResponse
+	253, // 282: ycc.v1.SessionService.TestModel:output_type -> ycc.v1.TestModelResponse
+	139, // 283: ycc.v1.SessionService.ListReviewTiers:output_type -> ycc.v1.ListReviewTiersResponse
+	141, // 284: ycc.v1.SessionService.UpsertReviewTier:output_type -> ycc.v1.UpsertReviewTierResponse
+	143, // 285: ycc.v1.SessionService.RemoveReviewTier:output_type -> ycc.v1.RemoveReviewTierResponse
+	145, // 286: ycc.v1.SessionService.SetReviewDefault:output_type -> ycc.v1.SetReviewDefaultResponse
+	149, // 287: ycc.v1.SessionService.ListBacklog:output_type -> ycc.v1.ListBacklogResponse
+	152, // 288: ycc.v1.SessionService.GetTask:output_type -> ycc.v1.GetTaskResponse
+	154, // 289: ycc.v1.SessionService.UpdateTask:output_type -> ycc.v1.UpdateTaskResponse
+	156, // 290: ycc.v1.SessionService.CreateTask:output_type -> ycc.v1.CreateTaskResponse
+	158, // 291: ycc.v1.SessionService.DeleteTask:output_type -> ycc.v1.DeleteTaskResponse
+	160, // 292: ycc.v1.SessionService.GetBacklogGroom:output_type -> ycc.v1.GetBacklogGroomResponse
+	164, // 293: ycc.v1.SessionService.ListPlans:output_type -> ycc.v1.ListPlansResponse
+	166, // 294: ycc.v1.SessionService.GetPlan:output_type -> ycc.v1.GetPlanResponse
+	168, // 295: ycc.v1.SessionService.GetMemory:output_type -> ycc.v1.GetMemoryResponse
+	0,   // 296: ycc.v1.SessionService.CaptureBacklogItem:output_type -> ycc.v1.Event
+	173, // 297: ycc.v1.SessionService.GetUsage:output_type -> ycc.v1.GetUsageResponse
+	176, // 298: ycc.v1.SessionService.GetUsageHours:output_type -> ycc.v1.GetUsageHoursResponse
+	178, // 299: ycc.v1.SessionService.BeginAnthropicLogin:output_type -> ycc.v1.BeginAnthropicLoginResponse
+	180, // 300: ycc.v1.SessionService.CompleteAnthropicLogin:output_type -> ycc.v1.CompleteAnthropicLoginResponse
+	182, // 301: ycc.v1.SessionService.CancelAnthropicLogin:output_type -> ycc.v1.CancelAnthropicLoginResponse
+	184, // 302: ycc.v1.SessionService.BeginOpenAILogin:output_type -> ycc.v1.BeginOpenAILoginResponse
+	186, // 303: ycc.v1.SessionService.CompleteOpenAILogin:output_type -> ycc.v1.CompleteOpenAILoginResponse
+	188, // 304: ycc.v1.SessionService.CancelOpenAILogin:output_type -> ycc.v1.CancelOpenAILoginResponse
+	190, // 305: ycc.v1.SessionService.BeginGoogleLogin:output_type -> ycc.v1.BeginGoogleLoginResponse
+	192, // 306: ycc.v1.SessionService.CompleteGoogleLogin:output_type -> ycc.v1.CompleteGoogleLoginResponse
+	194, // 307: ycc.v1.SessionService.CancelGoogleLogin:output_type -> ycc.v1.CancelGoogleLoginResponse
+	198, // 308: ycc.v1.SessionService.GetSubscriptionUsage:output_type -> ycc.v1.GetSubscriptionUsageResponse
+	201, // 309: ycc.v1.SessionService.ListSubscriptionAccounts:output_type -> ycc.v1.ListSubscriptionAccountsResponse
+	203, // 310: ycc.v1.SessionService.UpdateSubscriptionAccount:output_type -> ycc.v1.UpdateSubscriptionAccountResponse
+	205, // 311: ycc.v1.SessionService.RemoveSubscriptionAccount:output_type -> ycc.v1.RemoveSubscriptionAccountResponse
+	207, // 312: ycc.v1.SessionService.GetBudget:output_type -> ycc.v1.GetBudgetResponse
+	209, // 313: ycc.v1.SessionService.Notify:output_type -> ycc.v1.NotifyResponse
+	211, // 314: ycc.v1.SessionService.GetHealth:output_type -> ycc.v1.GetHealthResponse
+	216, // 315: ycc.v1.SessionService.RecordUiEvents:output_type -> ycc.v1.RecordUiEventsResponse
+	222, // 316: ycc.v1.SessionService.GetUiAnalytics:output_type -> ycc.v1.GetUiAnalyticsResponse
+	229, // 317: ycc.v1.SessionService.StartWorkLoop:output_type -> ycc.v1.StartWorkLoopResponse
+	231, // 318: ycc.v1.SessionService.ResizeWorkLoop:output_type -> ycc.v1.ResizeWorkLoopResponse
+	233, // 319: ycc.v1.SessionService.StopWorkLoop:output_type -> ycc.v1.StopWorkLoopResponse
+	235, // 320: ycc.v1.SessionService.GetWorkLoop:output_type -> ycc.v1.GetWorkLoopResponse
+	237, // 321: ycc.v1.SessionService.GetWorkLoopPreflight:output_type -> ycc.v1.GetWorkLoopPreflightResponse
+	240, // 322: ycc.v1.SessionService.SpawnWorkstream:output_type -> ycc.v1.SpawnWorkstreamResponse
+	242, // 323: ycc.v1.SessionService.ListWorkstreams:output_type -> ycc.v1.ListWorkstreamsResponse
+	244, // 324: ycc.v1.SessionService.PreviewMerge:output_type -> ycc.v1.PreviewMergeResponse
+	246, // 325: ycc.v1.SessionService.MergeWorkstream:output_type -> ycc.v1.MergeWorkstreamResponse
+	248, // 326: ycc.v1.SessionService.DiscardWorkstream:output_type -> ycc.v1.DiscardWorkstreamResponse
+	250, // 327: ycc.v1.SessionService.RetryIntegration:output_type -> ycc.v1.RetryIntegrationResponse
+	266, // 328: ycc.v1.SessionService.ListWatches:output_type -> ycc.v1.ListWatchesResponse
+	268, // 329: ycc.v1.SessionService.GetWatch:output_type -> ycc.v1.GetWatchResponse
+	270, // 330: ycc.v1.SessionService.CreateWatch:output_type -> ycc.v1.CreateWatchResponse
+	272, // 331: ycc.v1.SessionService.UpdateWatch:output_type -> ycc.v1.UpdateWatchResponse
+	274, // 332: ycc.v1.SessionService.DeleteWatch:output_type -> ycc.v1.DeleteWatchResponse
+	276, // 333: ycc.v1.SessionService.SetWatchPaused:output_type -> ycc.v1.SetWatchPausedResponse
+	278, // 334: ycc.v1.SessionService.RunWatchNow:output_type -> ycc.v1.RunWatchNowResponse
+	228, // [228:335] is the sub-list for method output_type
+	121, // [121:228] is the sub-list for method input_type
+	121, // [121:121] is the sub-list for extension type_name
+	121, // [121:121] is the sub-list for extension extendee
+	0,   // [0:121] is the sub-list for field type_name
 }
 
 func init() { file_ycc_v1_ycc_proto_init() }
@@ -20151,13 +20819,14 @@ func file_ycc_v1_ycc_proto_init() {
 	file_ycc_v1_ycc_proto_msgTypes[120].OneofWrappers = []any{}
 	file_ycc_v1_ycc_proto_msgTypes[153].OneofWrappers = []any{}
 	file_ycc_v1_ycc_proto_msgTypes[160].OneofWrappers = []any{}
+	file_ycc_v1_ycc_proto_msgTypes[202].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_ycc_v1_ycc_proto_rawDesc), len(file_ycc_v1_ycc_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   277,
+			NumMessages:   284,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

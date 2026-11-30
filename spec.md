@@ -1459,7 +1459,8 @@ when an explicit total-attempt budget is configured (as for rate limits).
 
 API-key values resolve from the environment first and then the machine-local secrets store
 managed by `ycc token`; committed config stores only the key name. Model RPCs reject `YCC_TOKEN`,
-`ANTHROPIC_OAUTH`, `OPENAI_OAUTH`, and `GOOGLE_OAUTH` as API-key references. Credential-bearing custom base URLs
+`ANTHROPIC_OAUTH`, `OPENAI_OAUTH`, and `GOOGLE_OAUTH`, and their `:`- and `_`-suffixed forms, as
+API-key references; those names are also scrubbed from subprocess environments. Credential-bearing custom base URLs
 must use HTTPS, except HTTP loopback endpoints (`localhost`, 127.0.0.0/8, ::1); Anthropic discovery
 is credential-bearing even without a key reference because it can use stored OAuth.
 Anthropic, OpenAI and Gemini also support subscription OAuth through `ycc login`. Authenticated
@@ -1506,6 +1507,50 @@ unwraps each streamed response. An ineligible account, a missing or rejected log
 terms-of-service suspension (403 `TOS_VIOLATION`) are non-retryable auth errors; a suspension is
 also recorded on the stored login, which is never used again until a new login. Subscription models are
 unpriced unless the user supplies rates.
+
+Anthropic subscriptions pool several Claude accounts. The `default` account's login is stored under
+`ANTHROPIC_OAUTH`, a named account's under `ANTHROPIC_OAUTH:<id>` (ids are lowercase slugs of up to
+32 letters, digits, `-` or `_`). `[subscriptions.<provider>.<id>]` in `ycc.toml` holds an account's
+non-secret settings: `label`, `disabled`, and `soft_limit`/`hard_limit`, percentages of the account's
+7-day utilization windows (0 is unset; otherwise at most 100, soft not above hard). An `auth =
+"oauth"` model's optional `subscription = "<id>"` pins it to that account, which then never fails
+over. Unpinned Anthropic OAuth clients draw from the pool round-robin over accounts that are enabled,
+logged in, not cooling down, and below their soft limit, preferring known headroom over unknown
+utilization, and keep their account while it stays eligible: the soft limit stops new assignments, an
+account between its limits keeps the clients already on it, and the hard limit moves them elsewhere.
+The coordinator keeps its account across turns, so its prompt cache survives; its assignment is
+recorded as `subscription_assigned` and `subscription_switched` events, replayed on reopen and daemon
+restart and inherited by a fork while eligible, and a switch posts a session notice. Each subagent loop
+draws its own account round-robin and keeps it for the loop's life, retained follow-ups included. A turn
+rejected before any output for a persistent credential failure (401 after a forced refresh) or an
+exhausted allowance (quota 429) is retried on another account. The rejected account leaves rotation:
+after an auth failure until its login changes or five minutes pass, after a rate limit until the
+provider's reset time (five minutes when none is given). A 429 asking for a wait of 30 seconds or
+less, and a 529 overload, retry on the same account. When no account is eligible the turn fails with a pool-exhausted error, classified as a
+rate limit carrying the earliest known reset when accounts are only temporarily unavailable and as an
+authentication failure otherwise; work loops wait for that reset instead of stopping. Utilization
+telemetry fails open: routing reads only the usage cache, which `GetSubscriptionUsage`, the
+rate-limit headers of every model response, and a background poller feed. The poller runs only when
+several accounts are usable or one has a limit, refreshing each every minute while a live session
+works on the provider and every five minutes otherwise.
+
+`BeginAnthropicLogin` names the account its login saves: `account_id`, or with `add_account` a new
+account whose id is derived from `label` and made unique, or by default `default`. Completion records
+a label or a named account in `[subscriptions.anthropic.<id>]`, keeping its limits and enabled state,
+clears the account's auth-failure and cooldown state, drops its cached usage (which may belong to the
+login it replaced), and returns a non-fatal
+warning when another stored account holds a login to the same Claude account (same account UUID or
+email). The provider-neutral `ListSubscriptionAccounts`, `UpdateSubscriptionAccount`, and
+`RemoveSubscriptionAccount` RPCs report accounts with their pool status, cooldown end, and active
+lease count, change an account's label, enabled state, or limits (omitted fields keep their values;
+re-enabling clears auth-failure and cooldown state and invalidates its cached usage), and remove an
+account's stored login together with its `ycc.toml` entry and cached usage. A reconnect without a
+label keeps the stored one. ChatGPT and Google have only a `default` account. `GetSubscriptionUsage`
+reports every account of each provider with OAuth models, fetched concurrently, with its limits and
+pool status; a pinned model is listed only under its account. The CLI equivalents are `ycc login
+anthropic --account <id> --label <name>` and `ycc subscription list|set|enable|disable|rm`; the web
+Settings page lists Claude accounts with their status, active sessions, and editable limits, and the
+Usage page marks each account's limits on its 7-day gauges.
 
 Runtime settings changes persist to the active `ycc.toml` and affect the next model construction.
 Role and thinking changes scoped to a live session update only that session's next turn and do not
@@ -1860,7 +1905,8 @@ Machine setup must work before a model does, so it is never an agent flow. There
 points, and each leaves the same `ycc.toml`:
 
 - `ycc login anthropic|openai|google` stores the subscription login and adds an `auth = "oauth"` model,
-  creating the config with all roles on it when none exists. A daemon already running keeps the
+  creating the config with all roles on it when none exists. `ycc login anthropic --account <id>`
+  adds a named Claude account to the pool (§13). A daemon already running keeps the
   config it loaded, so the command tells the user to restart it.
 - `ycc daemon` without a config runs the built-in Anthropic fallback. At startup it prints the web
   address, where the access token comes from (the generated token file or `YCC_TOKEN`), and what

@@ -15,10 +15,20 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Link, useLocation, useNavigate } from "react-router";
 import { client, errorMessage, isUnauthorized } from "../../api/client";
 import { authStore } from "../../api/auth";
-import { queryKeys, useBudget, useHealth, useModels, useProjects, useQuickReplies, useReviewTiers } from "../../api/queries";
+import {
+  invalidateSubscriptions,
+  queryKeys,
+  useBudget,
+  useHealth,
+  useModels,
+  useProjects,
+  useQuickReplies,
+  useReviewTiers,
+  useSubscriptionAccounts,
+} from "../../api/queries";
 import { paths } from "../../app/paths";
 import { useIntent } from "../../app/intents";
-import type { ModelInfo } from "../../gen/ycc/v1/ycc_pb";
+import type { ModelInfo, SubscriptionAccount } from "../../gen/ycc/v1/ycc_pb";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { MenuButton } from "../../ui/Menu";
 import { toast } from "../../ui/toast";
@@ -35,6 +45,7 @@ import { QuickRepliesForm } from "../quickReplies/QuickRepliesEditor";
 import { HealthPanel } from "../health/HealthPanel";
 import { draftFromConfig, modelStatus, pricingLine, rolesOf, sortedModels, upsertModelRequest } from "./models";
 import { draftFromTier, isRemovable, newTierDraft, tierBadge, tierPurpose, tierReviewerModels, tierSummary, type TierDraft } from "./tiers";
+import { accountName, draftLimits, limitsDirty, limitsProblem, parseLimit, poolStatus, type LimitsDraft } from "./subscriptions";
 
 export const SETTINGS_INTENT = "settings";
 
@@ -187,18 +198,36 @@ function Section({ id, title, intro, children, actions }: { id: string; title: s
 
 /** Subscription logins: the daemon runs them and keeps the tokens. */
 function Subscriptions() {
+  const accounts = useSubscriptionAccounts("anthropic");
+  const claude = accounts.data ?? [];
   return (
     <div className="settings-sub" id="settings-accounts">
       <h3 className="settings-subhead">Subscriptions</h3>
       <div className="settings-line">
         <div>
           <strong>Claude Pro or Max</strong>
-          <div className="muted small">Sign in, or reconnect an expired login. Used by Anthropic models set to sign in with a subscription.</div>
+          <div className="muted small">
+            Used by Anthropic models set to sign in with a subscription. Sessions are spread across your Claude accounts; at an account’s
+            7-day soft cap new sessions go elsewhere, and at its hard cap running ones move too.
+          </div>
         </div>
-        <button type="button" className="btn" data-track="settings.anthropicLogin" onClick={() => openAnthropicLogin()}>
-          Connect Claude…
+        <button
+          type="button"
+          className="btn"
+          data-track="settings.anthropicLogin"
+          onClick={() => openAnthropicLogin(claude.length > 0 ? { addAccount: true } : {})}
+        >
+          {claude.length > 0 ? "Add account…" : "Connect Claude…"}
         </button>
       </div>
+      {accounts.isError && <p className="error settings-error" role="alert">{errorMessage(accounts.error, "Couldn’t load Claude accounts.")}</p>}
+      {claude.length > 0 && (
+        <ul className="claude-accounts" aria-label="Claude accounts">
+          {claude.map((a) => (
+            <ClaudeAccountRow key={a.id} account={a} />
+          ))}
+        </ul>
+      )}
       <div className="settings-line">
         <div>
           <strong>ChatGPT Plus or Pro</strong>
@@ -224,6 +253,125 @@ function Subscriptions() {
         Usage windows and reset times are on the <Link to={paths.usage(null)}>Usage</Link> page.
       </p>
     </div>
+  );
+}
+
+/** One Claude account: status, 7-day caps, and its actions. */
+function ClaudeAccountRow({ account: a }: { account: SubscriptionAccount }) {
+  const qc = useQueryClient();
+  const { busy, error, run } = useApply("settings.subscription");
+  const [draft, setDraft] = useState<LimitsDraft>(() => draftLimits(a));
+  const [removing, setRemoving] = useState(false);
+  // A save or another client's change replaces the draft with what is stored.
+  useEffect(() => setDraft(draftLimits(a)), [a.softLimit, a.hardLimit]);
+  const name = accountName(a);
+  const status = poolStatus(a.poolStatus);
+  const problem = limitsProblem(draft);
+  const dirty = limitsDirty(draft, a);
+  const update = (what: string, change: { disabled?: boolean; softLimit?: number; hardLimit?: number }) =>
+    run(what, () => client.updateSubscriptionAccount({ provider: "anthropic", id: a.id, ...change }), () => invalidateSubscriptions(qc));
+  const detail = [a.id !== name ? a.id : "", a.email].filter(Boolean).join(" · ");
+  return (
+    <li className="claude-account">
+      <div className="claude-account-head">
+        <div>
+          <strong>{name}</strong>
+          {detail && <span className="muted small"> {detail}</span>}
+          <span className={`tag ${status.tone}`} title={a.statusMessage || undefined}>
+            {status.label}
+          </span>
+          {a.activeLeases > 0 && (
+            <span className="muted small">
+              {a.activeLeases} {a.activeLeases === 1 ? "session" : "sessions"}
+            </span>
+          )}
+        </div>
+        <div className="claude-account-actions">
+          <button
+            type="button"
+            className="btn ghost small"
+            data-track="settings.subscription_toggle"
+            disabled={busy !== null}
+            onClick={() => void update(a.disabled ? "enable" : "disable", { disabled: !a.disabled })}
+          >
+            {a.disabled ? "Enable" : "Disable"}
+          </button>
+          <button
+            type="button"
+            className="btn ghost small"
+            data-track="settings.subscription_reconnect"
+            disabled={busy !== null}
+            onClick={() => openAnthropicLogin({ accountId: a.id, label: a.label })}
+          >
+            Reconnect…
+          </button>
+          <button
+            type="button"
+            className="btn ghost small danger-text"
+            data-track="settings.subscription_remove"
+            disabled={busy !== null}
+            onClick={() => setRemoving(true)}
+          >
+            Remove
+          </button>
+        </div>
+      </div>
+      <form
+        className="claude-limits"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!dirty || problem) return;
+          void update("limits", { softLimit: parseLimit(draft.soft) ?? 0, hardLimit: parseLimit(draft.hard) ?? 0 });
+        }}
+      >
+        <label className="field-label inline">
+          7d soft %
+          <input
+            type="number"
+            className="field claude-limit"
+            min={0}
+            max={100}
+            step="any"
+            inputMode="decimal"
+            placeholder="off"
+            value={draft.soft}
+            onChange={(e) => setDraft({ ...draft, soft: e.target.value })}
+          />
+        </label>
+        <label className="field-label inline">
+          7d hard %
+          <input
+            type="number"
+            className="field claude-limit"
+            min={0}
+            max={100}
+            step="any"
+            inputMode="decimal"
+            placeholder="off"
+            value={draft.hard}
+            onChange={(e) => setDraft({ ...draft, hard: e.target.value })}
+          />
+        </label>
+        <button type="submit" className="btn small" data-track="settings.subscription_limits" disabled={!dirty || !!problem || busy !== null}>
+          Save
+        </button>
+      </form>
+      {dirty && problem && <p className="warn small">{problem}</p>}
+      {error && <p className="error settings-error" role="alert">{error}</p>}
+      <ConfirmDialog
+        open={removing}
+        title={`Remove ${name}?`}
+        body={`Sign the daemon out of the Claude account “${name}” and delete its settings? Sessions using it move to another account on their next turn.`}
+        confirmLabel="Remove account"
+        danger
+        action="settings.remove_subscription"
+        onCancel={() => setRemoving(false)}
+        onConfirm={() => {
+          setRemoving(false);
+          void run("remove", () => client.removeSubscriptionAccount({ provider: "anthropic", id: a.id }), () => invalidateSubscriptions(qc));
+        }}
+      />
+    </li>
   );
 }
 

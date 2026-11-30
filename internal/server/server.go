@@ -1339,6 +1339,7 @@ func modelConfigToConfig(mc *v1.ModelConfig) config.Model {
 		Auth:            mc.Auth,
 		Disabled:        mc.GetDisabled(),
 		Notes:           strings.TrimSpace(mc.GetNotes()),
+		Subscription:    strings.TrimSpace(mc.GetSubscription()),
 		Thinking:        mc.Thinking,
 		Effort:          mc.Effort,
 		ThinkingDisplay: mc.ThinkingDisplay,
@@ -1366,6 +1367,7 @@ func configToModelConfig(name string, m config.Model) *v1.ModelConfig {
 		Auth:            m.Auth,
 		Disabled:        proto.Bool(m.Disabled),
 		Notes:           proto.String(m.Notes),
+		Subscription:    proto.String(m.Subscription),
 		Thinking:        m.Thinking,
 		Effort:          m.Effort,
 		ThinkingDisplay: m.ThinkingDisplay,
@@ -1400,6 +1402,10 @@ func (s *Server) UpsertModel(_ context.Context, req *connect.Request[v1.UpsertMo
 		if mc.Notes == nil {
 			// Older clients do not send notes; keep the stored advice.
 			model.Notes = current.Notes
+		}
+		if mc.Subscription == nil {
+			// Older clients do not send the pin; keep the stored one.
+			model.Subscription = current.Subscription
 		}
 		if mc.ThinkingLevels == nil {
 			// Older clients do not send the override; keep the stored one.
@@ -2149,30 +2155,15 @@ func (s *Server) GetUsageHours(_ context.Context, req *connect.Request[v1.GetUsa
 }
 
 // GetSubscriptionUsage returns cached, best-effort provider-side allowance for
-// configured OAuth accounts. Provider failures are represented as account state,
-// not RPC failures, so awareness telemetry cannot disrupt the rest of the UI.
+// every subscription account of the providers with OAuth models, fetched
+// concurrently. Provider failures are represented as account state, not RPC
+// failures, so awareness telemetry cannot disrupt the rest of the UI.
 func (s *Server) GetSubscriptionUsage(ctx context.Context, req *connect.Request[v1.GetSubscriptionUsageRequest]) (*connect.Response[v1.GetSubscriptionUsageResponse], error) {
-	accounts := s.subUsage.Get(ctx, s.mgr.OAuthModels(), req.Msg.Refresh)
+	targets, cfgs := s.subscriptionUsageTargets()
+	accounts := s.subUsage.GetAccounts(ctx, targets, req.Msg.Refresh)
 	out := &v1.GetSubscriptionUsageResponse{}
-	for _, account := range accounts {
-		pa := &v1.SubscriptionUsageAccount{
-			Provider: account.Provider, Plan: account.Plan, Models: account.Models,
-			State: account.State, Message: account.Message,
-		}
-		if !account.FetchedAt.IsZero() {
-			pa.FetchedAtUnix = account.FetchedAt.Unix()
-		}
-		for _, window := range account.Windows {
-			pw := &v1.SubscriptionUsageWindow{
-				Id: window.ID, Label: window.Label, UsedPercent: window.UsedPercent,
-				WindowSeconds: window.WindowSeconds,
-			}
-			if !window.ResetsAt.IsZero() {
-				pw.ResetsAtUnix = window.ResetsAt.Unix()
-			}
-			pa.Windows = append(pa.Windows, pw)
-		}
-		out.Accounts = append(out.Accounts, pa)
+	for i, account := range accounts {
+		out.Accounts = append(out.Accounts, s.subscriptionUsageAccount(account, cfgs[i]))
 	}
 	return connect.NewResponse(out), nil
 }

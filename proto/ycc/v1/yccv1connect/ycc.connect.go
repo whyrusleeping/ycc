@@ -270,6 +270,15 @@ const (
 	// SessionServiceGetSubscriptionUsageProcedure is the fully-qualified name of the SessionService's
 	// GetSubscriptionUsage RPC.
 	SessionServiceGetSubscriptionUsageProcedure = "/ycc.v1.SessionService/GetSubscriptionUsage"
+	// SessionServiceListSubscriptionAccountsProcedure is the fully-qualified name of the
+	// SessionService's ListSubscriptionAccounts RPC.
+	SessionServiceListSubscriptionAccountsProcedure = "/ycc.v1.SessionService/ListSubscriptionAccounts"
+	// SessionServiceUpdateSubscriptionAccountProcedure is the fully-qualified name of the
+	// SessionService's UpdateSubscriptionAccount RPC.
+	SessionServiceUpdateSubscriptionAccountProcedure = "/ycc.v1.SessionService/UpdateSubscriptionAccount"
+	// SessionServiceRemoveSubscriptionAccountProcedure is the fully-qualified name of the
+	// SessionService's RemoveSubscriptionAccount RPC.
+	SessionServiceRemoveSubscriptionAccountProcedure = "/ycc.v1.SessionService/RemoveSubscriptionAccount"
 	// SessionServiceGetBudgetProcedure is the fully-qualified name of the SessionService's GetBudget
 	// RPC.
 	SessionServiceGetBudgetProcedure = "/ycc.v1.SessionService/GetBudget"
@@ -501,6 +510,10 @@ type SessionServiceClient interface {
 	CancelGoogleLogin(context.Context, *connect.Request[v1.CancelGoogleLoginRequest]) (*connect.Response[v1.CancelGoogleLoginResponse], error)
 	// Best-effort provider-side subscription allowance.
 	GetSubscriptionUsage(context.Context, *connect.Request[v1.GetSubscriptionUsageRequest]) (*connect.Response[v1.GetSubscriptionUsageResponse], error)
+	// Subscription account management; credentials never cross the wire.
+	ListSubscriptionAccounts(context.Context, *connect.Request[v1.ListSubscriptionAccountsRequest]) (*connect.Response[v1.ListSubscriptionAccountsResponse], error)
+	UpdateSubscriptionAccount(context.Context, *connect.Request[v1.UpdateSubscriptionAccountRequest]) (*connect.Response[v1.UpdateSubscriptionAccountResponse], error)
+	RemoveSubscriptionAccount(context.Context, *connect.Request[v1.RemoveSubscriptionAccountRequest]) (*connect.Response[v1.RemoveSubscriptionAccountResponse], error)
 	// Spend guard: return the configured budget caps so the
 	// TUI work-loop driver can enforce the per-loop-run cap client-side.
 	GetBudget(context.Context, *connect.Request[v1.GetBudgetRequest]) (*connect.Response[v1.GetBudgetResponse], error)
@@ -1042,6 +1055,24 @@ func NewSessionServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(sessionServiceMethods.ByName("GetSubscriptionUsage")),
 			connect.WithClientOptions(opts...),
 		),
+		listSubscriptionAccounts: connect.NewClient[v1.ListSubscriptionAccountsRequest, v1.ListSubscriptionAccountsResponse](
+			httpClient,
+			baseURL+SessionServiceListSubscriptionAccountsProcedure,
+			connect.WithSchema(sessionServiceMethods.ByName("ListSubscriptionAccounts")),
+			connect.WithClientOptions(opts...),
+		),
+		updateSubscriptionAccount: connect.NewClient[v1.UpdateSubscriptionAccountRequest, v1.UpdateSubscriptionAccountResponse](
+			httpClient,
+			baseURL+SessionServiceUpdateSubscriptionAccountProcedure,
+			connect.WithSchema(sessionServiceMethods.ByName("UpdateSubscriptionAccount")),
+			connect.WithClientOptions(opts...),
+		),
+		removeSubscriptionAccount: connect.NewClient[v1.RemoveSubscriptionAccountRequest, v1.RemoveSubscriptionAccountResponse](
+			httpClient,
+			baseURL+SessionServiceRemoveSubscriptionAccountProcedure,
+			connect.WithSchema(sessionServiceMethods.ByName("RemoveSubscriptionAccount")),
+			connect.WithClientOptions(opts...),
+		),
 		getBudget: connect.NewClient[v1.GetBudgetRequest, v1.GetBudgetResponse](
 			httpClient,
 			baseURL+SessionServiceGetBudgetProcedure,
@@ -1185,110 +1216,113 @@ func NewSessionServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 
 // sessionServiceClient implements SessionServiceClient.
 type sessionServiceClient struct {
-	listModes              *connect.Client[v1.ListModesRequest, v1.ListModesResponse]
-	startSession           *connect.Client[v1.StartSessionRequest, v1.StartSessionResponse]
-	listSessions           *connect.Client[v1.ListSessionsRequest, v1.ListSessionsResponse]
-	listSessionHistory     *connect.Client[v1.ListSessionHistoryRequest, v1.ListSessionHistoryResponse]
-	searchSessions         *connect.Client[v1.SearchSessionsRequest, v1.SearchSessionsResponse]
-	listHomeSessions       *connect.Client[v1.ListHomeSessionsRequest, v1.ListHomeSessionsResponse]
-	setSessionFollowUp     *connect.Client[v1.SetSessionFollowUpRequest, v1.SetSessionFollowUpResponse]
-	markSessionsRead       *connect.Client[v1.MarkSessionsReadRequest, v1.MarkSessionsReadResponse]
-	getQuickReplies        *connect.Client[v1.GetQuickRepliesRequest, v1.GetQuickRepliesResponse]
-	setQuickReplies        *connect.Client[v1.SetQuickRepliesRequest, v1.SetQuickRepliesResponse]
-	getSessionTranscript   *connect.Client[v1.GetSessionTranscriptRequest, v1.GetSessionTranscriptResponse]
-	getSessionView         *connect.Client[v1.GetSessionViewRequest, v1.GetSessionViewResponse]
-	getSessionViewPage     *connect.Client[v1.GetSessionViewPageRequest, v1.GetSessionViewPageResponse]
-	getSessionViewDetail   *connect.Client[v1.GetSessionViewDetailRequest, v1.GetSessionViewDetailResponse]
-	subscribeSessionView   *connect.Client[v1.SubscribeSessionViewRequest, v1.SessionViewUpdate]
-	getSessionActivity     *connect.Client[v1.GetSessionActivityRequest, v1.GetSessionActivityResponse]
-	getJobOutput           *connect.Client[v1.GetJobOutputRequest, v1.GetJobOutputResponse]
-	getActivitySteps       *connect.Client[v1.GetActivityStepsRequest, v1.GetActivityStepsResponse]
-	getSessionAttachment   *connect.Client[v1.GetSessionAttachmentRequest, v1.GetSessionAttachmentResponse]
-	getCommitDiff          *connect.Client[v1.GetCommitDiffRequest, v1.GetCommitDiffResponse]
-	listCommits            *connect.Client[v1.ListCommitsRequest, v1.ListCommitsResponse]
-	getWorkingChanges      *connect.Client[v1.GetWorkingChangesRequest, v1.GetWorkingChangesResponse]
-	subscribe              *connect.Client[v1.SubscribeRequest, v1.Event]
-	sendInput              *connect.Client[v1.SendInputRequest, v1.SendInputResponse]
-	answerQuestion         *connect.Client[v1.AnswerQuestionRequest, v1.AnswerQuestionResponse]
-	answerQuestions        *connect.Client[v1.AnswerQuestionsRequest, v1.AnswerQuestionsResponse]
-	interrupt              *connect.Client[v1.InterruptRequest, v1.InterruptResponse]
-	resume                 *connect.Client[v1.ResumeRequest, v1.ResumeResponse]
-	setPlanOnly            *connect.Client[v1.SetPlanOnlyRequest, v1.SetPlanOnlyResponse]
-	stopSession            *connect.Client[v1.StopSessionRequest, v1.StopSessionResponse]
-	resumeSession          *connect.Client[v1.ResumeSessionRequest, v1.ResumeSessionResponse]
-	forkSession            *connect.Client[v1.ForkSessionRequest, v1.ForkSessionResponse]
-	listProjects           *connect.Client[v1.ListProjectsRequest, v1.ListProjectsResponse]
-	addProject             *connect.Client[v1.AddProjectRequest, v1.AddProjectResponse]
-	removeProject          *connect.Client[v1.RemoveProjectRequest, v1.RemoveProjectResponse]
-	renameProject          *connect.Client[v1.RenameProjectRequest, v1.RenameProjectResponse]
-	setProjectSettings     *connect.Client[v1.SetProjectSettingsRequest, v1.SetProjectSettingsResponse]
-	listProjectNotices     *connect.Client[v1.ListProjectNoticesRequest, v1.ListProjectNoticesResponse]
-	postProjectNotice      *connect.Client[v1.PostProjectNoticeRequest, v1.PostProjectNoticeResponse]
-	clearProjectNotice     *connect.Client[v1.ClearProjectNoticeRequest, v1.ClearProjectNoticeResponse]
-	listDir                *connect.Client[v1.ListDirRequest, v1.ListDirResponse]
-	listFiles              *connect.Client[v1.ListFilesRequest, v1.ListFilesResponse]
-	readFile               *connect.Client[v1.ReadFileRequest, v1.ReadFileResponse]
-	getPublications        *connect.Client[v1.GetPublicationsRequest, v1.GetPublicationsResponse]
-	publishFile            *connect.Client[v1.PublishFileRequest, v1.PublishFileResponse]
-	unpublishFile          *connect.Client[v1.UnpublishFileRequest, v1.UnpublishFileResponse]
-	listModels             *connect.Client[v1.ListModelsRequest, v1.ListModelsResponse]
-	setRoleConfig          *connect.Client[v1.SetRoleConfigRequest, v1.SetRoleConfigResponse]
-	setThinking            *connect.Client[v1.SetThinkingRequest, v1.SetThinkingResponse]
-	setWorkImplementation  *connect.Client[v1.SetWorkImplementationRequest, v1.SetWorkImplementationResponse]
-	upsertModel            *connect.Client[v1.UpsertModelRequest, v1.UpsertModelResponse]
-	removeModel            *connect.Client[v1.RemoveModelRequest, v1.RemoveModelResponse]
-	getModelConfig         *connect.Client[v1.GetModelConfigRequest, v1.GetModelConfigResponse]
-	discoverModels         *connect.Client[v1.DiscoverModelsRequest, v1.DiscoverModelsResponse]
-	testModel              *connect.Client[v1.TestModelRequest, v1.TestModelResponse]
-	listReviewTiers        *connect.Client[v1.ListReviewTiersRequest, v1.ListReviewTiersResponse]
-	upsertReviewTier       *connect.Client[v1.UpsertReviewTierRequest, v1.UpsertReviewTierResponse]
-	removeReviewTier       *connect.Client[v1.RemoveReviewTierRequest, v1.RemoveReviewTierResponse]
-	setReviewDefault       *connect.Client[v1.SetReviewDefaultRequest, v1.SetReviewDefaultResponse]
-	listBacklog            *connect.Client[v1.ListBacklogRequest, v1.ListBacklogResponse]
-	getTask                *connect.Client[v1.GetTaskRequest, v1.GetTaskResponse]
-	updateTask             *connect.Client[v1.UpdateTaskRequest, v1.UpdateTaskResponse]
-	createTask             *connect.Client[v1.CreateTaskRequest, v1.CreateTaskResponse]
-	deleteTask             *connect.Client[v1.DeleteTaskRequest, v1.DeleteTaskResponse]
-	getBacklogGroom        *connect.Client[v1.GetBacklogGroomRequest, v1.GetBacklogGroomResponse]
-	listPlans              *connect.Client[v1.ListPlansRequest, v1.ListPlansResponse]
-	getPlan                *connect.Client[v1.GetPlanRequest, v1.GetPlanResponse]
-	getMemory              *connect.Client[v1.GetMemoryRequest, v1.GetMemoryResponse]
-	captureBacklogItem     *connect.Client[v1.CaptureBacklogItemRequest, v1.Event]
-	getUsage               *connect.Client[v1.GetUsageRequest, v1.GetUsageResponse]
-	getUsageHours          *connect.Client[v1.GetUsageHoursRequest, v1.GetUsageHoursResponse]
-	beginAnthropicLogin    *connect.Client[v1.BeginAnthropicLoginRequest, v1.BeginAnthropicLoginResponse]
-	completeAnthropicLogin *connect.Client[v1.CompleteAnthropicLoginRequest, v1.CompleteAnthropicLoginResponse]
-	cancelAnthropicLogin   *connect.Client[v1.CancelAnthropicLoginRequest, v1.CancelAnthropicLoginResponse]
-	beginOpenAILogin       *connect.Client[v1.BeginOpenAILoginRequest, v1.BeginOpenAILoginResponse]
-	completeOpenAILogin    *connect.Client[v1.CompleteOpenAILoginRequest, v1.CompleteOpenAILoginResponse]
-	cancelOpenAILogin      *connect.Client[v1.CancelOpenAILoginRequest, v1.CancelOpenAILoginResponse]
-	beginGoogleLogin       *connect.Client[v1.BeginGoogleLoginRequest, v1.BeginGoogleLoginResponse]
-	completeGoogleLogin    *connect.Client[v1.CompleteGoogleLoginRequest, v1.CompleteGoogleLoginResponse]
-	cancelGoogleLogin      *connect.Client[v1.CancelGoogleLoginRequest, v1.CancelGoogleLoginResponse]
-	getSubscriptionUsage   *connect.Client[v1.GetSubscriptionUsageRequest, v1.GetSubscriptionUsageResponse]
-	getBudget              *connect.Client[v1.GetBudgetRequest, v1.GetBudgetResponse]
-	notify                 *connect.Client[v1.NotifyRequest, v1.NotifyResponse]
-	getHealth              *connect.Client[v1.GetHealthRequest, v1.GetHealthResponse]
-	recordUiEvents         *connect.Client[v1.RecordUiEventsRequest, v1.RecordUiEventsResponse]
-	getUiAnalytics         *connect.Client[v1.GetUiAnalyticsRequest, v1.GetUiAnalyticsResponse]
-	startWorkLoop          *connect.Client[v1.StartWorkLoopRequest, v1.StartWorkLoopResponse]
-	resizeWorkLoop         *connect.Client[v1.ResizeWorkLoopRequest, v1.ResizeWorkLoopResponse]
-	stopWorkLoop           *connect.Client[v1.StopWorkLoopRequest, v1.StopWorkLoopResponse]
-	getWorkLoop            *connect.Client[v1.GetWorkLoopRequest, v1.GetWorkLoopResponse]
-	getWorkLoopPreflight   *connect.Client[v1.GetWorkLoopPreflightRequest, v1.GetWorkLoopPreflightResponse]
-	spawnWorkstream        *connect.Client[v1.SpawnWorkstreamRequest, v1.SpawnWorkstreamResponse]
-	listWorkstreams        *connect.Client[v1.ListWorkstreamsRequest, v1.ListWorkstreamsResponse]
-	previewMerge           *connect.Client[v1.PreviewMergeRequest, v1.PreviewMergeResponse]
-	mergeWorkstream        *connect.Client[v1.MergeWorkstreamRequest, v1.MergeWorkstreamResponse]
-	discardWorkstream      *connect.Client[v1.DiscardWorkstreamRequest, v1.DiscardWorkstreamResponse]
-	retryIntegration       *connect.Client[v1.RetryIntegrationRequest, v1.RetryIntegrationResponse]
-	listWatches            *connect.Client[v1.ListWatchesRequest, v1.ListWatchesResponse]
-	getWatch               *connect.Client[v1.GetWatchRequest, v1.GetWatchResponse]
-	createWatch            *connect.Client[v1.CreateWatchRequest, v1.CreateWatchResponse]
-	updateWatch            *connect.Client[v1.UpdateWatchRequest, v1.UpdateWatchResponse]
-	deleteWatch            *connect.Client[v1.DeleteWatchRequest, v1.DeleteWatchResponse]
-	setWatchPaused         *connect.Client[v1.SetWatchPausedRequest, v1.SetWatchPausedResponse]
-	runWatchNow            *connect.Client[v1.RunWatchNowRequest, v1.RunWatchNowResponse]
+	listModes                 *connect.Client[v1.ListModesRequest, v1.ListModesResponse]
+	startSession              *connect.Client[v1.StartSessionRequest, v1.StartSessionResponse]
+	listSessions              *connect.Client[v1.ListSessionsRequest, v1.ListSessionsResponse]
+	listSessionHistory        *connect.Client[v1.ListSessionHistoryRequest, v1.ListSessionHistoryResponse]
+	searchSessions            *connect.Client[v1.SearchSessionsRequest, v1.SearchSessionsResponse]
+	listHomeSessions          *connect.Client[v1.ListHomeSessionsRequest, v1.ListHomeSessionsResponse]
+	setSessionFollowUp        *connect.Client[v1.SetSessionFollowUpRequest, v1.SetSessionFollowUpResponse]
+	markSessionsRead          *connect.Client[v1.MarkSessionsReadRequest, v1.MarkSessionsReadResponse]
+	getQuickReplies           *connect.Client[v1.GetQuickRepliesRequest, v1.GetQuickRepliesResponse]
+	setQuickReplies           *connect.Client[v1.SetQuickRepliesRequest, v1.SetQuickRepliesResponse]
+	getSessionTranscript      *connect.Client[v1.GetSessionTranscriptRequest, v1.GetSessionTranscriptResponse]
+	getSessionView            *connect.Client[v1.GetSessionViewRequest, v1.GetSessionViewResponse]
+	getSessionViewPage        *connect.Client[v1.GetSessionViewPageRequest, v1.GetSessionViewPageResponse]
+	getSessionViewDetail      *connect.Client[v1.GetSessionViewDetailRequest, v1.GetSessionViewDetailResponse]
+	subscribeSessionView      *connect.Client[v1.SubscribeSessionViewRequest, v1.SessionViewUpdate]
+	getSessionActivity        *connect.Client[v1.GetSessionActivityRequest, v1.GetSessionActivityResponse]
+	getJobOutput              *connect.Client[v1.GetJobOutputRequest, v1.GetJobOutputResponse]
+	getActivitySteps          *connect.Client[v1.GetActivityStepsRequest, v1.GetActivityStepsResponse]
+	getSessionAttachment      *connect.Client[v1.GetSessionAttachmentRequest, v1.GetSessionAttachmentResponse]
+	getCommitDiff             *connect.Client[v1.GetCommitDiffRequest, v1.GetCommitDiffResponse]
+	listCommits               *connect.Client[v1.ListCommitsRequest, v1.ListCommitsResponse]
+	getWorkingChanges         *connect.Client[v1.GetWorkingChangesRequest, v1.GetWorkingChangesResponse]
+	subscribe                 *connect.Client[v1.SubscribeRequest, v1.Event]
+	sendInput                 *connect.Client[v1.SendInputRequest, v1.SendInputResponse]
+	answerQuestion            *connect.Client[v1.AnswerQuestionRequest, v1.AnswerQuestionResponse]
+	answerQuestions           *connect.Client[v1.AnswerQuestionsRequest, v1.AnswerQuestionsResponse]
+	interrupt                 *connect.Client[v1.InterruptRequest, v1.InterruptResponse]
+	resume                    *connect.Client[v1.ResumeRequest, v1.ResumeResponse]
+	setPlanOnly               *connect.Client[v1.SetPlanOnlyRequest, v1.SetPlanOnlyResponse]
+	stopSession               *connect.Client[v1.StopSessionRequest, v1.StopSessionResponse]
+	resumeSession             *connect.Client[v1.ResumeSessionRequest, v1.ResumeSessionResponse]
+	forkSession               *connect.Client[v1.ForkSessionRequest, v1.ForkSessionResponse]
+	listProjects              *connect.Client[v1.ListProjectsRequest, v1.ListProjectsResponse]
+	addProject                *connect.Client[v1.AddProjectRequest, v1.AddProjectResponse]
+	removeProject             *connect.Client[v1.RemoveProjectRequest, v1.RemoveProjectResponse]
+	renameProject             *connect.Client[v1.RenameProjectRequest, v1.RenameProjectResponse]
+	setProjectSettings        *connect.Client[v1.SetProjectSettingsRequest, v1.SetProjectSettingsResponse]
+	listProjectNotices        *connect.Client[v1.ListProjectNoticesRequest, v1.ListProjectNoticesResponse]
+	postProjectNotice         *connect.Client[v1.PostProjectNoticeRequest, v1.PostProjectNoticeResponse]
+	clearProjectNotice        *connect.Client[v1.ClearProjectNoticeRequest, v1.ClearProjectNoticeResponse]
+	listDir                   *connect.Client[v1.ListDirRequest, v1.ListDirResponse]
+	listFiles                 *connect.Client[v1.ListFilesRequest, v1.ListFilesResponse]
+	readFile                  *connect.Client[v1.ReadFileRequest, v1.ReadFileResponse]
+	getPublications           *connect.Client[v1.GetPublicationsRequest, v1.GetPublicationsResponse]
+	publishFile               *connect.Client[v1.PublishFileRequest, v1.PublishFileResponse]
+	unpublishFile             *connect.Client[v1.UnpublishFileRequest, v1.UnpublishFileResponse]
+	listModels                *connect.Client[v1.ListModelsRequest, v1.ListModelsResponse]
+	setRoleConfig             *connect.Client[v1.SetRoleConfigRequest, v1.SetRoleConfigResponse]
+	setThinking               *connect.Client[v1.SetThinkingRequest, v1.SetThinkingResponse]
+	setWorkImplementation     *connect.Client[v1.SetWorkImplementationRequest, v1.SetWorkImplementationResponse]
+	upsertModel               *connect.Client[v1.UpsertModelRequest, v1.UpsertModelResponse]
+	removeModel               *connect.Client[v1.RemoveModelRequest, v1.RemoveModelResponse]
+	getModelConfig            *connect.Client[v1.GetModelConfigRequest, v1.GetModelConfigResponse]
+	discoverModels            *connect.Client[v1.DiscoverModelsRequest, v1.DiscoverModelsResponse]
+	testModel                 *connect.Client[v1.TestModelRequest, v1.TestModelResponse]
+	listReviewTiers           *connect.Client[v1.ListReviewTiersRequest, v1.ListReviewTiersResponse]
+	upsertReviewTier          *connect.Client[v1.UpsertReviewTierRequest, v1.UpsertReviewTierResponse]
+	removeReviewTier          *connect.Client[v1.RemoveReviewTierRequest, v1.RemoveReviewTierResponse]
+	setReviewDefault          *connect.Client[v1.SetReviewDefaultRequest, v1.SetReviewDefaultResponse]
+	listBacklog               *connect.Client[v1.ListBacklogRequest, v1.ListBacklogResponse]
+	getTask                   *connect.Client[v1.GetTaskRequest, v1.GetTaskResponse]
+	updateTask                *connect.Client[v1.UpdateTaskRequest, v1.UpdateTaskResponse]
+	createTask                *connect.Client[v1.CreateTaskRequest, v1.CreateTaskResponse]
+	deleteTask                *connect.Client[v1.DeleteTaskRequest, v1.DeleteTaskResponse]
+	getBacklogGroom           *connect.Client[v1.GetBacklogGroomRequest, v1.GetBacklogGroomResponse]
+	listPlans                 *connect.Client[v1.ListPlansRequest, v1.ListPlansResponse]
+	getPlan                   *connect.Client[v1.GetPlanRequest, v1.GetPlanResponse]
+	getMemory                 *connect.Client[v1.GetMemoryRequest, v1.GetMemoryResponse]
+	captureBacklogItem        *connect.Client[v1.CaptureBacklogItemRequest, v1.Event]
+	getUsage                  *connect.Client[v1.GetUsageRequest, v1.GetUsageResponse]
+	getUsageHours             *connect.Client[v1.GetUsageHoursRequest, v1.GetUsageHoursResponse]
+	beginAnthropicLogin       *connect.Client[v1.BeginAnthropicLoginRequest, v1.BeginAnthropicLoginResponse]
+	completeAnthropicLogin    *connect.Client[v1.CompleteAnthropicLoginRequest, v1.CompleteAnthropicLoginResponse]
+	cancelAnthropicLogin      *connect.Client[v1.CancelAnthropicLoginRequest, v1.CancelAnthropicLoginResponse]
+	beginOpenAILogin          *connect.Client[v1.BeginOpenAILoginRequest, v1.BeginOpenAILoginResponse]
+	completeOpenAILogin       *connect.Client[v1.CompleteOpenAILoginRequest, v1.CompleteOpenAILoginResponse]
+	cancelOpenAILogin         *connect.Client[v1.CancelOpenAILoginRequest, v1.CancelOpenAILoginResponse]
+	beginGoogleLogin          *connect.Client[v1.BeginGoogleLoginRequest, v1.BeginGoogleLoginResponse]
+	completeGoogleLogin       *connect.Client[v1.CompleteGoogleLoginRequest, v1.CompleteGoogleLoginResponse]
+	cancelGoogleLogin         *connect.Client[v1.CancelGoogleLoginRequest, v1.CancelGoogleLoginResponse]
+	getSubscriptionUsage      *connect.Client[v1.GetSubscriptionUsageRequest, v1.GetSubscriptionUsageResponse]
+	listSubscriptionAccounts  *connect.Client[v1.ListSubscriptionAccountsRequest, v1.ListSubscriptionAccountsResponse]
+	updateSubscriptionAccount *connect.Client[v1.UpdateSubscriptionAccountRequest, v1.UpdateSubscriptionAccountResponse]
+	removeSubscriptionAccount *connect.Client[v1.RemoveSubscriptionAccountRequest, v1.RemoveSubscriptionAccountResponse]
+	getBudget                 *connect.Client[v1.GetBudgetRequest, v1.GetBudgetResponse]
+	notify                    *connect.Client[v1.NotifyRequest, v1.NotifyResponse]
+	getHealth                 *connect.Client[v1.GetHealthRequest, v1.GetHealthResponse]
+	recordUiEvents            *connect.Client[v1.RecordUiEventsRequest, v1.RecordUiEventsResponse]
+	getUiAnalytics            *connect.Client[v1.GetUiAnalyticsRequest, v1.GetUiAnalyticsResponse]
+	startWorkLoop             *connect.Client[v1.StartWorkLoopRequest, v1.StartWorkLoopResponse]
+	resizeWorkLoop            *connect.Client[v1.ResizeWorkLoopRequest, v1.ResizeWorkLoopResponse]
+	stopWorkLoop              *connect.Client[v1.StopWorkLoopRequest, v1.StopWorkLoopResponse]
+	getWorkLoop               *connect.Client[v1.GetWorkLoopRequest, v1.GetWorkLoopResponse]
+	getWorkLoopPreflight      *connect.Client[v1.GetWorkLoopPreflightRequest, v1.GetWorkLoopPreflightResponse]
+	spawnWorkstream           *connect.Client[v1.SpawnWorkstreamRequest, v1.SpawnWorkstreamResponse]
+	listWorkstreams           *connect.Client[v1.ListWorkstreamsRequest, v1.ListWorkstreamsResponse]
+	previewMerge              *connect.Client[v1.PreviewMergeRequest, v1.PreviewMergeResponse]
+	mergeWorkstream           *connect.Client[v1.MergeWorkstreamRequest, v1.MergeWorkstreamResponse]
+	discardWorkstream         *connect.Client[v1.DiscardWorkstreamRequest, v1.DiscardWorkstreamResponse]
+	retryIntegration          *connect.Client[v1.RetryIntegrationRequest, v1.RetryIntegrationResponse]
+	listWatches               *connect.Client[v1.ListWatchesRequest, v1.ListWatchesResponse]
+	getWatch                  *connect.Client[v1.GetWatchRequest, v1.GetWatchResponse]
+	createWatch               *connect.Client[v1.CreateWatchRequest, v1.CreateWatchResponse]
+	updateWatch               *connect.Client[v1.UpdateWatchRequest, v1.UpdateWatchResponse]
+	deleteWatch               *connect.Client[v1.DeleteWatchRequest, v1.DeleteWatchResponse]
+	setWatchPaused            *connect.Client[v1.SetWatchPausedRequest, v1.SetWatchPausedResponse]
+	runWatchNow               *connect.Client[v1.RunWatchNowRequest, v1.RunWatchNowResponse]
 }
 
 // ListModes calls ycc.v1.SessionService.ListModes.
@@ -1696,6 +1730,21 @@ func (c *sessionServiceClient) GetSubscriptionUsage(ctx context.Context, req *co
 	return c.getSubscriptionUsage.CallUnary(ctx, req)
 }
 
+// ListSubscriptionAccounts calls ycc.v1.SessionService.ListSubscriptionAccounts.
+func (c *sessionServiceClient) ListSubscriptionAccounts(ctx context.Context, req *connect.Request[v1.ListSubscriptionAccountsRequest]) (*connect.Response[v1.ListSubscriptionAccountsResponse], error) {
+	return c.listSubscriptionAccounts.CallUnary(ctx, req)
+}
+
+// UpdateSubscriptionAccount calls ycc.v1.SessionService.UpdateSubscriptionAccount.
+func (c *sessionServiceClient) UpdateSubscriptionAccount(ctx context.Context, req *connect.Request[v1.UpdateSubscriptionAccountRequest]) (*connect.Response[v1.UpdateSubscriptionAccountResponse], error) {
+	return c.updateSubscriptionAccount.CallUnary(ctx, req)
+}
+
+// RemoveSubscriptionAccount calls ycc.v1.SessionService.RemoveSubscriptionAccount.
+func (c *sessionServiceClient) RemoveSubscriptionAccount(ctx context.Context, req *connect.Request[v1.RemoveSubscriptionAccountRequest]) (*connect.Response[v1.RemoveSubscriptionAccountResponse], error) {
+	return c.removeSubscriptionAccount.CallUnary(ctx, req)
+}
+
 // GetBudget calls ycc.v1.SessionService.GetBudget.
 func (c *sessionServiceClient) GetBudget(ctx context.Context, req *connect.Request[v1.GetBudgetRequest]) (*connect.Response[v1.GetBudgetResponse], error) {
 	return c.getBudget.CallUnary(ctx, req)
@@ -1973,6 +2022,10 @@ type SessionServiceHandler interface {
 	CancelGoogleLogin(context.Context, *connect.Request[v1.CancelGoogleLoginRequest]) (*connect.Response[v1.CancelGoogleLoginResponse], error)
 	// Best-effort provider-side subscription allowance.
 	GetSubscriptionUsage(context.Context, *connect.Request[v1.GetSubscriptionUsageRequest]) (*connect.Response[v1.GetSubscriptionUsageResponse], error)
+	// Subscription account management; credentials never cross the wire.
+	ListSubscriptionAccounts(context.Context, *connect.Request[v1.ListSubscriptionAccountsRequest]) (*connect.Response[v1.ListSubscriptionAccountsResponse], error)
+	UpdateSubscriptionAccount(context.Context, *connect.Request[v1.UpdateSubscriptionAccountRequest]) (*connect.Response[v1.UpdateSubscriptionAccountResponse], error)
+	RemoveSubscriptionAccount(context.Context, *connect.Request[v1.RemoveSubscriptionAccountRequest]) (*connect.Response[v1.RemoveSubscriptionAccountResponse], error)
 	// Spend guard: return the configured budget caps so the
 	// TUI work-loop driver can enforce the per-loop-run cap client-side.
 	GetBudget(context.Context, *connect.Request[v1.GetBudgetRequest]) (*connect.Response[v1.GetBudgetResponse], error)
@@ -2510,6 +2563,24 @@ func NewSessionServiceHandler(svc SessionServiceHandler, opts ...connect.Handler
 		connect.WithSchema(sessionServiceMethods.ByName("GetSubscriptionUsage")),
 		connect.WithHandlerOptions(opts...),
 	)
+	sessionServiceListSubscriptionAccountsHandler := connect.NewUnaryHandler(
+		SessionServiceListSubscriptionAccountsProcedure,
+		svc.ListSubscriptionAccounts,
+		connect.WithSchema(sessionServiceMethods.ByName("ListSubscriptionAccounts")),
+		connect.WithHandlerOptions(opts...),
+	)
+	sessionServiceUpdateSubscriptionAccountHandler := connect.NewUnaryHandler(
+		SessionServiceUpdateSubscriptionAccountProcedure,
+		svc.UpdateSubscriptionAccount,
+		connect.WithSchema(sessionServiceMethods.ByName("UpdateSubscriptionAccount")),
+		connect.WithHandlerOptions(opts...),
+	)
+	sessionServiceRemoveSubscriptionAccountHandler := connect.NewUnaryHandler(
+		SessionServiceRemoveSubscriptionAccountProcedure,
+		svc.RemoveSubscriptionAccount,
+		connect.WithSchema(sessionServiceMethods.ByName("RemoveSubscriptionAccount")),
+		connect.WithHandlerOptions(opts...),
+	)
 	sessionServiceGetBudgetHandler := connect.NewUnaryHandler(
 		SessionServiceGetBudgetProcedure,
 		svc.GetBudget,
@@ -2812,6 +2883,12 @@ func NewSessionServiceHandler(svc SessionServiceHandler, opts ...connect.Handler
 			sessionServiceCancelGoogleLoginHandler.ServeHTTP(w, r)
 		case SessionServiceGetSubscriptionUsageProcedure:
 			sessionServiceGetSubscriptionUsageHandler.ServeHTTP(w, r)
+		case SessionServiceListSubscriptionAccountsProcedure:
+			sessionServiceListSubscriptionAccountsHandler.ServeHTTP(w, r)
+		case SessionServiceUpdateSubscriptionAccountProcedure:
+			sessionServiceUpdateSubscriptionAccountHandler.ServeHTTP(w, r)
+		case SessionServiceRemoveSubscriptionAccountProcedure:
+			sessionServiceRemoveSubscriptionAccountHandler.ServeHTTP(w, r)
 		case SessionServiceGetBudgetProcedure:
 			sessionServiceGetBudgetHandler.ServeHTTP(w, r)
 		case SessionServiceNotifyProcedure:
@@ -3189,6 +3266,18 @@ func (UnimplementedSessionServiceHandler) CancelGoogleLogin(context.Context, *co
 
 func (UnimplementedSessionServiceHandler) GetSubscriptionUsage(context.Context, *connect.Request[v1.GetSubscriptionUsageRequest]) (*connect.Response[v1.GetSubscriptionUsageResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ycc.v1.SessionService.GetSubscriptionUsage is not implemented"))
+}
+
+func (UnimplementedSessionServiceHandler) ListSubscriptionAccounts(context.Context, *connect.Request[v1.ListSubscriptionAccountsRequest]) (*connect.Response[v1.ListSubscriptionAccountsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ycc.v1.SessionService.ListSubscriptionAccounts is not implemented"))
+}
+
+func (UnimplementedSessionServiceHandler) UpdateSubscriptionAccount(context.Context, *connect.Request[v1.UpdateSubscriptionAccountRequest]) (*connect.Response[v1.UpdateSubscriptionAccountResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ycc.v1.SessionService.UpdateSubscriptionAccount is not implemented"))
+}
+
+func (UnimplementedSessionServiceHandler) RemoveSubscriptionAccount(context.Context, *connect.Request[v1.RemoveSubscriptionAccountRequest]) (*connect.Response[v1.RemoveSubscriptionAccountResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ycc.v1.SessionService.RemoveSubscriptionAccount is not implemented"))
 }
 
 func (UnimplementedSessionServiceHandler) GetBudget(context.Context, *connect.Request[v1.GetBudgetRequest]) (*connect.Response[v1.GetBudgetResponse], error) {

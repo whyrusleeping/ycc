@@ -440,6 +440,43 @@ export function accountBadge(a: SubscriptionUsageAccount): { label: string; tone
   return { label: s, tone: s === "stale" ? "warn" : "muted" };
 }
 
+/** "Anthropic · Work" for a named account; the provider alone for its default account. */
+export function accountTitle(a: SubscriptionUsageAccount): string {
+  const provider = capitalize(a.provider);
+  const name = a.label.trim() || (a.accountId && a.accountId !== "default" ? a.accountId : "");
+  return name ? `${provider} · ${name}` : provider;
+}
+
+const POOL_BADGES: Record<string, { label: string; tone: "warn" | "error" | "muted" }> = {
+  soft_limit: { label: "at soft cap", tone: "warn" },
+  hard_limit: { label: "at hard cap", tone: "error" },
+  cooldown: { label: "cooldown", tone: "warn" },
+  auth_failed: { label: "needs reconnect", tone: "error" },
+  disabled: { label: "disabled", tone: "muted" },
+  no_credentials: { label: "not signed in", tone: "warn" },
+};
+
+/** The account's routing badge (none while it takes sessions normally). */
+export function poolBadge(a: SubscriptionUsageAccount): { label: string; tone: "warn" | "error" | "muted" } | null {
+  return POOL_BADGES[a.poolStatus] ?? null;
+}
+
+/** Whether a window is a 7-day allowance, which the account's caps measure. */
+export function isSevenDayWindow(w: SubscriptionUsageWindow): boolean {
+  return w.id.startsWith("seven_day") || Number(w.windowSeconds) >= 6 * 86400;
+}
+
+/** Where the account's soft and hard caps fall on a 7-day window's gauge (0 = no mark). */
+export function capMarks(a: SubscriptionUsageAccount, w: SubscriptionUsageWindow): { soft: number; hard: number; legend: string } | null {
+  if (!isSevenDayWindow(w)) return null;
+  const at = (v: number) => (Number.isFinite(v) && v > 0 ? Math.min(100, v) : 0);
+  const soft = at(a.softLimit);
+  const hard = at(a.hardLimit);
+  if (!soft && !hard) return null;
+  const legend = [soft ? `soft ${soft}%` : "", hard ? `hard ${hard}%` : ""].filter(Boolean).join(" · ");
+  return { soft, hard, legend };
+}
+
 // ---- Budget (spend guard) ----------------------------------------------------
 
 export function costCap(cost: number): string {

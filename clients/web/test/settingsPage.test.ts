@@ -45,6 +45,7 @@ import {
   validLoginStart,
   validOpenAILoginStart,
 } from "../src/features/settings/anthropic";
+import { accountName, draftLimits, limitsDirty, limitsProblem, parseLimit, poolStatus } from "../src/features/settings/subscriptions";
 
 const draft = (o: Partial<ModelDraft>): ModelDraft => ({ ...emptyDraft(), name: "stub3", backend: "openai", modelId: "stub-model-3", keyEnv: "YCC_E2E_KEY", ...o });
 
@@ -296,5 +297,35 @@ describe("Anthropic login", () => {
     expect(loopNeedsAnthropicReconnect(loop, true)).toBe(true);
     expect(loopNeedsAnthropicReconnect(loop, false)).toBe(false);
     expect(loopNeedsAnthropicReconnect(create(WorkLoopInfoSchema, { outcome: "Completed 2 tasks" }), true)).toBe(false);
+  });
+});
+
+describe("Claude account limits", () => {
+  const stored = { softLimit: 80, hardLimit: 0 };
+
+  it("edits limits as text where empty or 0 is off", () => {
+    expect(draftLimits(stored)).toEqual({ soft: "80", hard: "" });
+    expect(limitsDirty({ soft: "80", hard: "" }, stored)).toBe(false);
+    expect(limitsDirty({ soft: "80", hard: "0" }, stored)).toBe(false);
+    expect(limitsDirty({ soft: "", hard: "" }, stored)).toBe(true);
+    expect(parseLimit(" 92.5 ")).toBe(92.5);
+    expect(parseLimit("101")).toBeNull();
+    expect(parseLimit("-1")).toBeNull();
+    expect(parseLimit("8e1")).toBeNull();
+  });
+
+  it("keeps the soft cap at or below the hard cap", () => {
+    expect(limitsProblem({ soft: "80", hard: "95" })).toBeNull();
+    expect(limitsProblem({ soft: "95", hard: "95" })).toBeNull();
+    expect(limitsProblem({ soft: "96", hard: "95" })).toMatch(/soft cap/);
+    expect(limitsProblem({ soft: "96", hard: "" })).toBeNull();
+    expect(limitsProblem({ soft: "abc", hard: "" })).toMatch(/0 to 100/);
+  });
+
+  it("names accounts and their pool status", () => {
+    expect(accountName({ id: "work", label: "" })).toBe("work");
+    expect(accountName({ id: "work", label: "Work Max" })).toBe("Work Max");
+    expect(poolStatus("auth_failed")).toEqual({ label: "needs reconnect", tone: "error" });
+    expect(poolStatus("hard_limit").label).toBe("hard cap");
   });
 });

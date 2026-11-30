@@ -197,7 +197,9 @@ func (a *poolAccount) acquire(ctx context.Context, exclude map[string]bool) (acc
 		if ctx.Err() != nil {
 			break
 		}
-		a.r.recordAuthFailure(id, err.Error())
+		// The status shown to clients is categorical: token errors can carry
+		// provider response text and local paths. The turn still gets err.
+		a.r.recordAuthFailure(id, "the stored login could not provide an access token; reconnect the account")
 		if tokenErr == nil {
 			tokenErr = err
 		}
@@ -307,6 +309,36 @@ func (r *Registry) SubscriptionAccountStatus(provider, id string) subpool.Accoun
 		r.retryAuthFailures()
 	}
 	return r.SubscriptionPool().Status(provider, id)
+}
+
+// ClearSubscriptionAccountState returns an account to rotation after a
+// re-enable: it forgets the account's auth failure and cooldown and makes its
+// next usage report fetch afresh, keeping the last snapshot for display.
+func (r *Registry) ClearSubscriptionAccountState(provider, id string) {
+	if usage := r.clearAccountState(provider, id); usage != nil {
+		usage.Invalidate(provider, id)
+	}
+}
+
+// ForgetSubscriptionAccountState is ClearSubscriptionAccountState for an
+// account whose login was removed or replaced: its cached usage, which may
+// belong to another login, is dropped too.
+func (r *Registry) ForgetSubscriptionAccountState(provider, id string) {
+	if usage := r.clearAccountState(provider, id); usage != nil {
+		usage.Forget(provider, id)
+	}
+}
+
+// clearAccountState forgets an account's routing failures and returns the
+// usage service, if any.
+func (r *Registry) clearAccountState(provider, id string) *subusage.Service {
+	r.subMu.Lock()
+	defer r.subMu.Unlock()
+	r.poolLocked().ClearAccountState(provider, id)
+	if provider == anthropicProvider {
+		delete(r.authFailures, id)
+	}
+	return r.subUsage
 }
 
 // usageObserver passes every model response's rate-limit headers, rejections

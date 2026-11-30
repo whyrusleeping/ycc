@@ -6935,6 +6935,7 @@ th[aria-sort="descending"] .sort-btn {
 .sub-head {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -6957,6 +6958,32 @@ th[aria-sort="descending"] .sort-btn {
 
 .sub-window.tone-over .gauge-fill {
   background: var(--error);
+}
+
+/* An account's 7-day soft and hard caps on its gauge. */
+.gauge-mark.soft,
+.gauge-mark.hard {
+  transform: translateX(-1px);
+  box-shadow: 0 0 0 1px var(--bg);
+}
+
+.gauge-mark.soft {
+  background: var(--warn);
+}
+
+.gauge-mark.hard {
+  background: var(--error);
+}
+
+.sub-window-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sub-caps {
+  margin-left: auto;
+  font-family: var(--mono);
 }
 
 .usage-controls {
@@ -7455,6 +7482,65 @@ button.chip-x {
 
 .settings-sub .settings-line + .settings-line {
   margin-top: 10px;
+}
+
+/* Claude accounts under the Claude subscription line. */
+.claude-accounts {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+
+.claude-accounts + .settings-line,
+.claude-accounts + .settings-error + .settings-line {
+  margin-top: 14px;
+}
+
+.claude-account {
+  padding: 8px 0 8px 12px;
+  border-left: 2px solid var(--border);
+}
+
+.claude-account + .claude-account {
+  margin-top: 6px;
+}
+
+.claude-account-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.claude-account-head > div:first-child {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.claude-account-actions {
+  display: flex;
+  gap: 4px;
+}
+
+.claude-limits {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+.claude-limits .field.claude-limit {
+  width: 6em;
+}
+
+.claude-account > .warn,
+.claude-account > .settings-error {
+  margin: 4px 0 0;
 }
 
 .settings-more summary {

@@ -19,6 +19,8 @@ func (staticSubUsage) Fetch(context.Context, string) (subusage.Account, error) {
 }
 
 func TestGetSubscriptionUsageGroupsOAuthModelsAndExposesNoCredentials(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
 	reg := config.NewRegistry(&config.Config{
 		Models: map[string]config.Model{
 			"claude-a": {Backend: "anthropic", Model: "claude-a", Auth: "oauth"},

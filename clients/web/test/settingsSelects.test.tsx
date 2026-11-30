@@ -31,6 +31,8 @@ vi.mock("../src/api/queries", () => ({
   useBudget: () => ({ isPending: true }),
   useQuickReplies: () => ({ isPending: true }),
   useProjects: () => ({ isPending: true }),
+  useSubscriptionAccounts: () => ({ isPending: true }),
+  invalidateSubscriptions: vi.fn(),
 }));
 vi.mock("../src/features/session/useSession", () => ({
   useSessionController: () => ({}),

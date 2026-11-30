@@ -15,7 +15,9 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/whyrusleeping/ycc/internal/anthropicauth"
+	"github.com/whyrusleeping/ycc/internal/config"
 	"github.com/whyrusleeping/ycc/internal/secrets"
+	"github.com/whyrusleeping/ycc/internal/session"
 	v1 "github.com/whyrusleeping/ycc/proto/ycc/v1"
 	"github.com/whyrusleeping/ycc/proto/ycc/v1/yccv1connect"
 )
@@ -297,5 +299,112 @@ func TestAnthropicLoginRPCsRequireDaemonAuth(t *testing.T) {
 	res, err := client.BeginAnthropicLogin(ctx, req)
 	if err != nil || res.Msg.AttemptId == "" {
 		t.Fatalf("authenticated begin: %v", err)
+	}
+}
+
+func TestAnthropicLoginAddsAndReconnectsNamedAccounts(t *testing.T) {
+	loginTestProvider(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"access_token":"work-access","refresh_token":"work-refresh","expires_in":3600,"account":{"email_address":"me@example.com","uuid":"uuid-1"}}`))
+	})
+	if err := anthropicauth.Save(&anthropicauth.Credentials{AccessToken: "personal", RefreshToken: "personal", AccountUUID: "uuid-1"}); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "ycc.toml")
+	reg := config.NewRegistry(&config.Config{
+		Models: map[string]config.Model{"claude": {Backend: "anthropic", Model: "claude-a", Auth: "oauth"}},
+		Roles:  config.Roles{Coordinator: "claude", Implementer: "claude"},
+	})
+	reg.SetPath(path)
+	s := New(session.NewManager(reg, t.TempDir()))
+	login := func(req *v1.BeginAnthropicLoginRequest) *v1.CompleteAnthropicLoginResponse {
+		t.Helper()
+		begin, err := s.BeginAnthropicLogin(context.Background(), connect.NewRequest(req))
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := s.CompleteAnthropicLogin(context.Background(), connect.NewRequest(&v1.CompleteAnthropicLoginRequest{AttemptId: begin.Msg.AttemptId, Code: loginCode(t, begin.Msg)}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.Msg
+	}
+
+	added := login(&v1.BeginAnthropicLoginRequest{AddAccount: true, Label: "Work Max"})
+	if added.AccountId != "work-max" || added.Label != "Work Max" || added.Email != "me@example.com" || !strings.Contains(added.Warning, `"default"`) {
+		t.Fatalf("added = %+v", added)
+	}
+	if creds, ok := anthropicauth.LoadAccount("work-max"); !ok || creds.AccessToken != "work-access" {
+		t.Fatal("named login not saved under its account")
+	}
+	if creds, ok := anthropicauth.Load(); !ok || creds.AccessToken != "personal" {
+		t.Fatal("adding an account replaced the default login")
+	}
+
+	// A reconnect keeps the label and bounds chosen since.
+	if err := reg.UpsertSubscriptionAccount("anthropic", "work-max", config.SubscriptionAccount{Label: "Work Max", SoftLimit: 70, HardLimit: 90}); err != nil {
+		t.Fatal(err)
+	}
+	again := login(&v1.BeginAnthropicLoginRequest{AccountId: "work-max"})
+	if again.AccountId != "work-max" || again.Label != "Work Max" {
+		t.Fatalf("reconnect = %+v", again)
+	}
+	saved, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := saved.Subscriptions["anthropic"]["work-max"]; got != (config.SubscriptionAccount{Label: "Work Max", SoftLimit: 70, HardLimit: 90}) {
+		t.Fatalf("persisted account = %+v", got)
+	}
+
+	if _, err := s.BeginAnthropicLogin(context.Background(), connect.NewRequest(&v1.BeginAnthropicLoginRequest{AccountId: "Not A Slug"})); connect.CodeOf(err) != connect.CodeInvalidArgument {
+		t.Fatalf("bad account id: %v", err)
+	}
+}
+
+// A new account's id is derived while the login state is held, so an account
+// saved by a completion that finishes first is never reused.
+func TestAnthropicLoginAddAccountSeesAccountSavedMeanwhile(t *testing.T) {
+	loginTestProvider(t, func(w http.ResponseWriter, r *http.Request) {})
+	s := New(nil)
+	s.anthropicLogin.mu.Lock()
+	begun := make(chan *v1.BeginAnthropicLoginResponse, 1)
+	go func() {
+		res, err := s.BeginAnthropicLogin(context.Background(), connect.NewRequest(&v1.BeginAnthropicLoginRequest{AddAccount: true, Label: "Work"}))
+		if err != nil {
+			t.Error(err)
+			begun <- nil
+			return
+		}
+		begun <- res.Msg
+	}()
+	// Let the begin run up to the lock, then save "work" as a completion
+	// holding the state would.
+	time.Sleep(50 * time.Millisecond)
+	if err := anthropicauth.SaveAccount("work", &anthropicauth.Credentials{AccessToken: "a", RefreshToken: "r"}); err != nil {
+		t.Fatal(err)
+	}
+	s.anthropicLogin.mu.Unlock()
+	if <-begun == nil {
+		t.FailNow()
+	}
+	if got := s.anthropicLogin.pending.accountID; got != "work-2" {
+		t.Fatalf("new account id = %q, want work-2", got)
+	}
+}
+
+func TestUniqueAccountID(t *testing.T) {
+	taken := map[string]bool{"default": true, "work": true, "work-2": true, "acct": true}
+	for label, want := range map[string]string{
+		"Personal 2":            "personal-2",
+		"  Work ":               "work-3",
+		"Default":               "default-2",
+		"":                      "acct-2",
+		"émoji ✨ only":          "moji-only",
+		strings.Repeat("a", 40): strings.Repeat("a", 28),
+	} {
+		got := uniqueAccountID(label, taken)
+		if got != want || anthropicauth.ValidateAccountID(got) != nil {
+			t.Errorf("uniqueAccountID(%q) = %q, want %q", label, got, want)
+		}
 	}
 }

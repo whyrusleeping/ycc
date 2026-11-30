@@ -8,16 +8,19 @@ import { GetBudgetResponseSchema, SubscriptionUsageAccountSchema, SubscriptionUs
 import {
   DEFAULT_QUERY,
   accountBadge,
+  accountTitle,
   budgetRows,
   bucketSizeFor,
   buildHeatmap,
   buildTimeline,
+  capMarks,
   cellLabel,
   commas,
   costCell,
   headlineCost,
   mergePriceStatus,
   parseUsageQuery,
+  poolBadge,
   rangeError,
   resetText,
   resolveRange,
@@ -192,6 +195,26 @@ describe("subscription allowance and budget", () => {
     expect(windowTone(w(100))).toBe("over");
     expect(accountBadge(create(SubscriptionUsageAccountSchema, { state: "fresh" }))).toBeNull();
     expect(accountBadge(create(SubscriptionUsageAccountSchema, { state: "stale" }))).toEqual({ label: "stale", tone: "warn" });
+  });
+
+  it("names pooled accounts and marks their caps on 7-day windows only", () => {
+    const acct = (o: Record<string, unknown>) => create(SubscriptionUsageAccountSchema, { provider: "anthropic", ...o });
+    expect(accountTitle(acct({ accountId: "default" }))).toBe("Anthropic");
+    expect(accountTitle(acct({ accountId: "work" }))).toBe("Anthropic · work");
+    expect(accountTitle(acct({ accountId: "work", label: "Work Max" }))).toBe("Anthropic · Work Max");
+    expect(poolBadge(acct({ poolStatus: "active" }))).toBeNull();
+    expect(poolBadge(acct({ poolStatus: "soft_limit" }))).toEqual({ label: "at soft cap", tone: "warn" });
+    expect(poolBadge(acct({ poolStatus: "auth_failed" }))?.label).toBe("needs reconnect");
+
+    const capped = acct({ softLimit: 80, hardLimit: 95 });
+    const sevenDay = create(SubscriptionUsageWindowSchema, { id: "seven_day_opus" });
+    const weekly = create(SubscriptionUsageWindowSchema, { id: "secondary", windowSeconds: 7n * 86400n });
+    const fiveHour = create(SubscriptionUsageWindowSchema, { id: "five_hour", windowSeconds: 5n * 3600n });
+    expect(capMarks(capped, sevenDay)).toEqual({ soft: 80, hard: 95, legend: "soft 80% · hard 95%" });
+    expect(capMarks(capped, weekly)?.legend).toBe("soft 80% · hard 95%");
+    expect(capMarks(capped, fiveHour)).toBeNull();
+    expect(capMarks(acct({}), sevenDay)).toBeNull();
+    expect(capMarks(acct({ hardLimit: 90 }), sevenDay)).toEqual({ soft: 0, hard: 90, legend: "hard 90%" });
   });
 
   it("shows unlimited caps for zero", () => {

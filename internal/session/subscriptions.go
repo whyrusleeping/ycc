@@ -8,6 +8,7 @@ import (
 	"github.com/whyrusleeping/ycc/internal/config"
 	"github.com/whyrusleeping/ycc/internal/engine"
 	"github.com/whyrusleeping/ycc/internal/event"
+	"github.com/whyrusleeping/ycc/internal/subpool"
 	"github.com/whyrusleeping/ycc/internal/subusage"
 )
 
@@ -201,3 +202,40 @@ func (m *Manager) SubscriptionActive(provider string) bool {
 // SubscriptionUsage returns the registry's shared subscription usage service,
 // or nil when none is set.
 func (m *Manager) SubscriptionUsage() *subusage.Service { return m.reg.SubscriptionUsage() }
+
+// SubscriptionAccounts lists provider's configured and logged-in accounts.
+func (m *Manager) SubscriptionAccounts(provider string) []config.SubscriptionAccountConfig {
+	return m.reg.SubscriptionAccounts(provider)
+}
+
+// GetSubscriptionAccount returns one merged account record.
+func (m *Manager) GetSubscriptionAccount(provider, id string) (config.SubscriptionAccountConfig, bool) {
+	return m.reg.GetSubscriptionAccount(provider, id)
+}
+
+// UpsertSubscriptionAccount stores and persists an account's settings.
+func (m *Manager) UpsertSubscriptionAccount(provider, id string, acct config.SubscriptionAccount) error {
+	return m.reg.UpsertSubscriptionAccount(provider, id, acct)
+}
+
+// RemoveSubscriptionAccount deletes an account's settings from ycc.toml.
+func (m *Manager) RemoveSubscriptionAccount(provider, id string) error {
+	return m.reg.RemoveSubscriptionAccount(provider, id)
+}
+
+// SubscriptionAccountStatus reports an account's routing state.
+func (m *Manager) SubscriptionAccountStatus(provider, id string) subpool.AccountStatus {
+	return m.reg.SubscriptionAccountStatus(provider, id)
+}
+
+// ClearSubscriptionAccountState returns an account to rotation and refetches
+// its usage.
+func (m *Manager) ClearSubscriptionAccountState(provider, id string) {
+	m.reg.ClearSubscriptionAccountState(provider, id)
+}
+
+// ForgetSubscriptionAccountState returns an account to rotation and drops its
+// cached usage, after its login was removed or replaced.
+func (m *Manager) ForgetSubscriptionAccountState(provider, id string) {
+	m.reg.ForgetSubscriptionAccountState(provider, id)
+}

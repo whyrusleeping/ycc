@@ -558,6 +558,16 @@ func (s *Service) Invalidate(provider, accountID string) {
 	delete(s.lastAttempt, accountKey{provider, normalizeAccount(accountID)})
 }
 
+// Forget drops everything cached for an account, its last snapshot included,
+// so a removed or newly logged-in account never shows another login's usage.
+func (s *Service) Forget(provider, accountID string) {
+	key := accountKey{provider, normalizeAccount(accountID)}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.cache, key)
+	delete(s.lastAttempt, key)
+}
+
 // InvalidateIfBefore is Invalidate for a window that reset at resetAt: it has
 // no effect once a fetch has been attempted since that reset, so repeated
 // reports of the same reset cannot defeat the TTL.

@@ -2908,118 +2908,151 @@ public nonisolated struct Ycc_V1_ListModelsResponse: Sendable {
 /// overlay's add/edit/remove of model backends. Keys are referenced via key_env
 /// only — no secret values cross the wire. The pricing fields are optional so an
 /// unset price is distinguishable from an explicit 0.0.
-public nonisolated struct Ycc_V1_ModelConfig: Sendable {
+public nonisolated struct Ycc_V1_ModelConfig: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
   /// logical name (e.g. "claude", "gpt")
-  public var name: String = String()
+  public var name: String {
+    get {_storage._name}
+    set {_uniqueStorage()._name = newValue}
+  }
 
   /// anthropic | openai | openai-compatible | glm | ollama
-  public var backend: String = String()
+  public var backend: String {
+    get {_storage._backend}
+    set {_uniqueStorage()._backend = newValue}
+  }
 
-  public var baseURL: String = String()
+  public var baseURL: String {
+    get {_storage._baseURL}
+    set {_uniqueStorage()._baseURL = newValue}
+  }
 
   /// backend model id
-  public var model: String = String()
+  public var model: String {
+    get {_storage._model}
+    set {_uniqueStorage()._model = newValue}
+  }
 
   /// env var holding the API key (never the key itself)
-  public var keyEnv: String = String()
+  public var keyEnv: String {
+    get {_storage._keyEnv}
+    set {_uniqueStorage()._keyEnv = newValue}
+  }
 
   /// adaptive | off | ""
-  public var thinking: String = String()
+  public var thinking: String {
+    get {_storage._thinking}
+    set {_uniqueStorage()._thinking = newValue}
+  }
 
   /// low | medium | high | xhigh | max
-  public var effort: String = String()
+  public var effort: String {
+    get {_storage._effort}
+    set {_uniqueStorage()._effort = newValue}
+  }
 
   /// summarized | omitted
-  public var thinkingDisplay: String = String()
+  public var thinkingDisplay: String {
+    get {_storage._thinkingDisplay}
+    set {_uniqueStorage()._thinkingDisplay = newValue}
+  }
 
   public var priceInput: Double {
-    get {_priceInput ?? 0}
-    set {_priceInput = newValue}
+    get {_storage._priceInput ?? 0}
+    set {_uniqueStorage()._priceInput = newValue}
   }
   /// Returns true if `priceInput` has been explicitly set.
-  public var hasPriceInput: Bool {self._priceInput != nil}
+  public var hasPriceInput: Bool {_storage._priceInput != nil}
   /// Clears the value of `priceInput`. Subsequent reads from it will return its default value.
-  public mutating func clearPriceInput() {self._priceInput = nil}
+  public mutating func clearPriceInput() {_uniqueStorage()._priceInput = nil}
 
   public var priceOutput: Double {
-    get {_priceOutput ?? 0}
-    set {_priceOutput = newValue}
+    get {_storage._priceOutput ?? 0}
+    set {_uniqueStorage()._priceOutput = newValue}
   }
   /// Returns true if `priceOutput` has been explicitly set.
-  public var hasPriceOutput: Bool {self._priceOutput != nil}
+  public var hasPriceOutput: Bool {_storage._priceOutput != nil}
   /// Clears the value of `priceOutput`. Subsequent reads from it will return its default value.
-  public mutating func clearPriceOutput() {self._priceOutput = nil}
+  public mutating func clearPriceOutput() {_uniqueStorage()._priceOutput = nil}
 
   public var priceCacheRead: Double {
-    get {_priceCacheRead ?? 0}
-    set {_priceCacheRead = newValue}
+    get {_storage._priceCacheRead ?? 0}
+    set {_uniqueStorage()._priceCacheRead = newValue}
   }
   /// Returns true if `priceCacheRead` has been explicitly set.
-  public var hasPriceCacheRead: Bool {self._priceCacheRead != nil}
+  public var hasPriceCacheRead: Bool {_storage._priceCacheRead != nil}
   /// Clears the value of `priceCacheRead`. Subsequent reads from it will return its default value.
-  public mutating func clearPriceCacheRead() {self._priceCacheRead = nil}
+  public mutating func clearPriceCacheRead() {_uniqueStorage()._priceCacheRead = nil}
 
   public var priceCacheWrite: Double {
-    get {_priceCacheWrite ?? 0}
-    set {_priceCacheWrite = newValue}
+    get {_storage._priceCacheWrite ?? 0}
+    set {_uniqueStorage()._priceCacheWrite = newValue}
   }
   /// Returns true if `priceCacheWrite` has been explicitly set.
-  public var hasPriceCacheWrite: Bool {self._priceCacheWrite != nil}
+  public var hasPriceCacheWrite: Bool {_storage._priceCacheWrite != nil}
   /// Clears the value of `priceCacheWrite`. Subsequent reads from it will return its default value.
-  public mutating func clearPriceCacheWrite() {self._priceCacheWrite = nil}
+  public mutating func clearPriceCacheWrite() {_uniqueStorage()._priceCacheWrite = nil}
 
   /// credential mechanism: "" | "api-key" | "oauth"
-  public var auth: String = String()
+  public var auth: String {
+    get {_storage._auth}
+    set {_uniqueStorage()._auth = newValue}
+  }
 
   /// temporarily unavailable; omission preserves existing state
   public var disabled: Bool {
-    get {_disabled ?? false}
-    set {_disabled = newValue}
+    get {_storage._disabled ?? false}
+    set {_uniqueStorage()._disabled = newValue}
   }
   /// Returns true if `disabled` has been explicitly set.
-  public var hasDisabled: Bool {self._disabled != nil}
+  public var hasDisabled: Bool {_storage._disabled != nil}
   /// Clears the value of `disabled`. Subsequent reads from it will return its default value.
-  public mutating func clearDisabled() {self._disabled = nil}
+  public mutating func clearDisabled() {_uniqueStorage()._disabled = nil}
 
   /// Operator suitability advice shown to agents choosing a subagent model
   /// (spawn_agent's model catalog). Omission preserves the stored notes; an
   /// explicit empty string clears them.
   public var notes: String {
-    get {_notes ?? String()}
-    set {_notes = newValue}
+    get {_storage._notes ?? String()}
+    set {_uniqueStorage()._notes = newValue}
   }
   /// Returns true if `notes` has been explicitly set.
-  public var hasNotes: Bool {self._notes != nil}
+  public var hasNotes: Bool {_storage._notes != nil}
   /// Clears the value of `notes`. Subsequent reads from it will return its default value.
-  public mutating func clearNotes() {self._notes = nil}
+  public mutating func clearNotes() {_uniqueStorage()._notes = nil}
 
   /// The [models.X] thinking_levels override. Omission preserves the stored
   /// override; a present message with no levels clears it (the backend default
   /// applies). GetModelConfig sets it only when an override is stored.
   public var thinkingLevels: Ycc_V1_ThinkingLevelList {
-    get {_thinkingLevels ?? Ycc_V1_ThinkingLevelList()}
-    set {_thinkingLevels = newValue}
+    get {_storage._thinkingLevels ?? Ycc_V1_ThinkingLevelList()}
+    set {_uniqueStorage()._thinkingLevels = newValue}
   }
   /// Returns true if `thinkingLevels` has been explicitly set.
-  public var hasThinkingLevels: Bool {self._thinkingLevels != nil}
+  public var hasThinkingLevels: Bool {_storage._thinkingLevels != nil}
   /// Clears the value of `thinkingLevels`. Subsequent reads from it will return its default value.
-  public mutating func clearThinkingLevels() {self._thinkingLevels = nil}
+  public mutating func clearThinkingLevels() {_uniqueStorage()._thinkingLevels = nil}
+
+  /// Subscription account id an auth = "oauth" model is pinned to instead of
+  /// drawing from its provider's pool. Omission preserves the stored pin; an
+  /// explicit empty string clears it.
+  public var subscription: String {
+    get {_storage._subscription ?? String()}
+    set {_uniqueStorage()._subscription = newValue}
+  }
+  /// Returns true if `subscription` has been explicitly set.
+  public var hasSubscription: Bool {_storage._subscription != nil}
+  /// Clears the value of `subscription`. Subsequent reads from it will return its default value.
+  public mutating func clearSubscription() {_uniqueStorage()._subscription = nil}
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
-  fileprivate var _priceInput: Double? = nil
-  fileprivate var _priceOutput: Double? = nil
-  fileprivate var _priceCacheRead: Double? = nil
-  fileprivate var _priceCacheWrite: Double? = nil
-  fileprivate var _disabled: Bool? = nil
-  fileprivate var _notes: String? = nil
-  fileprivate var _thinkingLevels: Ycc_V1_ThinkingLevelList? = nil
+  fileprivate var _storage = _StorageClass.defaultInstance
 }
 
 public nonisolated struct Ycc_V1_ThinkingLevelList: Sendable {
@@ -3037,30 +3070,27 @@ public nonisolated struct Ycc_V1_ThinkingLevelList: Sendable {
 
 /// UpsertModel adds or replaces a logical model backend. The change
 /// takes effect on the next turn/spawn; persist=true also writes ycc.toml.
-public nonisolated struct Ycc_V1_UpsertModelRequest: @unchecked Sendable {
+public nonisolated struct Ycc_V1_UpsertModelRequest: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
   public var model: Ycc_V1_ModelConfig {
-    get {_storage._model ?? Ycc_V1_ModelConfig()}
-    set {_uniqueStorage()._model = newValue}
+    get {_model ?? Ycc_V1_ModelConfig()}
+    set {_model = newValue}
   }
   /// Returns true if `model` has been explicitly set.
-  public var hasModel: Bool {_storage._model != nil}
+  public var hasModel: Bool {self._model != nil}
   /// Clears the value of `model`. Subsequent reads from it will return its default value.
-  public mutating func clearModel() {_uniqueStorage()._model = nil}
+  public mutating func clearModel() {self._model = nil}
 
-  public var persist: Bool {
-    get {_storage._persist}
-    set {_uniqueStorage()._persist = newValue}
-  }
+  public var persist: Bool = false
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
-  fileprivate var _storage = _StorageClass.defaultInstance
+  fileprivate var _model: Ycc_V1_ModelConfig? = nil
 }
 
 public nonisolated struct Ycc_V1_UpsertModelResponse: Sendable {
@@ -4262,6 +4292,16 @@ public nonisolated struct Ycc_V1_BeginAnthropicLoginRequest: Sendable {
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
+  /// Target account slug. Empty means "default", or a new slug derived from
+  /// label when add_account is set.
+  public var accountID: String = String()
+
+  /// optional display label saved on completion
+  public var label: String = String()
+
+  /// create a new named account rather than replace "default"
+  public var addAccount: Bool = false
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -4304,6 +4344,18 @@ public nonisolated struct Ycc_V1_CompleteAnthropicLoginResponse: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
+
+  /// saved account slug
+  public var accountID: String = String()
+
+  /// display label
+  public var label: String = String()
+
+  /// account email when the provider reported it
+  public var email: String = String()
+
+  /// non-fatal notice, e.g. the same Claude account is already connected
+  public var warning: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -4553,6 +4605,30 @@ public nonisolated struct Ycc_V1_SubscriptionUsageAccount: Sendable {
   /// sanitized availability/freshness note
   public var message: String = String()
 
+  /// stable account slug (e.g. "default", "work")
+  public var accountID: String = String()
+
+  /// display label; empty means account_id
+  public var label: String = String()
+
+  /// provider-reported account email, when known
+  public var email: String = String()
+
+  /// 0 = unset; 1..100, % of the 7-day window; stops new assignments
+  public var softLimit: Double = 0
+
+  /// 0 = unset; 1..100, % of the 7-day window; forces failover
+  public var hardLimit: Double = 0
+
+  /// active | soft_limit | hard_limit | cooldown | auth_failed | disabled | no_credentials
+  public var poolStatus: String = String()
+
+  /// UTC Unix seconds while in cooldown; 0 otherwise
+  public var cooldownUntilUnix: Int64 = 0
+
+  /// live sessions and subagents assigned to this account
+  public var activeLeases: Int32 = 0
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -4564,6 +4640,191 @@ public nonisolated struct Ycc_V1_GetSubscriptionUsageResponse: Sendable {
   // methods supported on all messages.
 
   public var accounts: [Ycc_V1_SubscriptionUsageAccount] = []
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// Subscription account management, provider-neutral. Only Anthropic stores
+/// named accounts; ChatGPT and Google have at most "default". Accounts carry
+/// non-secret metadata only.
+public nonisolated struct Ycc_V1_SubscriptionAccount: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// anthropic | openai | gemini
+  public var provider: String = String()
+
+  /// stable slug (e.g. "default", "work")
+  public var id: String = String()
+
+  /// optional display label
+  public var label: String = String()
+
+  /// optional non-secret account email
+  public var email: String = String()
+
+  /// optional non-secret organization name
+  public var orgName: String = String()
+
+  /// stored credentials exist
+  public var hasCredentials_p: Bool = false
+
+  /// excluded from the pool
+  public var disabled: Bool = false
+
+  /// 0 = unset; 1..100, % of the 7-day window
+  public var softLimit: Double = 0
+
+  /// 0 = unset; 1..100, % of the 7-day window
+  public var hardLimit: Double = 0
+
+  /// active | soft_limit | hard_limit | cooldown | auth_failed | disabled | no_credentials
+  public var poolStatus: String = String()
+
+  /// sanitized diagnostic note; never tokens
+  public var statusMessage: String = String()
+
+  public var cooldownUntilUnix: Int64 = 0
+
+  public var activeLeases: Int32 = 0
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Ycc_V1_ListSubscriptionAccountsRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// empty = all providers, else anthropic | openai | gemini
+  public var provider: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Ycc_V1_ListSubscriptionAccountsResponse: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var accounts: [Ycc_V1_SubscriptionAccount] = []
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// UpdateSubscriptionAccount changes an account's [subscriptions.<provider>.<id>]
+/// entry in ycc.toml. Omitted fields keep their stored values.
+public nonisolated struct Ycc_V1_UpdateSubscriptionAccountRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// required
+  public var provider: String = String()
+
+  /// required account slug
+  public var id: String = String()
+
+  public var label: String {
+    get {_label ?? String()}
+    set {_label = newValue}
+  }
+  /// Returns true if `label` has been explicitly set.
+  public var hasLabel: Bool {self._label != nil}
+  /// Clears the value of `label`. Subsequent reads from it will return its default value.
+  public mutating func clearLabel() {self._label = nil}
+
+  public var disabled: Bool {
+    get {_disabled ?? false}
+    set {_disabled = newValue}
+  }
+  /// Returns true if `disabled` has been explicitly set.
+  public var hasDisabled: Bool {self._disabled != nil}
+  /// Clears the value of `disabled`. Subsequent reads from it will return its default value.
+  public mutating func clearDisabled() {self._disabled = nil}
+
+  /// 0 clears; 1..100 sets
+  public var softLimit: Double {
+    get {_softLimit ?? 0}
+    set {_softLimit = newValue}
+  }
+  /// Returns true if `softLimit` has been explicitly set.
+  public var hasSoftLimit: Bool {self._softLimit != nil}
+  /// Clears the value of `softLimit`. Subsequent reads from it will return its default value.
+  public mutating func clearSoftLimit() {self._softLimit = nil}
+
+  /// 0 clears; 1..100 sets
+  public var hardLimit: Double {
+    get {_hardLimit ?? 0}
+    set {_hardLimit = newValue}
+  }
+  /// Returns true if `hardLimit` has been explicitly set.
+  public var hasHardLimit: Bool {self._hardLimit != nil}
+  /// Clears the value of `hardLimit`. Subsequent reads from it will return its default value.
+  public mutating func clearHardLimit() {self._hardLimit = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _label: String? = nil
+  fileprivate var _disabled: Bool? = nil
+  fileprivate var _softLimit: Double? = nil
+  fileprivate var _hardLimit: Double? = nil
+}
+
+public nonisolated struct Ycc_V1_UpdateSubscriptionAccountResponse: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var account: Ycc_V1_SubscriptionAccount {
+    get {_account ?? Ycc_V1_SubscriptionAccount()}
+    set {_account = newValue}
+  }
+  /// Returns true if `account` has been explicitly set.
+  public var hasAccount: Bool {self._account != nil}
+  /// Clears the value of `account`. Subsequent reads from it will return its default value.
+  public mutating func clearAccount() {self._account = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _account: Ycc_V1_SubscriptionAccount? = nil
+}
+
+/// RemoveSubscriptionAccount deletes an account's stored credentials and its
+/// ycc.toml entry.
+public nonisolated struct Ycc_V1_RemoveSubscriptionAccountRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// required
+  public var provider: String = String()
+
+  /// required
+  public var id: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Ycc_V1_RemoveSubscriptionAccountResponse: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -11812,108 +12073,181 @@ nonisolated extension Ycc_V1_ListModelsResponse: SwiftProtobuf.Message, SwiftPro
 
 nonisolated extension Ycc_V1_ModelConfig: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ModelConfig"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}name\0\u{1}backend\0\u{3}base_url\0\u{1}model\0\u{3}key_env\0\u{1}thinking\0\u{1}effort\0\u{3}thinking_display\0\u{3}price_input\0\u{3}price_output\0\u{3}price_cache_read\0\u{3}price_cache_write\0\u{1}auth\0\u{1}disabled\0\u{1}notes\0\u{3}thinking_levels\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}name\0\u{1}backend\0\u{3}base_url\0\u{1}model\0\u{3}key_env\0\u{1}thinking\0\u{1}effort\0\u{3}thinking_display\0\u{3}price_input\0\u{3}price_output\0\u{3}price_cache_read\0\u{3}price_cache_write\0\u{1}auth\0\u{1}disabled\0\u{1}notes\0\u{3}thinking_levels\0\u{1}subscription\0")
+
+  fileprivate class _StorageClass {
+    var _name: String = String()
+    var _backend: String = String()
+    var _baseURL: String = String()
+    var _model: String = String()
+    var _keyEnv: String = String()
+    var _thinking: String = String()
+    var _effort: String = String()
+    var _thinkingDisplay: String = String()
+    var _priceInput: Double? = nil
+    var _priceOutput: Double? = nil
+    var _priceCacheRead: Double? = nil
+    var _priceCacheWrite: Double? = nil
+    var _auth: String = String()
+    var _disabled: Bool? = nil
+    var _notes: String? = nil
+    var _thinkingLevels: Ycc_V1_ThinkingLevelList? = nil
+    var _subscription: String? = nil
+
+      // This property is used as the initial default value for new instances of the type.
+      // The type itself is protecting the reference to its storage via CoW semantics.
+      // This will force a copy to be made of this reference when the first mutation occurs;
+      // hence, it is safe to mark this as `nonisolated(unsafe)`.
+      static nonisolated(unsafe) let defaultInstance = _StorageClass()
+
+    private init() {}
+
+    init(copying source: _StorageClass) {
+      _name = source._name
+      _backend = source._backend
+      _baseURL = source._baseURL
+      _model = source._model
+      _keyEnv = source._keyEnv
+      _thinking = source._thinking
+      _effort = source._effort
+      _thinkingDisplay = source._thinkingDisplay
+      _priceInput = source._priceInput
+      _priceOutput = source._priceOutput
+      _priceCacheRead = source._priceCacheRead
+      _priceCacheWrite = source._priceCacheWrite
+      _auth = source._auth
+      _disabled = source._disabled
+      _notes = source._notes
+      _thinkingLevels = source._thinkingLevels
+      _subscription = source._subscription
+    }
+  }
+
+  fileprivate mutating func _uniqueStorage() -> _StorageClass {
+    if !isKnownUniquelyReferenced(&_storage) {
+      _storage = _StorageClass(copying: _storage)
+    }
+    return _storage
+  }
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
-    while let fieldNumber = try decoder.nextFieldNumber() {
-      // The use of inline closures is to circumvent an issue where the compiler
-      // allocates stack space for every case branch when no optimizations are
-      // enabled. https://github.com/apple/swift-protobuf/issues/1034
-      switch fieldNumber {
-      case 1: try { try decoder.decodeSingularStringField(value: &self.name) }()
-      case 2: try { try decoder.decodeSingularStringField(value: &self.backend) }()
-      case 3: try { try decoder.decodeSingularStringField(value: &self.baseURL) }()
-      case 4: try { try decoder.decodeSingularStringField(value: &self.model) }()
-      case 5: try { try decoder.decodeSingularStringField(value: &self.keyEnv) }()
-      case 6: try { try decoder.decodeSingularStringField(value: &self.thinking) }()
-      case 7: try { try decoder.decodeSingularStringField(value: &self.effort) }()
-      case 8: try { try decoder.decodeSingularStringField(value: &self.thinkingDisplay) }()
-      case 9: try { try decoder.decodeSingularDoubleField(value: &self._priceInput) }()
-      case 10: try { try decoder.decodeSingularDoubleField(value: &self._priceOutput) }()
-      case 11: try { try decoder.decodeSingularDoubleField(value: &self._priceCacheRead) }()
-      case 12: try { try decoder.decodeSingularDoubleField(value: &self._priceCacheWrite) }()
-      case 13: try { try decoder.decodeSingularStringField(value: &self.auth) }()
-      case 14: try { try decoder.decodeSingularBoolField(value: &self._disabled) }()
-      case 15: try { try decoder.decodeSingularStringField(value: &self._notes) }()
-      case 16: try { try decoder.decodeSingularMessageField(value: &self._thinkingLevels) }()
-      default: break
+    _ = _uniqueStorage()
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      while let fieldNumber = try decoder.nextFieldNumber() {
+        // The use of inline closures is to circumvent an issue where the compiler
+        // allocates stack space for every case branch when no optimizations are
+        // enabled. https://github.com/apple/swift-protobuf/issues/1034
+        switch fieldNumber {
+        case 1: try { try decoder.decodeSingularStringField(value: &_storage._name) }()
+        case 2: try { try decoder.decodeSingularStringField(value: &_storage._backend) }()
+        case 3: try { try decoder.decodeSingularStringField(value: &_storage._baseURL) }()
+        case 4: try { try decoder.decodeSingularStringField(value: &_storage._model) }()
+        case 5: try { try decoder.decodeSingularStringField(value: &_storage._keyEnv) }()
+        case 6: try { try decoder.decodeSingularStringField(value: &_storage._thinking) }()
+        case 7: try { try decoder.decodeSingularStringField(value: &_storage._effort) }()
+        case 8: try { try decoder.decodeSingularStringField(value: &_storage._thinkingDisplay) }()
+        case 9: try { try decoder.decodeSingularDoubleField(value: &_storage._priceInput) }()
+        case 10: try { try decoder.decodeSingularDoubleField(value: &_storage._priceOutput) }()
+        case 11: try { try decoder.decodeSingularDoubleField(value: &_storage._priceCacheRead) }()
+        case 12: try { try decoder.decodeSingularDoubleField(value: &_storage._priceCacheWrite) }()
+        case 13: try { try decoder.decodeSingularStringField(value: &_storage._auth) }()
+        case 14: try { try decoder.decodeSingularBoolField(value: &_storage._disabled) }()
+        case 15: try { try decoder.decodeSingularStringField(value: &_storage._notes) }()
+        case 16: try { try decoder.decodeSingularMessageField(value: &_storage._thinkingLevels) }()
+        case 17: try { try decoder.decodeSingularStringField(value: &_storage._subscription) }()
+        default: break
+        }
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    // The use of inline closures is to circumvent an issue where the compiler
-    // allocates stack space for every if/case branch local when no optimizations
-    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
-    // https://github.com/apple/swift-protobuf/issues/1182
-    if !self.name.isEmpty {
-      try visitor.visitSingularStringField(value: self.name, fieldNumber: 1)
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every if/case branch local when no optimizations
+      // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+      // https://github.com/apple/swift-protobuf/issues/1182
+      if !_storage._name.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._name, fieldNumber: 1)
+      }
+      if !_storage._backend.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._backend, fieldNumber: 2)
+      }
+      if !_storage._baseURL.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._baseURL, fieldNumber: 3)
+      }
+      if !_storage._model.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._model, fieldNumber: 4)
+      }
+      if !_storage._keyEnv.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._keyEnv, fieldNumber: 5)
+      }
+      if !_storage._thinking.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._thinking, fieldNumber: 6)
+      }
+      if !_storage._effort.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._effort, fieldNumber: 7)
+      }
+      if !_storage._thinkingDisplay.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._thinkingDisplay, fieldNumber: 8)
+      }
+      try { if let v = _storage._priceInput {
+        try visitor.visitSingularDoubleField(value: v, fieldNumber: 9)
+      } }()
+      try { if let v = _storage._priceOutput {
+        try visitor.visitSingularDoubleField(value: v, fieldNumber: 10)
+      } }()
+      try { if let v = _storage._priceCacheRead {
+        try visitor.visitSingularDoubleField(value: v, fieldNumber: 11)
+      } }()
+      try { if let v = _storage._priceCacheWrite {
+        try visitor.visitSingularDoubleField(value: v, fieldNumber: 12)
+      } }()
+      if !_storage._auth.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._auth, fieldNumber: 13)
+      }
+      try { if let v = _storage._disabled {
+        try visitor.visitSingularBoolField(value: v, fieldNumber: 14)
+      } }()
+      try { if let v = _storage._notes {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 15)
+      } }()
+      try { if let v = _storage._thinkingLevels {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 16)
+      } }()
+      try { if let v = _storage._subscription {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 17)
+      } }()
     }
-    if !self.backend.isEmpty {
-      try visitor.visitSingularStringField(value: self.backend, fieldNumber: 2)
-    }
-    if !self.baseURL.isEmpty {
-      try visitor.visitSingularStringField(value: self.baseURL, fieldNumber: 3)
-    }
-    if !self.model.isEmpty {
-      try visitor.visitSingularStringField(value: self.model, fieldNumber: 4)
-    }
-    if !self.keyEnv.isEmpty {
-      try visitor.visitSingularStringField(value: self.keyEnv, fieldNumber: 5)
-    }
-    if !self.thinking.isEmpty {
-      try visitor.visitSingularStringField(value: self.thinking, fieldNumber: 6)
-    }
-    if !self.effort.isEmpty {
-      try visitor.visitSingularStringField(value: self.effort, fieldNumber: 7)
-    }
-    if !self.thinkingDisplay.isEmpty {
-      try visitor.visitSingularStringField(value: self.thinkingDisplay, fieldNumber: 8)
-    }
-    try { if let v = self._priceInput {
-      try visitor.visitSingularDoubleField(value: v, fieldNumber: 9)
-    } }()
-    try { if let v = self._priceOutput {
-      try visitor.visitSingularDoubleField(value: v, fieldNumber: 10)
-    } }()
-    try { if let v = self._priceCacheRead {
-      try visitor.visitSingularDoubleField(value: v, fieldNumber: 11)
-    } }()
-    try { if let v = self._priceCacheWrite {
-      try visitor.visitSingularDoubleField(value: v, fieldNumber: 12)
-    } }()
-    if !self.auth.isEmpty {
-      try visitor.visitSingularStringField(value: self.auth, fieldNumber: 13)
-    }
-    try { if let v = self._disabled {
-      try visitor.visitSingularBoolField(value: v, fieldNumber: 14)
-    } }()
-    try { if let v = self._notes {
-      try visitor.visitSingularStringField(value: v, fieldNumber: 15)
-    } }()
-    try { if let v = self._thinkingLevels {
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 16)
-    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Ycc_V1_ModelConfig, rhs: Ycc_V1_ModelConfig) -> Bool {
-    if lhs.name != rhs.name {return false}
-    if lhs.backend != rhs.backend {return false}
-    if lhs.baseURL != rhs.baseURL {return false}
-    if lhs.model != rhs.model {return false}
-    if lhs.keyEnv != rhs.keyEnv {return false}
-    if lhs.thinking != rhs.thinking {return false}
-    if lhs.effort != rhs.effort {return false}
-    if lhs.thinkingDisplay != rhs.thinkingDisplay {return false}
-    if lhs._priceInput != rhs._priceInput {return false}
-    if lhs._priceOutput != rhs._priceOutput {return false}
-    if lhs._priceCacheRead != rhs._priceCacheRead {return false}
-    if lhs._priceCacheWrite != rhs._priceCacheWrite {return false}
-    if lhs.auth != rhs.auth {return false}
-    if lhs._disabled != rhs._disabled {return false}
-    if lhs._notes != rhs._notes {return false}
-    if lhs._thinkingLevels != rhs._thinkingLevels {return false}
+    if lhs._storage !== rhs._storage {
+      let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
+        let _storage = _args.0
+        let rhs_storage = _args.1
+        if _storage._name != rhs_storage._name {return false}
+        if _storage._backend != rhs_storage._backend {return false}
+        if _storage._baseURL != rhs_storage._baseURL {return false}
+        if _storage._model != rhs_storage._model {return false}
+        if _storage._keyEnv != rhs_storage._keyEnv {return false}
+        if _storage._thinking != rhs_storage._thinking {return false}
+        if _storage._effort != rhs_storage._effort {return false}
+        if _storage._thinkingDisplay != rhs_storage._thinkingDisplay {return false}
+        if _storage._priceInput != rhs_storage._priceInput {return false}
+        if _storage._priceOutput != rhs_storage._priceOutput {return false}
+        if _storage._priceCacheRead != rhs_storage._priceCacheRead {return false}
+        if _storage._priceCacheWrite != rhs_storage._priceCacheWrite {return false}
+        if _storage._auth != rhs_storage._auth {return false}
+        if _storage._disabled != rhs_storage._disabled {return false}
+        if _storage._notes != rhs_storage._notes {return false}
+        if _storage._thinkingLevels != rhs_storage._thinkingLevels {return false}
+        if _storage._subscription != rhs_storage._subscription {return false}
+        return true
+      }
+      if !storagesAreEqual {return false}
+    }
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -11953,74 +12287,36 @@ nonisolated extension Ycc_V1_UpsertModelRequest: SwiftProtobuf.Message, SwiftPro
   public static let protoMessageName: String = _protobuf_package + ".UpsertModelRequest"
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}model\0\u{1}persist\0")
 
-  fileprivate class _StorageClass {
-    var _model: Ycc_V1_ModelConfig? = nil
-    var _persist: Bool = false
-
-      // This property is used as the initial default value for new instances of the type.
-      // The type itself is protecting the reference to its storage via CoW semantics.
-      // This will force a copy to be made of this reference when the first mutation occurs;
-      // hence, it is safe to mark this as `nonisolated(unsafe)`.
-      static nonisolated(unsafe) let defaultInstance = _StorageClass()
-
-    private init() {}
-
-    init(copying source: _StorageClass) {
-      _model = source._model
-      _persist = source._persist
-    }
-  }
-
-  fileprivate mutating func _uniqueStorage() -> _StorageClass {
-    if !isKnownUniquelyReferenced(&_storage) {
-      _storage = _StorageClass(copying: _storage)
-    }
-    return _storage
-  }
-
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
-    _ = _uniqueStorage()
-    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
-      while let fieldNumber = try decoder.nextFieldNumber() {
-        // The use of inline closures is to circumvent an issue where the compiler
-        // allocates stack space for every case branch when no optimizations are
-        // enabled. https://github.com/apple/swift-protobuf/issues/1034
-        switch fieldNumber {
-        case 1: try { try decoder.decodeSingularMessageField(value: &_storage._model) }()
-        case 2: try { try decoder.decodeSingularBoolField(value: &_storage._persist) }()
-        default: break
-        }
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularMessageField(value: &self._model) }()
+      case 2: try { try decoder.decodeSingularBoolField(value: &self.persist) }()
+      default: break
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
-      // The use of inline closures is to circumvent an issue where the compiler
-      // allocates stack space for every if/case branch local when no optimizations
-      // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
-      // https://github.com/apple/swift-protobuf/issues/1182
-      try { if let v = _storage._model {
-        try visitor.visitSingularMessageField(value: v, fieldNumber: 1)
-      } }()
-      if _storage._persist != false {
-        try visitor.visitSingularBoolField(value: _storage._persist, fieldNumber: 2)
-      }
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    try { if let v = self._model {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 1)
+    } }()
+    if self.persist != false {
+      try visitor.visitSingularBoolField(value: self.persist, fieldNumber: 2)
     }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Ycc_V1_UpsertModelRequest, rhs: Ycc_V1_UpsertModelRequest) -> Bool {
-    if lhs._storage !== rhs._storage {
-      let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
-        let _storage = _args.0
-        let rhs_storage = _args.1
-        if _storage._model != rhs_storage._model {return false}
-        if _storage._persist != rhs_storage._persist {return false}
-        return true
-      }
-      if !storagesAreEqual {return false}
-    }
+    if lhs._model != rhs._model {return false}
+    if lhs.persist != rhs.persist {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -14173,18 +14469,39 @@ nonisolated extension Ycc_V1_GetUsageHoursResponse: SwiftProtobuf.Message, Swift
 
 nonisolated extension Ycc_V1_BeginAnthropicLoginRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".BeginAnthropicLoginRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap()
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}account_id\0\u{1}label\0\u{3}add_account\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
-    // Load everything into unknown fields
-    while try decoder.nextFieldNumber() != nil {}
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.accountID) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.label) }()
+      case 3: try { try decoder.decodeSingularBoolField(value: &self.addAccount) }()
+      default: break
+      }
+    }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.accountID.isEmpty {
+      try visitor.visitSingularStringField(value: self.accountID, fieldNumber: 1)
+    }
+    if !self.label.isEmpty {
+      try visitor.visitSingularStringField(value: self.label, fieldNumber: 2)
+    }
+    if self.addAccount != false {
+      try visitor.visitSingularBoolField(value: self.addAccount, fieldNumber: 3)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Ycc_V1_BeginAnthropicLoginRequest, rhs: Ycc_V1_BeginAnthropicLoginRequest) -> Bool {
+    if lhs.accountID != rhs.accountID {return false}
+    if lhs.label != rhs.label {return false}
+    if lhs.addAccount != rhs.addAccount {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -14267,18 +14584,44 @@ nonisolated extension Ycc_V1_CompleteAnthropicLoginRequest: SwiftProtobuf.Messag
 
 nonisolated extension Ycc_V1_CompleteAnthropicLoginResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".CompleteAnthropicLoginResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap()
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}account_id\0\u{1}label\0\u{1}email\0\u{1}warning\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
-    // Load everything into unknown fields
-    while try decoder.nextFieldNumber() != nil {}
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.accountID) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.label) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.email) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.warning) }()
+      default: break
+      }
+    }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.accountID.isEmpty {
+      try visitor.visitSingularStringField(value: self.accountID, fieldNumber: 1)
+    }
+    if !self.label.isEmpty {
+      try visitor.visitSingularStringField(value: self.label, fieldNumber: 2)
+    }
+    if !self.email.isEmpty {
+      try visitor.visitSingularStringField(value: self.email, fieldNumber: 3)
+    }
+    if !self.warning.isEmpty {
+      try visitor.visitSingularStringField(value: self.warning, fieldNumber: 4)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Ycc_V1_CompleteAnthropicLoginResponse, rhs: Ycc_V1_CompleteAnthropicLoginResponse) -> Bool {
+    if lhs.accountID != rhs.accountID {return false}
+    if lhs.label != rhs.label {return false}
+    if lhs.email != rhs.email {return false}
+    if lhs.warning != rhs.warning {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -14750,7 +15093,7 @@ nonisolated extension Ycc_V1_SubscriptionUsageWindow: SwiftProtobuf.Message, Swi
 
 nonisolated extension Ycc_V1_SubscriptionUsageAccount: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".SubscriptionUsageAccount"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}provider\0\u{1}plan\0\u{1}models\0\u{1}windows\0\u{1}state\0\u{3}fetched_at_unix\0\u{1}message\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}provider\0\u{1}plan\0\u{1}models\0\u{1}windows\0\u{1}state\0\u{3}fetched_at_unix\0\u{1}message\0\u{3}account_id\0\u{1}label\0\u{1}email\0\u{3}soft_limit\0\u{3}hard_limit\0\u{3}pool_status\0\u{3}cooldown_until_unix\0\u{3}active_leases\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -14765,6 +15108,14 @@ nonisolated extension Ycc_V1_SubscriptionUsageAccount: SwiftProtobuf.Message, Sw
       case 5: try { try decoder.decodeSingularStringField(value: &self.state) }()
       case 6: try { try decoder.decodeSingularInt64Field(value: &self.fetchedAtUnix) }()
       case 7: try { try decoder.decodeSingularStringField(value: &self.message) }()
+      case 8: try { try decoder.decodeSingularStringField(value: &self.accountID) }()
+      case 9: try { try decoder.decodeSingularStringField(value: &self.label) }()
+      case 10: try { try decoder.decodeSingularStringField(value: &self.email) }()
+      case 11: try { try decoder.decodeSingularDoubleField(value: &self.softLimit) }()
+      case 12: try { try decoder.decodeSingularDoubleField(value: &self.hardLimit) }()
+      case 13: try { try decoder.decodeSingularStringField(value: &self.poolStatus) }()
+      case 14: try { try decoder.decodeSingularInt64Field(value: &self.cooldownUntilUnix) }()
+      case 15: try { try decoder.decodeSingularInt32Field(value: &self.activeLeases) }()
       default: break
       }
     }
@@ -14792,6 +15143,30 @@ nonisolated extension Ycc_V1_SubscriptionUsageAccount: SwiftProtobuf.Message, Sw
     if !self.message.isEmpty {
       try visitor.visitSingularStringField(value: self.message, fieldNumber: 7)
     }
+    if !self.accountID.isEmpty {
+      try visitor.visitSingularStringField(value: self.accountID, fieldNumber: 8)
+    }
+    if !self.label.isEmpty {
+      try visitor.visitSingularStringField(value: self.label, fieldNumber: 9)
+    }
+    if !self.email.isEmpty {
+      try visitor.visitSingularStringField(value: self.email, fieldNumber: 10)
+    }
+    if self.softLimit.bitPattern != 0 {
+      try visitor.visitSingularDoubleField(value: self.softLimit, fieldNumber: 11)
+    }
+    if self.hardLimit.bitPattern != 0 {
+      try visitor.visitSingularDoubleField(value: self.hardLimit, fieldNumber: 12)
+    }
+    if !self.poolStatus.isEmpty {
+      try visitor.visitSingularStringField(value: self.poolStatus, fieldNumber: 13)
+    }
+    if self.cooldownUntilUnix != 0 {
+      try visitor.visitSingularInt64Field(value: self.cooldownUntilUnix, fieldNumber: 14)
+    }
+    if self.activeLeases != 0 {
+      try visitor.visitSingularInt32Field(value: self.activeLeases, fieldNumber: 15)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -14803,6 +15178,14 @@ nonisolated extension Ycc_V1_SubscriptionUsageAccount: SwiftProtobuf.Message, Sw
     if lhs.state != rhs.state {return false}
     if lhs.fetchedAtUnix != rhs.fetchedAtUnix {return false}
     if lhs.message != rhs.message {return false}
+    if lhs.accountID != rhs.accountID {return false}
+    if lhs.label != rhs.label {return false}
+    if lhs.email != rhs.email {return false}
+    if lhs.softLimit != rhs.softLimit {return false}
+    if lhs.hardLimit != rhs.hardLimit {return false}
+    if lhs.poolStatus != rhs.poolStatus {return false}
+    if lhs.cooldownUntilUnix != rhs.cooldownUntilUnix {return false}
+    if lhs.activeLeases != rhs.activeLeases {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -14833,6 +15216,303 @@ nonisolated extension Ycc_V1_GetSubscriptionUsageResponse: SwiftProtobuf.Message
 
   public static func ==(lhs: Ycc_V1_GetSubscriptionUsageResponse, rhs: Ycc_V1_GetSubscriptionUsageResponse) -> Bool {
     if lhs.accounts != rhs.accounts {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Ycc_V1_SubscriptionAccount: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".SubscriptionAccount"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}provider\0\u{1}id\0\u{1}label\0\u{1}email\0\u{3}org_name\0\u{3}has_credentials\0\u{1}disabled\0\u{3}soft_limit\0\u{3}hard_limit\0\u{3}pool_status\0\u{3}status_message\0\u{3}cooldown_until_unix\0\u{3}active_leases\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.provider) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.id) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.label) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.email) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self.orgName) }()
+      case 6: try { try decoder.decodeSingularBoolField(value: &self.hasCredentials_p) }()
+      case 7: try { try decoder.decodeSingularBoolField(value: &self.disabled) }()
+      case 8: try { try decoder.decodeSingularDoubleField(value: &self.softLimit) }()
+      case 9: try { try decoder.decodeSingularDoubleField(value: &self.hardLimit) }()
+      case 10: try { try decoder.decodeSingularStringField(value: &self.poolStatus) }()
+      case 11: try { try decoder.decodeSingularStringField(value: &self.statusMessage) }()
+      case 12: try { try decoder.decodeSingularInt64Field(value: &self.cooldownUntilUnix) }()
+      case 13: try { try decoder.decodeSingularInt32Field(value: &self.activeLeases) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.provider.isEmpty {
+      try visitor.visitSingularStringField(value: self.provider, fieldNumber: 1)
+    }
+    if !self.id.isEmpty {
+      try visitor.visitSingularStringField(value: self.id, fieldNumber: 2)
+    }
+    if !self.label.isEmpty {
+      try visitor.visitSingularStringField(value: self.label, fieldNumber: 3)
+    }
+    if !self.email.isEmpty {
+      try visitor.visitSingularStringField(value: self.email, fieldNumber: 4)
+    }
+    if !self.orgName.isEmpty {
+      try visitor.visitSingularStringField(value: self.orgName, fieldNumber: 5)
+    }
+    if self.hasCredentials_p != false {
+      try visitor.visitSingularBoolField(value: self.hasCredentials_p, fieldNumber: 6)
+    }
+    if self.disabled != false {
+      try visitor.visitSingularBoolField(value: self.disabled, fieldNumber: 7)
+    }
+    if self.softLimit.bitPattern != 0 {
+      try visitor.visitSingularDoubleField(value: self.softLimit, fieldNumber: 8)
+    }
+    if self.hardLimit.bitPattern != 0 {
+      try visitor.visitSingularDoubleField(value: self.hardLimit, fieldNumber: 9)
+    }
+    if !self.poolStatus.isEmpty {
+      try visitor.visitSingularStringField(value: self.poolStatus, fieldNumber: 10)
+    }
+    if !self.statusMessage.isEmpty {
+      try visitor.visitSingularStringField(value: self.statusMessage, fieldNumber: 11)
+    }
+    if self.cooldownUntilUnix != 0 {
+      try visitor.visitSingularInt64Field(value: self.cooldownUntilUnix, fieldNumber: 12)
+    }
+    if self.activeLeases != 0 {
+      try visitor.visitSingularInt32Field(value: self.activeLeases, fieldNumber: 13)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Ycc_V1_SubscriptionAccount, rhs: Ycc_V1_SubscriptionAccount) -> Bool {
+    if lhs.provider != rhs.provider {return false}
+    if lhs.id != rhs.id {return false}
+    if lhs.label != rhs.label {return false}
+    if lhs.email != rhs.email {return false}
+    if lhs.orgName != rhs.orgName {return false}
+    if lhs.hasCredentials_p != rhs.hasCredentials_p {return false}
+    if lhs.disabled != rhs.disabled {return false}
+    if lhs.softLimit != rhs.softLimit {return false}
+    if lhs.hardLimit != rhs.hardLimit {return false}
+    if lhs.poolStatus != rhs.poolStatus {return false}
+    if lhs.statusMessage != rhs.statusMessage {return false}
+    if lhs.cooldownUntilUnix != rhs.cooldownUntilUnix {return false}
+    if lhs.activeLeases != rhs.activeLeases {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Ycc_V1_ListSubscriptionAccountsRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ListSubscriptionAccountsRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}provider\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.provider) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.provider.isEmpty {
+      try visitor.visitSingularStringField(value: self.provider, fieldNumber: 1)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Ycc_V1_ListSubscriptionAccountsRequest, rhs: Ycc_V1_ListSubscriptionAccountsRequest) -> Bool {
+    if lhs.provider != rhs.provider {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Ycc_V1_ListSubscriptionAccountsResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ListSubscriptionAccountsResponse"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}accounts\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeRepeatedMessageField(value: &self.accounts) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.accounts.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.accounts, fieldNumber: 1)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Ycc_V1_ListSubscriptionAccountsResponse, rhs: Ycc_V1_ListSubscriptionAccountsResponse) -> Bool {
+    if lhs.accounts != rhs.accounts {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Ycc_V1_UpdateSubscriptionAccountRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".UpdateSubscriptionAccountRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}provider\0\u{1}id\0\u{1}label\0\u{1}disabled\0\u{3}soft_limit\0\u{3}hard_limit\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.provider) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.id) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self._label) }()
+      case 4: try { try decoder.decodeSingularBoolField(value: &self._disabled) }()
+      case 5: try { try decoder.decodeSingularDoubleField(value: &self._softLimit) }()
+      case 6: try { try decoder.decodeSingularDoubleField(value: &self._hardLimit) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if !self.provider.isEmpty {
+      try visitor.visitSingularStringField(value: self.provider, fieldNumber: 1)
+    }
+    if !self.id.isEmpty {
+      try visitor.visitSingularStringField(value: self.id, fieldNumber: 2)
+    }
+    try { if let v = self._label {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 3)
+    } }()
+    try { if let v = self._disabled {
+      try visitor.visitSingularBoolField(value: v, fieldNumber: 4)
+    } }()
+    try { if let v = self._softLimit {
+      try visitor.visitSingularDoubleField(value: v, fieldNumber: 5)
+    } }()
+    try { if let v = self._hardLimit {
+      try visitor.visitSingularDoubleField(value: v, fieldNumber: 6)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Ycc_V1_UpdateSubscriptionAccountRequest, rhs: Ycc_V1_UpdateSubscriptionAccountRequest) -> Bool {
+    if lhs.provider != rhs.provider {return false}
+    if lhs.id != rhs.id {return false}
+    if lhs._label != rhs._label {return false}
+    if lhs._disabled != rhs._disabled {return false}
+    if lhs._softLimit != rhs._softLimit {return false}
+    if lhs._hardLimit != rhs._hardLimit {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Ycc_V1_UpdateSubscriptionAccountResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".UpdateSubscriptionAccountResponse"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}account\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularMessageField(value: &self._account) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    try { if let v = self._account {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 1)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Ycc_V1_UpdateSubscriptionAccountResponse, rhs: Ycc_V1_UpdateSubscriptionAccountResponse) -> Bool {
+    if lhs._account != rhs._account {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Ycc_V1_RemoveSubscriptionAccountRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".RemoveSubscriptionAccountRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}provider\0\u{1}id\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.provider) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.id) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.provider.isEmpty {
+      try visitor.visitSingularStringField(value: self.provider, fieldNumber: 1)
+    }
+    if !self.id.isEmpty {
+      try visitor.visitSingularStringField(value: self.id, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Ycc_V1_RemoveSubscriptionAccountRequest, rhs: Ycc_V1_RemoveSubscriptionAccountRequest) -> Bool {
+    if lhs.provider != rhs.provider {return false}
+    if lhs.id != rhs.id {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Ycc_V1_RemoveSubscriptionAccountResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".RemoveSubscriptionAccountResponse"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap()
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    // Load everything into unknown fields
+    while try decoder.nextFieldNumber() != nil {}
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Ycc_V1_RemoveSubscriptionAccountResponse, rhs: Ycc_V1_RemoveSubscriptionAccountResponse) -> Bool {
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

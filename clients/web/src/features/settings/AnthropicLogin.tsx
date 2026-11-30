@@ -12,19 +12,34 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { client, errorMessage, isUnauthorized } from "../../api/client";
 import { authStore } from "../../api/auth";
-import { queryKeys, refreshHealth } from "../../api/queries";
+import { invalidateSubscriptions, queryKeys, refreshHealth } from "../../api/queries";
 import { Modal } from "../../ui/Modal";
 import { track } from "../../app/analytics";
 import { callbackProblem, codeProblem, googleCodeProblem, validGoogleLoginStart, validLoginStart, validOpenAILoginStart } from "./anthropic";
 
 export type LoginProvider = "anthropic" | "openai" | "google";
 
+/** Which Claude account a login saves; empty replaces the default account. */
+export interface AnthropicTarget {
+  accountId?: string;
+  /** The reconnected account's label, for the title; the daemon keeps the stored one. */
+  label?: string;
+  /** Create a new named account (its id derived from the label). */
+  addAccount?: boolean;
+}
+
+interface Completed {
+  /** Non-fatal notice from the daemon, e.g. the account is already connected. */
+  warning?: string;
+}
+
 interface ProviderFlow {
   title: string;
   flow: string;
   account: string;
-  begin: () => Promise<{ attemptId: string; authorizationUrl: string; expiresAtUnix: bigint }>;
-  complete: (attemptId: string, pasted: string) => Promise<unknown>;
+  /** label: the account name typed in the dialog (add-account only). */
+  begin: (label: string) => Promise<{ attemptId: string; authorizationUrl: string; expiresAtUnix: bigint }>;
+  complete: (attemptId: string, pasted: string) => Promise<Completed | unknown>;
   cancel: (attemptId: string) => Promise<unknown>;
   validStart: (resp: { attemptId: string; authorizationUrl: string; expiresAtUnix: bigint }) => boolean;
   problem: (pasted: string) => string | null;
@@ -32,6 +47,10 @@ interface ProviderFlow {
   steps: string;
   /** Shown above the steps when the login path carries account risk. */
   warning?: string;
+  /** What the login replaces, under the steps. */
+  scope: string;
+  /** Ask for an account name before signing in. */
+  askLabel?: boolean;
 }
 
 const FLOWS: Record<LoginProvider, ProviderFlow> = {
@@ -46,6 +65,7 @@ const FLOWS: Record<LoginProvider, ProviderFlow> = {
     problem: codeProblem,
     pasteLabel: "Paste code#state",
     steps: "Sign in with your Claude Pro or Max account, then paste the full code Anthropic’s page shows (code#state).",
+    scope: "This replaces the default Claude login for every project on this daemon. The tokens stay on the daemon.",
   },
   openai: {
     title: "Connect ChatGPT",
@@ -59,6 +79,7 @@ const FLOWS: Record<LoginProvider, ProviderFlow> = {
     pasteLabel: "Paste the address",
     steps:
       "Sign in with your ChatGPT Plus or Pro account. Afterwards the browser goes to a localhost:1455 address that probably won’t load; that’s expected. Copy the whole address from the address bar and paste it here.",
+    scope: "This replaces the shared ChatGPT login for every project on this daemon. The tokens stay on the daemon.",
   },
   google: {
     title: "Connect Google AI (unofficial)",
@@ -71,27 +92,57 @@ const FLOWS: Record<LoginProvider, ProviderFlow> = {
     problem: googleCodeProblem,
     pasteLabel: "Paste the authorization code",
     steps: "Sign in with your Google AI Pro or Ultra account. Google’s Antigravity page then shows an authorization code; paste it here.",
+    scope: "This replaces the shared Google login for every project on this daemon. The tokens stay on the daemon.",
     warning:
       "This login is unofficial. It reuses the Google Antigravity CLI’s sign-in to run Gemini on your subscription. Google’s terms forbid using it from third-party software, and Google has suspended accounts for it. A Gemini API key is the supported way to use Gemini.",
   },
 };
 
+/** The Anthropic flow for a target account. */
+function anthropicFlow(target: AnthropicTarget): ProviderFlow {
+  const base = FLOWS.anthropic;
+  if (target.addAccount) {
+    return {
+      ...base,
+      title: "Add Claude account",
+      begin: (label) => client.beginAnthropicLogin({ addAccount: true, label: label.trim() }),
+      scope:
+        "This adds another Claude account; sessions are spread across your accounts. Sign in with a different Claude account than the ones already connected. The tokens stay on the daemon.",
+      askLabel: true,
+    };
+  }
+  if (target.accountId) {
+    const name = target.label || target.accountId;
+    return {
+      ...base,
+      title: `Reconnect Claude (${name})`,
+      // The label is display-only: the daemon keeps the account's stored one.
+      begin: () => client.beginAnthropicLogin({ accountId: target.accountId }),
+      scope: `This replaces the login of the Claude account “${name}”. Its limits and settings are kept. The tokens stay on the daemon.`,
+    };
+  }
+  return base;
+}
+
 let openSeq = 0;
 let openProvider: LoginProvider | null = null;
+let openTarget: AnthropicTarget = {};
 const listeners = new Set<() => void>();
 function emit() {
   for (const l of listeners) l();
 }
 
-export function openSubscriptionLogin(provider: LoginProvider) {
+export function openSubscriptionLogin(provider: LoginProvider, target: AnthropicTarget = {}) {
   if (openProvider) return;
   openProvider = provider;
+  openTarget = provider === "anthropic" ? target : {};
   openSeq++;
   emit();
 }
 
-export function openAnthropicLogin() {
-  openSubscriptionLogin("anthropic");
+/** Opens the Claude login: the default account, a named one, or a new one. */
+export function openAnthropicLogin(target: AnthropicTarget = {}) {
+  openSubscriptionLogin("anthropic", target);
 }
 
 export function openOpenAILogin() {
@@ -121,7 +172,7 @@ function useOpen(): { provider: LoginProvider | null; seq: number } {
 /** Host rendered once by the shell. */
 export function AnthropicLoginDialog() {
   const { provider, seq } = useOpen();
-  const flow = FLOWS[provider ?? "anthropic"];
+  const flow = provider === "anthropic" ? anthropicFlow(openTarget) : FLOWS[provider ?? "anthropic"];
   return (
     <Modal open={provider !== null} onClose={closeLogin} title={flow.title} className="anthropic-login" view={flow.flow} flow={flow.flow}>
       {provider && <LoginBody key={seq} flow={flow} onClose={closeLogin} />}
@@ -141,6 +192,8 @@ function LoginBody({ flow, onClose }: { flow: ProviderFlow; onClose: () => void 
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [connected, setConnected] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [label, setLabel] = useState("");
   const [error, setError] = useState<string | null>(null);
   // Bumped by every begin/cancel: a late Begin response is cancelled, not shown.
   const generation = useRef(0);
@@ -180,7 +233,7 @@ function LoginBody({ flow, onClose }: { flow: ProviderFlow; onClose: () => void 
     setConnected(false);
     setBusy(true);
     try {
-      const resp = await flow.begin();
+      const resp = await flow.begin(label);
       if (gen !== generation.current) {
         void flow.cancel(resp.attemptId).catch(() => {});
         return;
@@ -220,14 +273,16 @@ function LoginBody({ flow, onClose }: { flow: ProviderFlow; onClose: () => void 
     setError(null);
     setBusy(true);
     try {
-      await flow.complete(attempt.id, pasted);
+      const done = (await flow.complete(attempt.id, pasted)) as Completed | undefined;
       if (gen === generation.current) {
         track.submit(flow.flow);
+        setNotice(done?.warning ?? "");
         setConnected(true);
       }
       // On a daemon with no model yet the login set one up: every view of
       // models and their health is stale now (re-checking is best effort).
       void qc.invalidateQueries({ queryKey: queryKeys.modelsAll });
+      invalidateSubscriptions(qc);
       void refreshHealth(qc).catch(() => {});
     } catch (err) {
       if (gen === generation.current) fail(err, "Login could not be completed. Start a new login.", `${flow.flow}.complete`);
@@ -245,6 +300,11 @@ function LoginBody({ flow, onClose }: { flow: ProviderFlow; onClose: () => void 
           their next request. If no model was set up yet, the daemon set one up with it; otherwise no model settings changed. No work loop
           was restarted.
         </div>
+        {notice && (
+          <div className="banner warn" role="alert">
+            {notice}
+          </div>
+        )}
         <div className="dialog-actions">
           <button type="button" className="btn primary" onClick={onClose} autoFocus>
             Done
@@ -261,9 +321,21 @@ function LoginBody({ flow, onClose }: { flow: ProviderFlow; onClose: () => void 
         </div>
       )}
       <p>{flow.steps}</p>
-      <p className="muted small">
-        This replaces the shared {flow.account} login for every project on this daemon. The tokens stay on the daemon.
-      </p>
+      <p className="muted small">{flow.scope}</p>
+      {flow.askLabel && (
+        <label className="field-label login-step">
+          Account name (optional)
+          <input
+            type="text"
+            className="field"
+            value={label}
+            maxLength={200}
+            placeholder="e.g. Work, Personal 2"
+            disabled={busy || !!attempt}
+            onChange={(e) => setLabel(e.target.value)}
+          />
+        </label>
+      )}
       <div className="login-step">
         <button type="button" className={`btn${attempt ? "" : " primary"}`} disabled={busy} onClick={() => void begin()}>
           {attempt ? "Start a new login" : busy ? "Contacting daemon…" : `Sign in to ${flow.account}`}

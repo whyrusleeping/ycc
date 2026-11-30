@@ -33,6 +33,9 @@ export const queryKeys = {
   usageAll: ["usage"] as const,
   /** GetSubscriptionUsage: provider-side allowance of OAuth accounts. */
   subscriptionUsage: ["subscriptionUsage"] as const,
+  /** ListSubscriptionAccounts: "" lists every provider's accounts. */
+  subscriptionAccounts: (provider: string) => ["subscriptionAccounts", provider] as const,
+  subscriptionAccountsAll: ["subscriptionAccounts"] as const,
   /** Every ListModels result (defaults and per-session). */
   modelsAll: ["models"] as const,
   /** GetModelConfig: one model's full record for editing. */
@@ -450,6 +453,21 @@ export async function refreshSubscriptionUsage(qc: QueryClient) {
   const resp = await client.getSubscriptionUsage({ refresh: true });
   subscriptionRefreshed = true;
   qc.setQueryData(queryKeys.subscriptionUsage, resp.accounts);
+}
+
+/** ListSubscriptionAccounts: configured and logged-in subscription accounts. */
+export function useSubscriptionAccounts(provider = "", enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.subscriptionAccounts(provider),
+    enabled,
+    queryFn: async ({ signal }) => (await client.listSubscriptionAccounts({ provider }, { signal })).accounts,
+  });
+}
+
+/** Refetches account lists and allowance after a login or account change. */
+export function invalidateSubscriptions(qc: QueryClient) {
+  void qc.invalidateQueries({ queryKey: queryKeys.subscriptionAccountsAll });
+  void qc.invalidateQueries({ queryKey: queryKeys.subscriptionUsage });
 }
 
 /** ListReviewTiers: effective tiers (built-ins overlaid) and the default. */
