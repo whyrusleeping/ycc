@@ -1515,25 +1515,13 @@ private struct SessionCell<Content: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background {
                 if isSelected {
-                    // In a flat list the marker is a full-height bar on the
-                    // cell's leading edge, clear of the running glow inside
-                    // it. In a section card it is an inset pill instead: an
-                    // edge bar got clipped by the card's rounded corners on
-                    // the first and last rows.
-                    Color.accentColor.opacity(0.14)
-                        .overlay(alignment: .leading) {
-                            if flat {
-                                Rectangle()
-                                    .fill(Color.accentColor)
-                                    .frame(width: 4)
-                            } else {
-                                Capsule()
-                                    .fill(Color.accentColor)
-                                    .frame(width: 4)
-                                    .padding(.vertical, 14)
-                                    .padding(.leading, 5)
-                            }
-                        }
+                    // A full-height bar on the cell's leading edge, clear of
+                    // the running glow inside it; no row tint. Only the
+                    // two-pane sidebar, a flat list, selects rows.
+                    Rectangle()
+                        .fill(Color.accentColor)
+                        .frame(width: 4)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 if isRunning { RunningGlow(isFirst: isFirst, isLast: isLast, flat: flat) }
             }
