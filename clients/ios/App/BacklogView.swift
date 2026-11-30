@@ -12,10 +12,11 @@ import YccProto
 ///
 /// Tapping a card opens the task detail; the card's move menu and the long-press
 /// context menu change status in place; the toolbar "+" opens quick capture, and
-/// the overflow menu holds the sort order plus the daemon's backlog-placed
-/// presets (grooming) and re-onboarding. Under the work-loop banner, a strip
-/// shows the latest automatic backlog groom (tap for its report) with a
-/// "Groom now" button. A
+/// the overflow menu holds the sort order, work-loop controls, automatic-grooming
+/// status, and the daemon's backlog-placed presets (grooming) and re-onboarding.
+/// Resting work loops and groom schedules take no header space: compact status
+/// pills appear only while a loop or groom is active (or has detached waiting
+/// sessions), and dismissible failure strips appear only when a run failed. A
 /// mid-screen `.unauthorized` failure routes back to the connect screen via
 /// ``AppModel/handleUnauthorized()``.
 struct BacklogView: View {
@@ -42,6 +43,9 @@ struct BacklogView: View {
     @AppStorage("backlog.presentation") private var presentation: Presentation = .board
     /// Card/row ordering, shared by both presentations and remembered across launches.
     @AppStorage("backlog.sort") private var backlogSort: BacklogSort = .newestFirst
+    /// Dismissed failure-banner keys (JSON string arrays, capped to the last 50).
+    @AppStorage("backlog.dismissedLoopBanners") private var dismissedLoopBannersRaw = "[]"
+    @AppStorage("backlog.dismissedGroomBanners") private var dismissedGroomBannersRaw = "[]"
 
     /// The project to scope the backlog to (carried from the landing view).
     private let initialProject: String
@@ -121,10 +125,24 @@ struct BacklogView: View {
             set: { if !$0 { scopedLoopModel?.completionMessage = nil } })
     }
 
-    /// Capture sheet and work-loop result alerts (the start/stop confirmations
-    /// sit on the banner buttons).
+    /// Capture sheet, work-loop start/stop dialogs, and result alerts.
     private func withDialogs(_ content: some View) -> some View {
         content
+        .sheet(item: $pendingLoopStart) { target in
+            WorkLoopStartSheet(model: target) {
+                // A project switch meanwhile drops the start.
+                guard target === scopedLoopModel else { return }
+                Analytics.action("loop.start")
+                Task { await target.start() }
+            }
+        }
+        .workLoopStopConfirmation(
+            isPresented: $showLoopStopConfirmation,
+            message: WorkLoopModel.stopConfirmMessage(for: scopedLoopModel?.loop)
+        ) {
+            guard let loopModel = scopedLoopModel else { return }
+            Task { await loopModel.stop() }
+        }
         .sheet(isPresented: $showGroomSheet) {
             if let groomStatus {
                 groomSheet(groomStatus, project: groomProject)
@@ -180,8 +198,9 @@ struct BacklogView: View {
         .disabled(model == nil)
     }
 
-    /// Sort order, then the project's preset actions (groom the backlog,
-    /// onboard / re-onboard) when a single project is shown.
+    /// Sort order, work-loop controls, automatic-grooming status, and the
+    /// project's preset actions (groom the backlog, onboard / re-onboard) when a
+    /// single project is shown.
     private var moreMenu: some View {
         Menu {
             Section("Sort") {
@@ -191,14 +210,60 @@ struct BacklogView: View {
                     }
                 }
             }
-            if let model, !model.selectedProject.isEmpty, let presetActions {
+            if let model, !model.selectedProject.isEmpty, app.client != nil {
+                Section("Work loop") {
+                    let loopModel = scopedLoopModel
+                    let state = loopModel?.state ?? .none
+                    if loopModel?.canStart == true {
+                        Button {
+                            pendingLoopStart = scopedLoopModel
+                        } label: {
+                            Label("Start work loop", systemImage: "play.circle")
+                        }
+                    } else if state == .stopping {
+                        Button {} label: {
+                            Label("Stopping work loop…", systemImage: "stop.circle")
+                        }
+                        .disabled(true)
+                    } else if state.isActive {
+                        Button(role: .destructive) {
+                            showLoopStopConfirmation = true
+                        } label: {
+                            Label("Stop work loop", systemImage: "stop.circle")
+                        }
+                        .disabled(loopModel?.canStop != true)
+                    }
+                    Button {
+                        router.open(.workLoop(project: model.selectedProject))
+                    } label: {
+                        Label("Open work loop", systemImage: "arrow.triangle.2.circlepath")
+                    }
+                }
                 Section {
-                    presetActionButtons(
-                        presetActions, project: model.selectedProject,
-                        placements: [PresetPlacement.backlog, PresetPlacement.onboarding],
-                        needsOnboarding: model.projects
-                            .first(where: { $0.name == model.selectedProject })?.needsOnboardingStatus,
-                        open: { router.open($0) })
+                    if let groomStatus = scopedGroomStatus {
+                        if !groomStatus.groomSessionID.isEmpty {
+                            Button {
+                                openGroomSession(groomStatus.groomSessionID, project: groomProject, live: true)
+                            } label: {
+                                Label("Watch groom", systemImage: "eye")
+                            }
+                        }
+                        Button {
+                            Analytics.action("backlog.groom_details", via: .tap)
+                            showGroomSheet = true
+                            Task { await loadGroomStatus() }
+                        } label: {
+                            Label("Grooming status", systemImage: "doc.text.magnifyingglass")
+                        }
+                    }
+                    if let presetActions {
+                        presetActionButtons(
+                            presetActions, project: model.selectedProject,
+                            placements: [PresetPlacement.backlog, PresetPlacement.onboarding],
+                            needsOnboarding: model.projects
+                                .first(where: { $0.name == model.selectedProject })?.needsOnboardingStatus,
+                            open: { router.open($0) })
+                    }
                 }
             }
         } label: {
@@ -210,12 +275,9 @@ struct BacklogView: View {
     private func content(_ model: BacklogModel) -> some View {
         VStack(spacing: 0) {
             if !model.selectedProject.isEmpty, app.client != nil {
-                workLoopBanner(model)
-                Divider()
-                if let groomStatus, groomProject == model.selectedProject {
-                    groomBanner(groomStatus, project: groomProject)
-                    Divider()
-                }
+                headerStatusBar(model)
+                loopFailureBanner(model)
+                groomFailureBanner(model)
             }
             backlogContent(model)
         }
@@ -254,128 +316,251 @@ struct BacklogView: View {
         }
     }
 
-    private func workLoopBanner(_ model: BacklogModel) -> some View {
-        let loopModel = scopedLoopModel
-        let state = loopModel?.state ?? .none
-        return HStack(spacing: 10) {
-            Button {
-                router.open(.workLoop(project: model.selectedProject))
-            } label: {
-                HStack(spacing: 8) {
-                    WorkLoopStateBadge(state: state)
-                    Text(Self.bannerDetail(for: loopModel?.loop, state: state))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(state == .finished ? 3 : 1)
-                    Spacer(minLength: 0)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
+    private var scopedGroomStatus: Ycc_V1_GetBacklogGroomResponse? {
+        guard let model, let groomStatus,
+              !model.selectedProject.isEmpty,
+              groomProject == model.selectedProject else { return nil }
+        return groomStatus
+    }
 
-            if loopModel?.canStart == true {
-                Button {
-                    pendingLoopStart = scopedLoopModel
-                } label: {
-                    Label("Start loop", systemImage: "play.circle")
-                        .labelStyle(.iconOnly)
-                }
-                .accessibilityLabel("Start work loop")
-            } else if state == .stopping {
-                Button {} label: {
-                    Label("Stopping…", systemImage: "stop.circle")
-                        .font(.caption)
-                }
-                .disabled(true)
-                .accessibilityLabel("Stopping work loop")
-            } else if state.isActive {
-                Button(role: .destructive) {
-                    showLoopStopConfirmation = true
-                } label: {
-                    Label("Stop loop", systemImage: "stop.circle")
-                        .labelStyle(.iconOnly)
-                }
-                .disabled(loopModel?.canStop != true)
-                .accessibilityLabel("Stop work loop")
-                .workLoopStopConfirmation(
-                    isPresented: $showLoopStopConfirmation,
-                    message: WorkLoopModel.stopConfirmMessage(for: loopModel?.loop)
-                ) {
-                    guard let loopModel = scopedLoopModel else { return }
-                    Task { await loopModel.stop() }
-                }
+    private var currentDecisionsTaskID: String? {
+        guard let raw = scopedGroomStatus?.decisionsTaskID.trimmingCharacters(in: .whitespacesAndNewlines),
+              !raw.isEmpty else { return nil }
+        return raw
+    }
+
+    // MARK: - Header status pills & failure banners
+
+    private struct LoopPillModel {
+        let label: String
+        let tone: HeaderPillTone
+        let accessibilityLabel: String
+    }
+
+    private func loopPillModel(for model: BacklogModel) -> LoopPillModel? {
+        guard let loop = scopedLoopModel?.loop else { return nil }
+        let state = WorkLoopModel.state(for: loop)
+        if state.isActive {
+            let slots = WorkLoopModel.slotsLine(for: loop)
+            let detail: String
+            if state == .stopping {
+                detail = "stopping…"
+            } else {
+                detail = slots.isEmpty ? state.title.lowercased() : slots
+            }
+            let tone: HeaderPillTone = switch state {
+            case .running: .running
+            case .waiting: .waiting
+            default: .stopping
+            }
+            return LoopPillModel(
+                label: "Loop · \(detail)",
+                tone: tone,
+                accessibilityLabel: "Work loop: \(WorkLoopModel.bannerLine(for: loop))")
+        }
+        if state == .finished, !WorkLoopModel.isFailureOutcome(loop.outcome) {
+            let waiting = WorkLoopModel.outcomeWaitingCount(loop.outcome)
+            if waiting > 0 {
+                return LoopPillModel(
+                    label: "Loop · \(waiting) waiting",
+                    tone: .muted,
+                    accessibilityLabel: "Work loop: \(WorkLoopModel.compactOutcome(loop.outcome))")
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
-        .background(Color(.secondarySystemGroupedBackground))
-        .sheet(item: $pendingLoopStart) { target in
-            WorkLoopStartSheet(model: target) {
-                // A project switch meanwhile drops the start.
-                guard target === scopedLoopModel else { return }
-                Analytics.action("loop.start")
-                Task { await target.start() }
+        return nil
+    }
+
+    /// Compact inline pills shown only while a work loop or automatic groom is
+    /// live (or detached loop sessions are still waiting on background jobs),
+    /// plus a Decisions shortcut in list view. Takes zero height at rest.
+    @ViewBuilder
+    private func headerStatusBar(_ model: BacklogModel) -> some View {
+        let loopPill = loopPillModel(for: model)
+        let runningGroomID = scopedGroomStatus.flatMap { $0.groomSessionID.isEmpty ? nil : $0.groomSessionID }
+        let listDecisionsID = presentation == .list ? currentDecisionsTaskID : nil
+
+        if loopPill != nil || runningGroomID != nil || listDecisionsID != nil {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    if let loopPill {
+                        Button {
+                            router.open(.workLoop(project: model.selectedProject))
+                        } label: {
+                            HeaderStatusPill(label: loopPill.label, tone: loopPill.tone)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(loopPill.accessibilityLabel)
+                        .accessibilityHint("Opens the work loop")
+                    }
+                    if let runningGroomID {
+                        Button {
+                            Analytics.action("backlog.watch_groom", via: .tap)
+                            openGroomSession(runningGroomID, project: model.selectedProject, live: true)
+                        } label: {
+                            HeaderStatusPill(label: "Grooming…", tone: .running)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Backlog grooming in progress")
+                        .accessibilityHint("Opens the live grooming session")
+                    }
+                    if let listDecisionsID {
+                        Button {
+                            router.open(.taskDetail(
+                                project: model.selectedProject,
+                                taskID: listDecisionsID,
+                                title: "Backlog groom: decisions needed"))
+                        } label: {
+                            HeaderStatusPill(label: "Decisions (\(listDecisionsID))", tone: .decisions)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Backlog groom decisions needed, task \(listDecisionsID)")
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
             }
+            .background(Color(.systemGroupedBackground))
+            Divider()
         }
     }
 
-    /// The banner text beside the state badge. `bannerLine` leads with the
-    /// state ("Not running", "Running · …"), which the badge already shows —
-    /// the banner read "Not running  Not running". Name the loop instead and
-    /// keep only the detail.
-    private static func bannerDetail(for loop: Ycc_V1_WorkLoopInfo?, state: WorkLoopState) -> String {
-        guard let loop else { return "Work loop" }
-        switch state {
-        case .running:
-            let slots = WorkLoopModel.slotsLine(for: loop)
-            return ["Work loop", slots, WorkLoopModel.summaryLine(for: loop, withLive: slots.isEmpty)]
-                .filter { !$0.isEmpty }.joined(separator: " · ")
-        case .waiting:
-            return [WorkLoopModel.waitingLine(for: loop), WorkLoopModel.slotsLine(for: loop)]
-                .filter { !$0.isEmpty }.joined(separator: " · ")
-        case .finished:
-            return loop.outcome.isEmpty ? "Work loop · \(WorkLoopModel.summaryLine(for: loop))" : loop.outcome
-        case .stopping, .none, .unknown:
-            return "Work loop"
+    /// Dismissible failure strip: shown only when the latest work loop ended in
+    /// a genuine failure (not a normal drain, requested stop, or budget cap).
+    @ViewBuilder
+    private func loopFailureBanner(_ model: BacklogModel) -> some View {
+        if let loop = scopedLoopModel?.loop,
+           WorkLoopModel.state(for: loop) == .finished,
+           WorkLoopModel.isFailureOutcome(loop.outcome) {
+            let dismissKey = loop.loopID.isEmpty ? "\(model.selectedProject):\(loop.outcome)" : loop.loopID
+            if !Self.dismissedKeys(from: dismissedLoopBannersRaw).contains(dismissKey) {
+                let compact = WorkLoopModel.compactOutcome(loop.outcome)
+                HStack(spacing: 10) {
+                    Button {
+                        router.open(.workLoop(project: model.selectedProject))
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "exclamationmark.triangle")
+                                .font(.caption)
+                                .foregroundStyle(Theme.danger)
+                            Text("Work loop · \(compact)")
+                                .font(.caption)
+                                .foregroundStyle(.primary)
+                                .lineLimit(2)
+                                .multilineTextAlignment(.leading)
+                            Spacer(minLength: 0)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Work loop failed: \(compact)")
+                    .accessibilityHint("Opens the work loop")
+
+                    Button {
+                        dismissedLoopBannersRaw = Self.appendingDismissedKey(
+                            dismissKey, to: dismissedLoopBannersRaw)
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .padding(4)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Dismiss work loop failure")
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .background(Theme.danger.opacity(0.08))
+                .background(Color(.secondarySystemGroupedBackground))
+                Divider()
+            }
         }
     }
 
     // MARK: - Automatic backlog grooming
 
-    /// One line under the work-loop banner: the latest automatic groom (tap
-    /// for its report and session) and a "Groom now" / "Watch" button.
-    private func groomBanner(_ status: Ycc_V1_GetBacklogGroomResponse, project: String) -> some View {
-        let line = BacklogGroomSummary.line(status)
-        let failed = BacklogGroomSummary.failed(status)
-        return HStack(spacing: 10) {
-            Button {
-                Analytics.action("backlog.groom_details", via: .tap)
-                showGroomSheet = true
-                Task { await loadGroomStatus() }
-            } label: {
-                HStack(spacing: 8) {
-                    if failed {
-                        Image(systemName: "exclamationmark.triangle")
-                            .font(.caption)
-                            .foregroundStyle(Theme.attention)
+    /// Dismissible failure strip: shown only when the latest automatic groom
+    /// failed (resting/due schedules stay out of the way; status and manual
+    /// grooming live in the overflow menu).
+    @ViewBuilder
+    private func groomFailureBanner(_ model: BacklogModel) -> some View {
+        if let status = scopedGroomStatus, BacklogGroomSummary.failed(status) {
+            let project = model.selectedProject
+            let dismissKey = status.lastGroom.sessionID.isEmpty
+                ? "\(project):failed"
+                : status.lastGroom.sessionID
+            if !Self.dismissedKeys(from: dismissedGroomBannersRaw).contains(dismissKey) {
+                let line = BacklogGroomSummary.line(status)
+                HStack(spacing: 10) {
+                    Button {
+                        Analytics.action("backlog.groom_details", via: .tap)
+                        showGroomSheet = true
+                        Task { await loadGroomStatus() }
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "exclamationmark.triangle")
+                                .font(.caption)
+                                .foregroundStyle(Theme.danger)
+                            Text("Backlog groom · \(line)")
+                                .font(.caption)
+                                .foregroundStyle(.primary)
+                                .lineLimit(2)
+                                .multilineTextAlignment(.leading)
+                            Spacer(minLength: 0)
+                        }
+                        .contentShape(Rectangle())
                     }
-                    Text("Groom · \(line)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                    Spacer(minLength: 0)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Backlog grooming: \(line)")
-            .accessibilityHint("Shows the latest groom's report")
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Backlog grooming failed: \(line)")
+                    .accessibilityHint("Shows the latest groom's report")
 
-            groomActionButton(status, project: project, compact: true)
+                    Button {
+                        startGroom(project: project)
+                    } label: {
+                        Text(isStartingGroom ? "Starting…" : "Retry")
+                            .font(.caption.weight(.semibold))
+                    }
+                    .disabled(isStartingGroom)
+
+                    Button {
+                        dismissedGroomBannersRaw = Self.appendingDismissedKey(
+                            dismissKey, to: dismissedGroomBannersRaw)
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .padding(4)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Dismiss groom failure")
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .background(Theme.danger.opacity(0.08))
+                .background(Color(.secondarySystemGroupedBackground))
+                Divider()
+            }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
-        .background(Color(.secondarySystemGroupedBackground))
+    }
+
+    private static func dismissedKeys(from raw: String) -> [String] {
+        guard let data = raw.data(using: .utf8),
+              let decoded = try? JSONDecoder().decode([String].self, from: data) else {
+            return []
+        }
+        return decoded
+    }
+
+    private static func appendingDismissedKey(_ key: String, to raw: String) -> String {
+        var keys = dismissedKeys(from: raw).filter { $0 != key }
+        keys.append(key)
+        if keys.count > 50 { keys = Array(keys.suffix(50)) }
+        guard let data = try? JSONEncoder().encode(keys),
+              let encoded = String(data: data, encoding: .utf8) else {
+            return raw
+        }
+        return encoded
     }
 
     /// "Groom now", or "Watch groom" while an automatic groom runs.
@@ -509,6 +694,7 @@ struct BacklogView: View {
     private func loadGroomStatus() async {
         guard let project = model?.selectedProject, !project.isEmpty, let client = app.client else {
             groomStatus = nil
+            model?.decisionsTaskID = nil
             return
         }
         do {
@@ -516,12 +702,17 @@ struct BacklogView: View {
             guard model?.selectedProject == project else { return }
             groomStatus = status
             groomProject = project
+            let decisions = status.decisionsTaskID.trimmingCharacters(in: .whitespacesAndNewlines)
+            model?.decisionsTaskID = decisions.isEmpty ? nil : decisions
         } catch YccError.unauthorized {
             app.handleUnauthorized()
         } catch {
             // Grooming status is an extra: a daemon without the RPC, or a
             // failed read, just hides the banner.
-            if groomProject != project { groomStatus = nil }
+            if groomProject != project {
+                groomStatus = nil
+                model?.decisionsTaskID = nil
+            }
         }
     }
 
@@ -570,7 +761,9 @@ struct BacklogView: View {
                             title: task.title)
                         ) {
                             BacklogRow(
-                                task: task, isUpdating: model.isUpdating(task.id),
+                                task: task,
+                                isDecisions: isDecisionsTask(task, in: model),
+                                isUpdating: model.isUpdating(task.id),
                                 openHolder: { openHolder($0, project: model.selectedProject) })
                         }
                         .contextMenu {
@@ -880,6 +1073,7 @@ private struct BacklogLane: View {
             BacklogCard(
                 model: model,
                 task: task,
+                isDecisions: isDecisionsTask(task, in: model),
                 isUpdating: model.isUpdating(task.id),
                 openHolder: openHolder)
         }
@@ -912,6 +1106,7 @@ private struct BacklogLane: View {
 private struct BacklogCard: View {
     let model: BacklogModel
     let task: Ycc_V1_BacklogTaskSummary
+    var isDecisions = false
     var isUpdating = false
     var openHolder: (Ycc_V1_TaskHolder) -> Void = { _ in }
 
@@ -924,6 +1119,9 @@ private struct BacklogCard: View {
                 Text(task.id)
                     .font(.caption2.monospaced())
                     .foregroundStyle(.secondary)
+                if isDecisions {
+                    DecisionsTag()
+                }
                 Spacer(minLength: 4)
                 if isUpdating {
                     ProgressView().controlSize(.mini)
@@ -958,10 +1156,19 @@ private struct BacklogCard: View {
             }
         }
         .padding(10)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background {
+            let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+            shape
+                .fill(Color(.secondarySystemGroupedBackground))
+                .overlay {
+                    if isDecisions {
+                        shape.fill(Theme.attention.opacity(0.06))
+                    }
+                }
+        }
         .overlay(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(Color(.separator).opacity(0.5)))
+                .strokeBorder(isDecisions ? Theme.attention.opacity(0.5) : Color(.separator).opacity(0.5)))
         .opacity(isUpdating ? 0.6 : 1)
     }
 
@@ -1006,6 +1213,7 @@ private struct BacklogCard: View {
 /// change for this row is in flight.
 private struct BacklogRow: View {
     let task: Ycc_V1_BacklogTaskSummary
+    var isDecisions = false
     var isUpdating = false
     var openHolder: (Ycc_V1_TaskHolder) -> Void = { _ in }
 
@@ -1017,6 +1225,9 @@ private struct BacklogRow: View {
                 Text(task.id)
                     .font(.caption.monospaced())
                     .foregroundStyle(.secondary)
+                if isDecisions {
+                    DecisionsTag()
+                }
                 Text(task.title.isEmpty ? "(untitled)" : task.title)
                     .font(.headline)
                     .lineLimit(2)
@@ -1078,5 +1289,90 @@ struct PriorityBadge: View {
         case 2: return Theme.attention
         default: return .secondary
         }
+    }
+}
+
+@MainActor
+private func isDecisionsTask(_ task: Ycc_V1_BacklogTaskSummary, in model: BacklogModel) -> Bool {
+    guard TaskStatus(status: task.status) == .proposed,
+          let decisionsID = model.decisionsTaskID,
+          !decisionsID.isEmpty else { return false }
+    return BacklogModel.normalizeTaskID(task.id) == BacklogModel.normalizeTaskID(decisionsID)
+}
+
+private enum HeaderPillTone {
+    case running
+    case waiting
+    case stopping
+    case muted
+    case decisions
+
+    var dotColor: Color? {
+        switch self {
+        case .running: return Theme.liveGlow
+        case .waiting: return Theme.attention
+        case .stopping: return .secondary
+        case .muted, .decisions: return nil
+        }
+    }
+
+    var textColor: Color {
+        switch self {
+        case .running: return Theme.live
+        case .waiting, .decisions: return Theme.attention
+        case .stopping, .muted: return .secondary
+        }
+    }
+
+    var borderColor: Color {
+        switch self {
+        case .running: return Theme.live.opacity(0.45)
+        case .waiting, .decisions: return Theme.attention.opacity(0.5)
+        case .stopping, .muted: return Color(.separator)
+        }
+    }
+}
+
+/// Compact mono capsule cue for active loop / grooming / decisions status,
+/// mirroring the web backlog header's `.header-status-pill`.
+private struct HeaderStatusPill: View {
+    let label: String
+    let tone: HeaderPillTone
+
+    var body: some View {
+        HStack(spacing: 5) {
+            if let dotColor = tone.dotColor {
+                Circle()
+                    .fill(dotColor)
+                    .frame(width: 6, height: 6)
+                    .accessibilityHidden(true)
+            }
+            Text(label)
+                .font(.caption2.monospaced().weight(.medium))
+                .foregroundStyle(tone.textColor)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 4)
+        .background(Color(.secondarySystemGroupedBackground), in: Capsule())
+        .overlay(Capsule().strokeBorder(tone.borderColor))
+        .fixedSize()
+    }
+}
+
+/// Small mono "Decisions" tag on the standing backlog-groom decisions task
+/// pinned at the top of Proposed.
+private struct DecisionsTag: View {
+    var body: some View {
+        Text("Decisions")
+            .font(.caption2.monospaced().weight(.medium))
+            .foregroundStyle(Theme.attention)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 1)
+            .overlay(
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    .strokeBorder(Theme.attention.opacity(0.45)))
+            .lineLimit(1)
+            .fixedSize()
     }
 }

@@ -803,4 +803,36 @@ final class WorkLoopModelTests: XCTestCase {
         value.resumeAt = ""
         XCTAssertNil(WorkLoopModel.resumeAtDate(for: value))
     }
+
+    func testOutcomeFailureClassificationAndCompaction() {
+        XCTAssertFalse(WorkLoopModel.isFailureOutcome(""))
+        XCTAssertFalse(WorkLoopModel.isFailureOutcome("loop complete: no ready tasks remain"))
+        XCTAssertFalse(WorkLoopModel.isFailureOutcome("loop stopped: requested"))
+        XCTAssertFalse(WorkLoopModel.isFailureOutcome(
+            "loop stopped: requested; still waiting on background jobs: s_4228e681bc5281c4 (0394)"))
+        XCTAssertFalse(WorkLoopModel.isFailureOutcome("loop stopped: budget reached (1.2M tokens, cap 1M)"))
+        XCTAssertTrue(WorkLoopModel.isFailureOutcome("loop stopped: session failed (invalid_request)"))
+        XCTAssertTrue(WorkLoopModel.isFailureOutcome("loop stopped: refresh token expired"))
+
+        let raw = "loop stopped: requested; still waiting on background jobs: s_4228e681bc5281c4 (0394), s_9232b76d1b47abbd (0229), s_amber-cedar-4f2a (0519)"
+        XCTAssertEqual(WorkLoopModel.outcomeWaitingCount(raw), 3)
+        XCTAssertEqual(WorkLoopModel.compactOutcome(raw), "Stopped by request · 3 waiting on background jobs")
+
+        var finished = loop(state: "finished")
+        finished.outcome = raw
+        XCTAssertEqual(WorkLoopModel.bannerLine(for: finished), "Stopped by request · 3 waiting on background jobs")
+
+        XCTAssertEqual(
+            WorkLoopModel.compactOutcome(
+                "loop stopped: session failed (rate_limit); still working after their jobs woke them: s_amber-cedar-4f2a (0394)"),
+            "loop stopped: session failed (rate_limit) · 1 still working")
+        XCTAssertEqual(
+            WorkLoopModel.outcomeWaitingCount(
+                "loop stopped: daemon restarted; sessions were waiting on background jobs: s_4228e681bc5281c4 (0394)"),
+            0)
+        XCTAssertEqual(
+            WorkLoopModel.compactOutcome(
+                "loop complete: remaining ready tasks are held by other live sessions: 0229 (s_9232b76d1b47abbd)"),
+            "loop complete: remaining ready tasks are held by other live sessions: 0229 (s_9232b76d…)")
+    }
 }

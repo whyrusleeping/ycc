@@ -341,4 +341,25 @@ final class BacklogModelTests: XCTestCase {
         XCTAssertFalse(ok)
         XCTAssertTrue(model.unauthorized)
     }
+
+    func testNormalizeTaskIDAndPinDecisionsTaskInProposed() {
+        XCTAssertEqual(BacklogModel.normalizeTaskID(" 42 "), "0042")
+        XCTAssertEqual(BacklogModel.normalizeTaskID("0550"), "0550")
+        XCTAssertEqual(BacklogModel.normalizeTaskID("abc"), "abc")
+
+        let tasks = [
+            summary("0500", status: "proposed", priority: 3),
+            summary("0550", status: "proposed", priority: 3),
+            summary("0600", status: "proposed", priority: 1),
+            summary("0551", status: "todo", priority: 3),
+        ]
+        let lanes = BacklogModel.board(from: tasks, sort: .newestFirst, decisionsTaskID: "550")
+        XCTAssertEqual(
+            lanes.first(where: { $0.status == .proposed })?.tasks.map(\.id),
+            ["0550", "0600", "0500"])
+        let sections = BacklogModel.sections(from: tasks, sort: .priority, decisionsTaskID: "0550")
+        XCTAssertEqual(
+            sections.first(where: { $0.status == .proposed })?.tasks.map(\.id),
+            ["0550", "0600", "0500"])
+    }
 }

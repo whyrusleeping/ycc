@@ -161,6 +161,9 @@ public final class BacklogModel {
     public var selectedProject: String = ""
     /// Ordering within each status section or board lane.
     public var sort: BacklogSort = .newestFirst
+    /// The standing "Backlog groom: decisions needed" task ID, if any; pinned
+    /// to the top of Proposed so it stays easy to spot without a resting banner.
+    public var decisionsTaskID: String?
 
     public private(set) var isLoading = false
     public private(set) var errorMessage: String?
@@ -216,10 +219,14 @@ public final class BacklogModel {
     public var showsProjectFilter: Bool { projects.count > 1 }
 
     /// Tasks grouped into ordered status sections.
-    public var sections: [BacklogSection] { Self.sections(from: tasks, sort: sort) }
+    public var sections: [BacklogSection] {
+        Self.sections(from: tasks, sort: sort, decisionsTaskID: decisionsTaskID)
+    }
 
     /// Tasks grouped into board lanes, in workflow order.
-    public var board: [BacklogSection] { Self.board(from: tasks, sort: sort) }
+    public var board: [BacklogSection] {
+        Self.board(from: tasks, sort: sort, decisionsTaskID: decisionsTaskID)
+    }
 
     /// (Re)load the backlog for the selected project. The project list comes
     /// from the app-level cache when available; otherwise it is fetched
@@ -498,12 +505,38 @@ public final class BacklogModel {
         }.map(\.element)
     }
 
+    /// Normalize a task id the way the store does: trim whitespace and zero-pad
+    /// numeric ids to 4 digits.
+    public static func normalizeTaskID(_ id: String) -> String {
+        let trimmed = id.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed.allSatisfy(\.isASCII), trimmed.allSatisfy(\.isNumber),
+              let number = Int(trimmed) else { return trimmed }
+        return String(format: "%04d", number)
+    }
+
+    private static func pinDecisionsTask(
+        _ tasks: [Ycc_V1_BacklogTaskSummary], decisionsTaskID: String?
+    ) -> [Ycc_V1_BacklogTaskSummary] {
+        guard let raw = decisionsTaskID?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !raw.isEmpty else { return tasks }
+        let target = normalizeTaskID(raw)
+        guard let index = tasks.firstIndex(where: { normalizeTaskID($0.id) == target }),
+              index > 0 else { return tasks }
+        var reordered = tasks
+        let pinned = reordered.remove(at: index)
+        reordered.insert(pinned, at: 0)
+        return reordered
+    }
+
     /// Group tasks by status into ordered sections (active work first, done
     /// trailing — see ``TaskStatus/sortOrder``). Within a section, tasks use the
-    /// selected display order, newest-first by default. Empty statuses produce no
-    /// section.
+    /// selected display order, newest-first by default, with the standing
+    /// grooming decisions task pinned first in Proposed. Empty statuses produce
+    /// no section.
     public static func sections(
-        from tasks: [Ycc_V1_BacklogTaskSummary], sort: BacklogSort = .newestFirst
+        from tasks: [Ycc_V1_BacklogTaskSummary],
+        sort: BacklogSort = .newestFirst,
+        decisionsTaskID: String? = nil
     ) -> [BacklogSection] {
         var byStatus: [TaskStatus: [Ycc_V1_BacklogTaskSummary]] = [:]
         var order: [TaskStatus] = []
@@ -512,6 +545,9 @@ public final class BacklogModel {
             if byStatus[status] == nil { order.append(status) }
             byStatus[status, default: []].append(task)
         }
+        if let proposed = byStatus[.proposed] {
+            byStatus[.proposed] = pinDecisionsTask(proposed, decisionsTaskID: decisionsTaskID)
+        }
         return order
             .sorted { $0.sortOrder < $1.sortOrder }
             .map { BacklogSection(status: $0, tasks: byStatus[$0] ?? []) }
@@ -519,16 +555,22 @@ public final class BacklogModel {
 
     /// Group tasks into board lanes in workflow order (see
     /// ``TaskStatus/boardOrder``), ordering cards within each lane newest-first by
-    /// default. Unlike ``sections(from:)`` this keeps **empty lanes** — a board
+    /// default, with the standing grooming decisions task pinned first in
+    /// Proposed. Unlike ``sections(from:)`` this keeps **empty lanes** — a board
     /// with a missing "In review" column stops being a board, and an empty lane is
     /// also the target you want to move a card into. A lane for ``unknown`` is
     /// appended only when some task actually has one.
     public static func board(
-        from tasks: [Ycc_V1_BacklogTaskSummary], sort: BacklogSort = .newestFirst
+        from tasks: [Ycc_V1_BacklogTaskSummary],
+        sort: BacklogSort = .newestFirst,
+        decisionsTaskID: String? = nil
     ) -> [BacklogSection] {
         var byStatus: [TaskStatus: [Ycc_V1_BacklogTaskSummary]] = [:]
         for task in sorted(tasks, by: sort) {
             byStatus[TaskStatus(status: task.status), default: []].append(task)
+        }
+        if let proposed = byStatus[.proposed] {
+            byStatus[.proposed] = pinDecisionsTask(proposed, decisionsTaskID: decisionsTaskID)
         }
         var lanes = TaskStatus.boardColumns.map {
             BacklogSection(status: $0, tasks: byStatus[$0] ?? [])

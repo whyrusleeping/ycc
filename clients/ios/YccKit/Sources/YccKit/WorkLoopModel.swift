@@ -464,6 +464,86 @@ public final class WorkLoopModel {
         return "\(subject) uncommitted changes in \(files) (\(ids))"
     }
 
+    private static let waiterClausePattern = try! NSRegularExpression(
+        pattern: #";\s*(still waiting on background jobs|still working after their jobs woke them|sessions were waiting on background jobs):\s*([^;]+)"#,
+        options: [.caseInsensitive])
+    private static let sessionIDPattern = try! NSRegularExpression(
+        pattern: #"\bs_(?:[a-z]+-[a-z]+-[0-9a-f]{4}|[0-9a-f]{16})\b"#)
+
+    private static func countWaiterEntries(_ list: String) -> Int {
+        list.split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .count
+    }
+
+    /// True when a finished loop outcome represents a genuine failure rather
+    /// than a normal drain, user-requested stop, or budget cap.
+    public static func isFailureOutcome(_ outcome: String) -> Bool {
+        let lower = outcome.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if lower.isEmpty { return false }
+        if lower.hasPrefix("loop complete") { return false }
+        if lower.hasPrefix("loop stopped: requested") { return false }
+        if lower.contains("budget reached") { return false }
+        return true
+    }
+
+    /// Count of live detached sessions noted in a finished outcome (still
+    /// waiting on background jobs or woken and still working).
+    public static func outcomeWaitingCount(_ outcome: String) -> Int {
+        let ns = outcome as NSString
+        let matches = waiterClausePattern.matches(in: outcome, range: NSRange(location: 0, length: ns.length))
+        var total = 0
+        for match in matches {
+            let kind = ns.substring(with: match.range(at: 1)).lowercased()
+            if kind == "sessions were waiting on background jobs" { continue }
+            total += countWaiterEntries(ns.substring(with: match.range(at: 2)))
+        }
+        return total
+    }
+
+    /// A readable one-line outcome for banners: replaces raw semicolon lists of
+    /// full session IDs ("still waiting on background jobs: s_4228... (0394), ...")
+    /// with concise counts, and shortens any remaining session IDs.
+    public static func compactOutcome(_ outcome: String) -> String {
+        let trimmed = outcome.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { return "" }
+        let ns = trimmed as NSString
+        let matches = waiterClausePattern.matches(in: trimmed, range: NSRange(location: 0, length: ns.length))
+        var clauses: [String] = []
+        let mutableBase = NSMutableString(string: trimmed)
+        for match in matches.reversed() {
+            let kind = ns.substring(with: match.range(at: 1)).lowercased()
+            let count = countWaiterEntries(ns.substring(with: match.range(at: 2)))
+            let summary: String
+            switch kind {
+            case "still waiting on background jobs":
+                summary = "\(count) waiting on background jobs"
+            case "still working after their jobs woke them":
+                summary = "\(count) still working"
+            default:
+                summary = "\(count) were waiting on background jobs"
+            }
+            clauses.insert(summary, at: 0)
+            mutableBase.replaceCharacters(in: match.range, with: "")
+        }
+        let base = (mutableBase as String).trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanBase: String
+        if !matches.isEmpty, base.lowercased() == "loop stopped: requested" {
+            cleanBase = "Stopped by request"
+        } else {
+            let baseNS = base as NSString
+            let idMatches = sessionIDPattern.matches(in: base, range: NSRange(location: 0, length: baseNS.length))
+            let replaced = NSMutableString(string: base)
+            for match in idMatches.reversed() {
+                let id = baseNS.substring(with: match.range)
+                replaced.replaceCharacters(in: match.range, with: CoordinationFormat.shortSessionID(id))
+            }
+            cleanBase = replaced as String
+        }
+        return ([cleanBase] + clauses).filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
     /// A compact status line for the backlog's work-loop banner.
     public static func bannerLine(for loop: Ycc_V1_WorkLoopInfo?) -> String {
         guard let loop else { return WorkLoopState.none.title }
@@ -477,7 +557,8 @@ public final class WorkLoopModel {
         case .stopping:
             return "Stopping…"
         case .finished:
-            return loop.outcome.isEmpty ? "Finished · \(summaryLine(for: loop))" : loop.outcome
+            let compact = compactOutcome(loop.outcome)
+            return compact.isEmpty ? "Finished · \(summaryLine(for: loop))" : compact
         case .none, .unknown:
             return state(for: loop).title
         }
