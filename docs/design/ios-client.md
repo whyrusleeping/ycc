@@ -261,6 +261,15 @@ at the next checkpoint, and ⌘R takes the status banner's Retry or Continue. Wi
 connected a session opens with its message box focused, which raises no on-screen keyboard. New chat
 starts with ⌘↩ and the project chooser takes arrows and Return; both close with Esc.
 
+⌘K opens Go to, the web palette's counterpart, from any screen, message box included. It
+fuzzy-matches the loaded sessions of every project (waiting and unread ones boosted), the projects
+(picking one scopes the list), the open screen's project's screens by name (from Recent, the last
+browsed project's), other projects' as "project › Screen", Settings, and the actions the screen has
+registered, including overflow-menu entries that have no keys. ↑/↓ or ⌃N/⌃P move, Return opens the
+pick as its touch entry would, and Esc or ⌘K closes, returning focus where it was; a leading `>` or
+`@` narrows to actions or sessions. A sheet (New chat, a question, settings) keeps its own keys, as
+with every shortcut: ⌘K works once it is closed, so a half-written sheet is never dismissed by a jump.
+
 ### Size classes and the fold
 
 The app targets iPhone only (device family 1); iPad is not a target. The iPhone Duo's inner display

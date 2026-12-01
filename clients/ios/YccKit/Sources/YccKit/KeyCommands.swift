@@ -106,11 +106,16 @@ public struct KeyActionSpec: Sendable {
     public var listLabel: String?
     /// Left out of the shortcut list (the other eight of ⌘1…⌘9).
     public var hidden: Bool
+    /// Listed by the ⌘K switcher (with no chords, it is listed only there).
+    /// Off for keys that only make sense pressed: focus moves, ⌘1…⌘9.
+    public var inSwitcher: Bool
+    /// Other words the switcher matches it by.
+    public var keywords: String
 
     public init(
         id: String, title: String, group: String, chords: [KeyChord],
         whileTyping: Bool? = nil, region: KeyRegion? = nil, overAlert: Bool = false,
-        listLabel: String? = nil, hidden: Bool = false
+        listLabel: String? = nil, hidden: Bool = false, inSwitcher: Bool = true, keywords: String = ""
     ) {
         self.id = id
         self.title = title
@@ -121,6 +126,8 @@ public struct KeyActionSpec: Sendable {
         self.overAlert = overAlert
         self.listLabel = listLabel
         self.hidden = hidden
+        self.inSwitcher = inSwitcher
+        self.keywords = keywords
     }
 }
 
@@ -255,6 +262,33 @@ public enum KeyResolver {
             }
         }
         return groups
+    }
+
+    /// The actions the ⌘K switcher lists: what the top layer offers outside
+    /// any focus area (an area's keys act on the focus the switcher takes
+    /// away), typing or not, each id once (the winning registration): the
+    /// screen's before the shell's, each in registration order.
+    public static func switcherActions(
+        _ registrations: [KeyRegistration], context: KeyContext
+    ) -> [KeyActionSpec] {
+        var area = context
+        area.isTyping = false
+        var winners: [String: (registration: KeyRegistration, index: Int)] = [:]
+        for (index, registration) in registrations.enumerated() {
+            let spec = registration.spec
+            guard spec.inSwitcher, !spec.hidden, spec.region == nil, isActive(registration, in: area)
+            else { continue }
+            if let current = winners[spec.id], !precedes(current.registration, registration) { continue }
+            winners[spec.id] = (registration, index)
+        }
+        return winners.values
+            .sorted { a, b in
+                if a.registration.level != b.registration.level {
+                    return a.registration.level > b.registration.level
+                }
+                return (a.registration.order, a.index) < (b.registration.order, b.index)
+            }
+            .map(\.registration.spec)
     }
 
     private static func precedes(_ a: KeyRegistration, _ b: KeyRegistration) -> Bool {

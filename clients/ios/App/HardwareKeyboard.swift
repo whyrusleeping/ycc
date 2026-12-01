@@ -21,12 +21,13 @@ struct KeyAction {
     init(
         _ id: String, _ title: String, group: String, _ chords: KeyChord...,
         whileTyping: Bool? = nil, region: KeyRegion? = nil, overAlert: Bool = false,
-        listLabel: String? = nil, hidden: Bool = false,
+        listLabel: String? = nil, hidden: Bool = false, inSwitcher: Bool = true, keywords: String = "",
         run: @escaping @MainActor () -> Void
     ) {
         spec = KeyActionSpec(
             id: id, title: title, group: group, chords: chords, whileTyping: whileTyping,
-            region: region, overAlert: overAlert, listLabel: listLabel, hidden: hidden)
+            region: region, overAlert: overAlert, listLabel: listLabel, hidden: hidden,
+            inSwitcher: inSwitcher, keywords: keywords)
         self.run = run
     }
 }
@@ -201,6 +202,13 @@ final class KeyboardHub {
         let (context, registrations, _) = snapshot()
         shortcutList = KeyResolver.shortcutList(registrations, context: context)
         showsShortcutList = true
+    }
+
+    /// The actions the ⌘K switcher lists for what the screen offers now
+    /// (taken before it opens, while nothing covers the screen).
+    func switcherActions() -> [GoToAction] {
+        let (context, registrations, _) = snapshot()
+        return KeyResolver.switcherActions(registrations, context: context).map(GoToAction.init)
     }
 
     /// Leave the main screen's message box, keeping keys flowing to the app

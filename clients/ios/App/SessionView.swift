@@ -1036,9 +1036,13 @@ struct SessionView: View {
             KeyAction("composer.leave", "Leave the message box", group: "Message",
                       KeyChord(.escape), whileTyping: true, region: .composer) { hub.focus = .transcript },
             KeyAction("transcript.page_down", "Scroll a page down (also while typing)", group: "Transcript",
-                      KeyChord(.pageDown), whileTyping: true) { keyboardScroll(pages: 1, proxy: proxy) },
+                      KeyChord(.pageDown), whileTyping: true, inSwitcher: false) {
+                keyboardScroll(pages: 1, proxy: proxy)
+            },
             KeyAction("transcript.page_up", "Scroll a page up (also while typing)", group: "Transcript",
-                      KeyChord(.pageUp), whileTyping: true) { keyboardScroll(pages: -1, proxy: proxy) },
+                      KeyChord(.pageUp), whileTyping: true, inSwitcher: false) {
+                keyboardScroll(pages: -1, proxy: proxy)
+            },
             KeyAction("transcript.down", "Scroll down", group: "Transcript",
                       KeyChord(.down), .key("j"), region: .transcript) { keyboardScroll(lines: 1, proxy: proxy) },
             KeyAction("transcript.up", "Scroll up", group: "Transcript",
@@ -1061,16 +1065,60 @@ struct SessionView: View {
         if model.mode == .live {
             actions += [
                 KeyAction("session.stop", "Stop… (again to confirm)", group: "Session",
-                          .key(".", .command), overAlert: true) { stopFromKeyboard() },
+                          .key(".", .command), overAlert: true, keywords: "terminate kill") { stopFromKeyboard() },
                 KeyAction("session.interrupt", "Pause at the next checkpoint", group: "Session",
-                          .key(".", [.command, .option])) {
+                          .key(".", [.command, .option]), keywords: "interrupt") {
                     guard model.displayPhase == .running, !model.displayPauseRequested,
                           !model.isControlInFlight, !model.isStopPending else { return }
                     Task { await model.interrupt() }
                 },
                 KeyAction("session.continue", "Retry or continue", group: "Session",
-                          .key("r", .command)) { retryOrContinueFromKeyboard() },
+                          .key("r", .command), keywords: "resume cancel pause") { retryOrContinueFromKeyboard() },
             ]
+        }
+        return actions + switcherOnlyActions
+    }
+
+    /// The overflow menu's other entries, which have no keys: the ⌘K
+    /// switcher lists them by name. Its project screens are switcher
+    /// entries of their own.
+    private var switcherOnlyActions: [KeyAction] {
+        var actions = [
+            KeyAction("session.follow_up", isFlaggedForFollowUp ? "Remove follow-up flag" : "Flag for follow-up",
+                      group: "Session", keywords: "flag") {
+                guard !isUpdatingFollowUp, !(sessionList?.followUpUpdatingIDs.contains(sessionID) ?? false)
+                else { return }
+                toggleFollowUp()
+            },
+            KeyAction("session.usage", "Session usage", group: "Session", keywords: "cost tokens") {
+                showSessionUsage = true
+            },
+            KeyAction("session.activity", "Activity", group: "Session", keywords: "subagents jobs steps") {
+                Analytics.action("session.activity", via: .keyboard)
+                showActivity = true
+            },
+            KeyAction("session.working_changes", "View working changes", group: "Session", keywords: "diff") {
+                workingChangesTarget = WorkingChangesTarget(task: "", snapshot: "")
+            },
+            KeyAction("session.files", "Browse files", group: "Session", keywords: "workspace folder") {
+                showFiles = true
+            },
+        ]
+        if model.mode == .live {
+            actions.append(KeyAction("session.settings", "Session settings", group: "Session",
+                                     keywords: "model thinking preferences") {
+                Analytics.action("session.settings", via: .keyboard)
+                showSettings = true
+            })
+            if model.rolloverAvailable {
+                actions.append(KeyAction("session.rollover", "Rollover coordinator context", group: "Session",
+                                         keywords: "compact context") {
+                    guard model.displayPhase != .paused, model.pendingQuestion == nil,
+                          !model.isControlInFlight, !model.isStopPending else { return }
+                    Analytics.action("session.rollover", via: .keyboard)
+                    Task { await model.rolloverContext() }
+                })
+            }
         }
         return actions
     }

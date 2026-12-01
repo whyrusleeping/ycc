@@ -85,6 +85,13 @@ struct LandingView: View {
     @State private var listCursor: String?
     /// The message search field's focus, for ⌘F and `/`.
     @FocusState private var searchFieldFocused: Bool
+    /// The ⌘K switcher while it shows, with what it lists (taken as it opens).
+    @State private var goTo: GoToRequest?
+    /// The switcher's pick, acted on once it has closed.
+    @State private var goToChoice: GoToItem?
+    /// Keyboard focus as the switcher opened, restored when it closes
+    /// without a pick.
+    @State private var goToReturnFocus: KeyRegion?
     // Split into shell → presentations → observers because a single modifier
     // chain of this length makes the type checker give up ("unable to
     // type-check this expression in reasonable time").
@@ -324,6 +331,9 @@ struct LandingView: View {
             set: { KeyboardHub.shared.showsShortcutList = $0 })
         ) {
             KeyboardShortcutListSheet(groups: KeyboardHub.shared.shortcutList)
+        }
+        .sheet(item: $goTo, onDismiss: finishGoTo) { request in
+            GoToSwitcherSheet(sources: request.sources) { goToChoice = $0 }
         }
     }
 
@@ -951,17 +961,21 @@ struct LandingView: View {
     /// own (SessionView's message and transcript keys).
     private var keyboardActions: [KeyAction] {
         let hub = KeyboardHub.shared
+        // The switcher lists Backlog, Settings and the scopes as screens
+        // and projects of its own, and leaves out keys only worth pressing.
         var actions: [KeyAction] = [
             KeyAction("keyboard.shortcuts", "Keyboard shortcuts", group: "Navigate",
-                      .key("/", .command)) { hub.presentShortcutList() },
+                      .key("/", .command), keywords: "help keys") { hub.presentShortcutList() },
+            KeyAction("nav.go_to", "Go to…", group: "Navigate",
+                      .key("k", .command), inSwitcher: false) { openGoTo() },
             KeyAction("nav.new_chat", "New chat", group: "Navigate",
-                      .key("n", .command)) { newChatFromKeyboard() },
+                      .key("n", .command), keywords: "new session start") { newChatFromKeyboard() },
             KeyAction("nav.backlog", "Backlog", group: "Navigate",
-                      .key("b", .command)) { backlogFromKeyboard() },
+                      .key("b", .command), inSwitcher: false) { backlogFromKeyboard() },
             KeyAction("nav.workspaces", "Workspaces", group: "Navigate",
-                      .key("0", .command)) { toggleWorkspaces() },
+                      .key("0", .command), keywords: "drawer projects") { toggleWorkspaces() },
             KeyAction("nav.settings", "Settings", group: "Navigate",
-                      .key(",", .command)) { keyboardShow(.settings) },
+                      .key(",", .command), inSwitcher: false) { keyboardShow(.settings) },
             KeyAction("nav.back", "Back", group: "Navigate",
                       .key("[", .command)) { keyboardBack() },
         ]
@@ -978,16 +992,16 @@ struct LandingView: View {
             actions.append(KeyAction(
                 "nav.scope_\(position + 1)", "Scope: Recent, then projects (again: live)", group: "Navigate",
                 .key(String(position + 1), .command),
-                listLabel: "⌘1…⌘9", hidden: position > 0
+                listLabel: "⌘1…⌘9", hidden: position > 0, inSwitcher: false
             ) { selectScopeFromKeyboard(position) })
         }
         actions += [
             KeyAction("focus.next", "Next area", group: "Focus",
-                      KeyChord(.tab), whileTyping: true) { cycleFocus(forward: true) },
+                      KeyChord(.tab), whileTyping: true, inSwitcher: false) { cycleFocus(forward: true) },
             KeyAction("focus.previous", "Previous area", group: "Focus",
-                      KeyChord(.tab, .shift), whileTyping: true) { cycleFocus(forward: false) },
+                      KeyChord(.tab, .shift), whileTyping: true, inSwitcher: false) { cycleFocus(forward: false) },
             KeyAction("focus.out", "Step out (to the list, or back)", group: "Focus",
-                      KeyChord(.escape)) { stepOut() },
+                      KeyChord(.escape), inSwitcher: false) { stepOut() },
             KeyAction("sessions.next", "Next session in the list", group: "Sessions",
                       KeyChord(.tab, .control)) { cycleSessions(forward: true) },
             KeyAction("sessions.previous", "Previous session in the list", group: "Sessions",
@@ -997,6 +1011,7 @@ struct LandingView: View {
             KeyAction("sessions.previous_attention", "Previous session that needs you", group: "Sessions",
                       KeyChord(.tab, [.option, .shift])) { cycleAttention(forward: false) },
         ]
+        actions += switcherOnlyActions
         // The list's keys, only while the list shows.
         if homeListVisible && !drawerOpen {
             actions += [
@@ -1013,6 +1028,113 @@ struct LandingView: View {
             }
         }
         return actions
+    }
+
+    /// The home list overflow's actions, which have no keys: the switcher
+    /// lists them by name.
+    private var switcherOnlyActions: [KeyAction] {
+        guard let model else { return [] }
+        var actions = [
+            KeyAction("sessions.toggle_live", model.showsLiveOnly ? "Show latest sessions" : "Show live sessions",
+                      group: "Sessions", keywords: "live running filter scope") {
+                Analytics.action("scope.toggle_live",
+                    attrs: ["from": "keyboard", "to": model.showsLiveOnly ? "latest" : "live"])
+                model.showsLiveOnly.toggle()
+                revealList()
+                setKeyboardFocus(.list)
+            },
+        ]
+        if model.unreadCount > 0 {
+            actions.append(KeyAction("sessions.mark_all_read", "Mark all read", group: "Sessions",
+                                     keywords: "unread clear") {
+                Analytics.action("sessions.mark_all_read", via: .keyboard)
+                model.markAllRead()
+            })
+        }
+        // The scoped list's presets (onboarding, docs check), as its
+        // overflow offers them.
+        if let presetActions, let project = model.selectedProject {
+            let needsOnboarding = model.projects.first(where: { $0.name == project })?.needsOnboardingStatus
+            for preset in presetActions.presets(at: [PresetPlacement.onboarding, PresetPlacement.project]) {
+                let title = PresetPlacement.actionLabel(preset, needsOnboarding: needsOnboarding)
+                actions.append(KeyAction("preset.\(preset.name)", title, group: project,
+                                         keywords: "preset start session") {
+                    guard !presetActions.isStarting else { return }
+                    Analytics.action("preset.start", via: .keyboard, attrs: ["placement": preset.placement])
+                    Task {
+                        if let id = await presetActions.start(preset, project: project) {
+                            keyboardShow(.session(id: id, project: project, live: true, title: title))
+                        }
+                    }
+                })
+            }
+        }
+        return actions
+    }
+
+    /// ⌘K: the Go-to switcher, listing what the screen offers now.
+    private func openGoTo() {
+        guard let model else { return }
+        let hub = KeyboardHub.shared
+        let open = openSessionID
+        let sessions = model.allSessions.filter(SessionListModel.isListed).map { session in
+            GoToSession(
+                session, project: model.project(for: session),
+                displayProject: model.displayProject(for: session),
+                unread: session.sessionID != open && model.isUnread(session))
+        }
+        goToChoice = nil
+        goToReturnFocus = hub.focus
+        closeDrawer()
+        // From Recent, the project last browsed (as the web palette does).
+        let fallback = model.projects.contains { $0.name == lastViewedProject } ? lastViewedProject : nil
+        goTo = GoToRequest(sources: GoToSources(
+            sessions: sessions, openSessionID: open,
+            projects: model.projectsByRecency.map(\.name),
+            target: keyboardProject ?? fallback, actions: hub.switcherActions(),
+            // ⌘B opens the target's backlog only when it is the open screen's.
+            screenShortcuts: keyboardProject == nil ? [.settings: "⌘,"] : [.backlog: "⌘B", .settings: "⌘,"]))
+    }
+
+    /// The switcher has closed: open its pick, or put focus back.
+    private func finishGoTo() {
+        guard let item = goToChoice else {
+            if let focus = goToReturnFocus { setKeyboardFocus(focus) }
+            return
+        }
+        goToChoice = nil
+        var attrs = ["kind": item.kind.rawValue]
+        if case let .action(id) = item.target { attrs["id"] = id }
+        Analytics.action("palette.jump", via: .keyboard, attrs: attrs)
+        switch item.target {
+        case let .session(id, project, live, title):
+            keyboardShow(.session(id: id, project: project, live: live, title: title))
+        case let .scope(project):
+            if model?.selectedProject != project { model?.selectedProject = project }
+            revealList()
+            listCursor = nil
+            setKeyboardFocus(.list)
+        case let .screen(screen, project):
+            keyboardShow(Self.destination(screen, project: project))
+        case let .action(id):
+            KeyboardHub.shared.run(id: id)
+        }
+    }
+
+    /// The screen a switcher entry names, as its menu entry opens it.
+    private static func destination(_ screen: GoToScreen, project: String) -> HomeDestination {
+        switch screen {
+        case .backlog: return .backlog(project: project)
+        case .workLoop: return .workLoop(project: project)
+        case .workstreams: return .workstreams(project: project)
+        case .liveSessions: return .liveSessions(project: project)
+        case .watches: return .watches(project: project)
+        case .usage: return .usage(project: project)
+        case .memory: return .memory(project: project)
+        case .files: return .file(FileRoute(project: project, reference: FileReference(path: "", isDirectory: true)))
+        case .history: return .history(project: project)
+        case .settings: return .settings
+        }
     }
 
     /// The project the open screen is about, else the list's scope.
@@ -1888,6 +2010,12 @@ private struct MessageHitRow: View {
 private struct NewSessionRequest: Identifiable {
     var project: String?
     var choosingProject = false
+    let id = UUID()
+}
+
+/// One showing of the ⌘K switcher, with what it lists.
+private struct GoToRequest: Identifiable {
+    let sources: GoToSources
     let id = UUID()
 }
 

@@ -53,7 +53,7 @@ enum Analytics {
         "session_settings", "session_usage", "question", "files", "diff", "anthropic_login",
         "model_editor", "tier_editor", "health", "watches", "watch", "activity",
         "quick_replies", "review_tiers", "history", "select_text",
-        "live", "session_coordination",
+        "live", "session_coordination", "palette",
     ]
 
     static let actions: [String] = [
@@ -89,6 +89,7 @@ enum Analytics {
         "refresh", "health.check_now",
         "coordination.post_notice", "coordination.clear_notice", "coordination.open_session",
         "settings.session_coordination",
+        "palette.jump",
     ] + [
         "new_session", "quick_capture", "add_project", "task_edit", "start_work",
         "watch_create", "watch_edit",
