@@ -38,6 +38,23 @@ final class KeyCommandsTests: XCTestCase {
         XCTAssertTrue(KeyResolver.isActive(escape, in: typing))
     }
 
+    func testRootTakesChordsAndWhileTypingTheTextFieldKeys() {
+        let back = registration("back", [.key("[", .command)], depth: 1)
+        let tab = registration("next", [KeyChord(.tab)], depth: 1, whileTyping: true)
+        let cancel = KeyRegistration(
+            spec: KeyActionSpec(id: "cancel", title: "Cancel", group: "G", chords: [KeyChord(.escape)],
+                                fromTextFields: true),
+            depth: 1, level: .screen, order: 1)
+        XCTAssertTrue(cancel.spec.whileTyping)
+        let all = [back, tab, cancel]
+        XCTAssertEqual(KeyResolver.rootInstallable(all, context: KeyContext(isTyping: true, topDepth: 1)),
+                       [.key("[", .command), KeyChord(.escape)])
+        XCTAssertEqual(KeyResolver.rootInstallable(all, context: KeyContext(topDepth: 1)), [.key("[", .command)],
+                       "not typing, the app's own responder offers Esc")
+        XCTAssertEqual(KeyResolver.rootInstallable(all, context: KeyContext(isTyping: true, topDepth: 2)), [],
+                       "an alert over the sheet takes its Esc back")
+    }
+
     func testRegionScopedActionsNeedTheirFocus() {
         let listDown = registration("list.down", [.key("j")], region: .list)
         XCTAssertFalse(KeyResolver.isActive(listDown, in: KeyContext(focus: .transcript)))

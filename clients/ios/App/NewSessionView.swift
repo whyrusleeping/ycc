@@ -90,6 +90,7 @@ struct NewSessionView: View {
             KeyAction("new_session.cancel", "Cancel", group: "New chat",
                       KeyChord(.escape), whileTyping: true) { dismiss() },
         ])
+        .keyboardShortcutHelp()
         .task {
             // Focus first: typing never waits on the catalog round trip (the
             // composer field defers focus until it is in a window).

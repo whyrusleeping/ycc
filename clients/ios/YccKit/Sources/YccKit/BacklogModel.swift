@@ -164,6 +164,9 @@ public final class BacklogModel {
     /// The standing "Backlog groom: decisions needed" task ID, if any; pinned
     /// to the top of Proposed so it stays easy to spot without a resting banner.
     public var decisionsTaskID: String?
+    /// Text the hardware keyboard's `/` filter narrows ``sections`` and
+    /// ``board`` to (empty shows every task).
+    public var filter: String = ""
 
     public private(set) var isLoading = false
     public private(set) var errorMessage: String?
@@ -220,12 +223,12 @@ public final class BacklogModel {
 
     /// Tasks grouped into ordered status sections.
     public var sections: [BacklogSection] {
-        Self.sections(from: tasks, sort: sort, decisionsTaskID: decisionsTaskID)
+        Self.sections(from: Self.filtered(tasks, by: filter), sort: sort, decisionsTaskID: decisionsTaskID)
     }
 
     /// Tasks grouped into board lanes, in workflow order.
     public var board: [BacklogSection] {
-        Self.board(from: tasks, sort: sort, decisionsTaskID: decisionsTaskID)
+        Self.board(from: Self.filtered(tasks, by: filter), sort: sort, decisionsTaskID: decisionsTaskID)
     }
 
     /// (Re)load the backlog for the selected project. The project list comes
@@ -593,6 +596,22 @@ public final class BacklogModel {
         default:
             if lhs == rhs { return 0 }
             return lhs < rhs ? -1 : 1
+        }
+    }
+
+    /// The tasks whose id or title contains `query`, ignoring case (a
+    /// leading `#` or zeros of an id need not be typed); all of them when
+    /// `query` is blank.
+    public static func filtered(
+        _ tasks: [Ycc_V1_BacklogTaskSummary], by query: String
+    ) -> [Ycc_V1_BacklogTaskSummary] {
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !needle.isEmpty else { return tasks }
+        let idNeedle = normalizeTaskID(needle.hasPrefix("#") ? String(needle.dropFirst()) : needle)
+        return tasks.filter { task in
+            task.title.localizedCaseInsensitiveContains(needle)
+                || task.id.localizedCaseInsensitiveContains(needle)
+                || (!idNeedle.isEmpty && normalizeTaskID(task.id) == idNeedle)
         }
     }
 

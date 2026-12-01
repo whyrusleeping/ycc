@@ -270,6 +270,23 @@ pick as its touch entry would, and Esc or ⌘K closes, returning focus where it 
 `@` narrows to actions or sessions. A sheet (New chat, a question, settings) keeps its own keys, as
 with every shortcut: ⌘K works once it is closed, so a half-written sheet is never dismissed by a jump.
 
+Screens add keys of their own, as the web has them. In the backlog, ↑/↓ or j/k move an outlined
+cursor through a lane (the list: through all rows), ←/→ or h/l move across board lanes, ⇧← and ⇧→
+move the task to the neighbouring status (the card's move menu), Return opens it, and `/` opens a
+filter field (only the keyboard shows it) narrowing cards and rows by id or title; Return keeps the
+filter and Esc clears it. On a task ⌘E edits, and Esc closes the task (from the two-pane detail's
+first screen, it steps out as elsewhere). In a session ⌘⇧A opens the pending question; in its sheet
+1–9 pick an option of the current question (marked, with its keys shown; a single question is
+answered at once, as by a tap), Tab and ⇧Tab move between a batch's questions (from an answer field,
+into the next one's), ⌘↩ submits and Esc cancels. ⌃1…⌃9 send the swipe menu's quick replies by
+position through the same undo window, which ⌘Z closes. ⌘⇧N captures a task in the open screen's
+project (from Recent with nothing open, the project chooser first), its title ready to type: the
+web's Alt+N, as ⌥N types a character in the message box. Sheets with a submit (task editor, capture,
+watch editor) take ⌘↩ and Esc, and the live sessions screen's notice form ⌘↩ to post and Esc to
+discard the draft. Esc in those forms works from their text fields too: a key an action marks as
+acting from text fields is installed with UIKit while text is typed, as chords are. ⌘/ works on
+these sheets too, listing the sheet's keys over it.
+
 ### Size classes and the fold
 
 The app targets iPhone only (device family 1); iPad is not a target. The iPhone Duo's inner display

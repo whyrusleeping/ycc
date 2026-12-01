@@ -1076,7 +1076,34 @@ struct SessionView: View {
                           .key("r", .command), keywords: "resume cancel pause") { retryOrContinueFromKeyboard() },
             ]
         }
-        return actions + switcherOnlyActions
+        if let pending = model.pendingQuestion {
+            actions.append(KeyAction("session.answer", "Answer the question", group: "Session",
+                                     .key("a", [.command, .shift]), keywords: "question reply ask") {
+                requestQuestionSheet(rowID: pending.rowID, delay: 0, userInitiated: true)
+            })
+        }
+        return actions + quickReplyKeys + switcherOnlyActions
+    }
+
+    /// ⌃1…⌃9 send the swipe menu's replies by position, through the same
+    /// undo window, which ⌘Z closes.
+    private var quickReplyKeys: [KeyAction] {
+        var actions: [KeyAction] = []
+        if quickRepliesAvailable {
+            for (index, choice) in quickReplies.prefix(9).enumerated() {
+                actions.append(KeyAction("quick_reply.\(index + 1)", "Send “\(choice.reply.label)”",
+                                         group: "Quick replies", .key(String(index + 1), .control),
+                                         keywords: "quick reply") {
+                    guard quickRepliesAvailable else { return }
+                    queueQuickReply(choice, via: .keyboard)
+                })
+            }
+        }
+        if pendingQuickReply != nil {
+            actions.append(KeyAction("quick_reply.undo", "Undo the quick reply", group: "Quick replies",
+                                     .key("z", .command), inSwitcher: false) { undoQuickReply(via: .keyboard) })
+        }
+        return actions
     }
 
     /// The overflow menu's other entries, which have no keys: the ⌘K
@@ -1163,7 +1190,7 @@ struct SessionView: View {
     /// session's own Back, not the app's, which would leave the session.
     private func keyboardBack(_ close: @escaping () -> Void) -> [KeyAction] {
         [KeyAction("nav.back_local", "Back", group: "Navigate",
-                   .key("[", .command), KeyChord(.escape), run: close)]
+                   .key("[", .command), KeyChord(.escape), listLabel: "⌘[ Esc", run: close)]
     }
 
     /// ⌘R: the status banner's Retry, Continue or Cancel pause.
@@ -1224,6 +1251,14 @@ struct SessionView: View {
         Task { await model.send(text: pending.choice.reply.text, images: []) }
     }
 
+    private func undoQuickReply(via: UsageAnalytics.Via) {
+        guard let pending = pendingQuickReply else { return }
+        Analytics.action("composer.quick_reply_undo", via: via, attrs: [
+            "kind": pending.choice.analyticsKind,
+        ])
+        withAnimation(.easeOut(duration: 0.2)) { pendingQuickReply = nil }
+    }
+
     private func quickReplyUndoBar(_ pending: PendingQuickReply) -> some View {
         HStack(spacing: 8) {
             ProgressView().controlSize(.small)
@@ -1232,12 +1267,7 @@ struct SessionView: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
             Spacer()
-            Button("Undo") {
-                Analytics.action("composer.quick_reply_undo", attrs: [
-                    "kind": pending.choice.analyticsKind,
-                ])
-                withAnimation(.easeOut(duration: 0.2)) { pendingQuickReply = nil }
-            }
+            Button("Undo") { undoQuickReply(via: .tap) }
             .font(.footnote.weight(.semibold))
             .buttonStyle(.bordered)
             .buttonBorderShape(.capsule)
@@ -3570,6 +3600,10 @@ private struct QuestionSheet: View {
     @State private var submitted = false
     /// Per-question drafts (picked option or typed text), keyed to the gate.
     @State private var answers: QuestionAnswers
+    /// The question the keyboard's 1…9 answer (Tab moves it).
+    @State private var current = 0
+    /// The question whose answer field is being typed in.
+    @FocusState private var typingAnswer: Int?
 
     init(
         pending: SessionProjection.PendingQuestion,
@@ -3613,6 +3647,11 @@ private struct QuestionSheet: View {
                             .accessibilityAddTraits(.isHeader)
                             .listRowBackground(Color.clear)
                             .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 4, trailing: 16))
+                            .overlay {
+                                KeyCursorOutline(isShown: pending.isBatch && index == current && showsKeys)
+                                    .padding(.horizontal, -10)
+                                    .padding(.vertical, -6)
+                            }
                             .id(Self.anchor(forQuestion: index))
                         }
                         .listSectionSpacing(0)
@@ -3624,6 +3663,7 @@ private struct QuestionSheet: View {
                                 question.options.isEmpty ? "Type an answer…" : "Or type your own…",
                                 text: binding(index), axis: .vertical)
                                 .lineLimit(1...4)
+                                .focused($typingAnswer, equals: index)
                             if !pending.isBatch {
                                 singleSendSection
                             }
@@ -3658,10 +3698,16 @@ private struct QuestionSheet: View {
                     // context the question asks about.
                     QuestionNoticesSection(notices: notices)
                 }
+                .keyActions(.screen, keyboardActions(proxy: proxy))
+                .keyboardShortcutHelp()
             }
             // The sheet's `.id(rowID)` rebuilds it for a new gate; this keeps
             // the drafts sized if the same gate changes shape.
             .onChange(of: pending) { _, newValue in answers.sync(to: newValue) }
+            // Typing in a question's field makes it the keyboard's.
+            .onChange(of: typingAnswer) { _, index in
+                if let index { current = index }
+            }
             .navigationTitle(pending.isBatch ? "Answer questions" : "Question")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -3701,7 +3747,75 @@ private struct QuestionSheet: View {
                     .foregroundStyle(Color.primary)
                     .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
+                if showsKeys, index == current, optIdx < 9 {
+                    Text("\(optIdx + 1)")
+                        .font(.caption.monospaced())
+                        .foregroundStyle(Color.secondary)
+                        .accessibilityHidden(true)
+                }
             }
+        }
+    }
+
+    /// The keyboard is in use: the current question and its option keys show.
+    private var showsKeys: Bool { KeyboardHub.shared.showsFocus }
+
+    /// 1…9 answer the current question with that option, Tab and ⇧Tab move
+    /// between a batch's questions, ⌘↩ sends and Esc cancels.
+    private func keyboardActions(proxy: ScrollViewProxy) -> [KeyAction] {
+        let options = pending.questions.indices.contains(current) ? pending.questions[current].options.count : 0
+        var actions = (0..<min(options, 9)).map { option in
+            KeyAction("question.option_\(option + 1)", "Pick that option", group: "Question",
+                      .key(String(option + 1)), listLabel: "1…9", hidden: option > 0, inSwitcher: false) {
+                pick(option: option, proxy: proxy)
+            }
+        }
+        if pending.isBatch {
+            actions += [
+                KeyAction("question.next", "Next question", group: "Question", KeyChord(.tab),
+                          inSwitcher: false, fromTextFields: true) {
+                    go(to: (current + 1) % pending.questions.count, proxy: proxy)
+                },
+                KeyAction("question.previous", "Previous question", group: "Question",
+                          KeyChord(.tab, .shift), inSwitcher: false, fromTextFields: true) {
+                    go(to: (current + pending.questions.count - 1) % pending.questions.count, proxy: proxy)
+                },
+            ]
+        }
+        actions += [
+            KeyAction("question.submit", pending.isBatch ? "Submit answers" : "Send the typed answer",
+                      group: "Question", KeyChord(.returnKey, .command)) {
+                if pending.isBatch {
+                    submitBatch()
+                } else if answers.hasText(at: 0) {
+                    submitSingle(optionIndex: -1, text: answers.text(at: 0))
+                }
+            },
+            KeyAction("question.cancel", "Cancel", group: "Question", KeyChord(.escape), fromTextFields: true) {
+                dismiss()
+            },
+        ]
+        return actions
+    }
+
+    /// A number key: the option's tap on the current question.
+    private func pick(option: Int, proxy: ScrollViewProxy) {
+        guard pending.questions.indices.contains(current),
+              option < pending.questions[current].options.count else { return }
+        if pending.isBatch {
+            answers.select(option: option, at: current)
+            advance(from: current, proxy: proxy)
+        } else {
+            submitSingle(optionIndex: option, text: "")
+        }
+    }
+
+    /// Tab: the next question, its answer field taking the typing if one had it.
+    private func go(to index: Int, proxy: ScrollViewProxy) {
+        current = index
+        if typingAnswer != nil { typingAnswer = index }
+        withAnimation(.snappy) {
+            proxy.scrollTo(Self.anchor(forQuestion: index), anchor: .top)
         }
     }
 
@@ -3709,8 +3823,10 @@ private struct QuestionSheet: View {
     /// the submit button) into view. Scanning for the next *unanswered* question
     /// keeps revisiting an earlier answer from bouncing the user back down.
     private func advance(from index: Int, proxy: ScrollViewProxy) {
-        let target = answers.nextUnanswered(after: index).map(Self.anchor(forQuestion:))
-            ?? Self.submitAnchor
+        let next = answers.nextUnanswered(after: index)
+        // The keyboard's question follows (it stays put after the last).
+        if let next { current = next }
+        let target = next.map(Self.anchor(forQuestion:)) ?? Self.submitAnchor
         withAnimation(.snappy) {
             proxy.scrollTo(target, anchor: .top)
         }

@@ -19,14 +19,20 @@ import YccProto
 /// sessions), and dismissible failure strips appear only when a run failed. A
 /// mid-screen `.unauthorized` failure routes back to the connect screen via
 /// ``AppModel/handleUnauthorized()``.
+///
+/// A hardware keyboard moves an outlined cursor over the cards or rows,
+/// opens and moves its task, and filters with `/` (``keyboardActions(_:)``).
 struct BacklogView: View {
     @Environment(AppModel.self) private var app
     @Environment(HomeRouter.self) private var router
+    @Environment(\.isTwoPaneSidebarOpen) private var sidebarBeside
 
     @State private var model: BacklogModel?
     @State private var loopModel: WorkLoopModel?
     @State private var lastLoopKey: LoopSnapshotKey?
     @State private var showCapture = false
+    /// The capture sheet was opened from the keyboard (⌘⇧N).
+    @State private var captureFromKeyboard = false
     /// The loop model the start sheet configures, while it shows; Start
     /// applies only while that project is still selected.
     @State private var pendingLoopStart: WorkLoopModel?
@@ -46,6 +52,11 @@ struct BacklogView: View {
     /// Dismissed failure-banner keys (JSON string arrays, capped to the last 50).
     @AppStorage("backlog.dismissedLoopBanners") private var dismissedLoopBannersRaw = "[]"
     @AppStorage("backlog.dismissedGroomBanners") private var dismissedGroomBannersRaw = "[]"
+    /// The hardware keyboard's highlighted card or row.
+    @State private var cursor = BacklogKeyCursor()
+    /// The `/` filter field shows (only the keyboard opens it).
+    @State private var showsFilter = false
+    @FocusState private var filterFocused: Bool
 
     /// The project to scope the backlog to (carried from the landing view).
     private let initialProject: String
@@ -90,7 +101,10 @@ struct BacklogView: View {
                 moreMenu
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button { showCapture = true } label: {
+                Button {
+                    captureFromKeyboard = false
+                    showCapture = true
+                } label: {
                     Label("Capture task", systemImage: "plus")
                 }
                 .disabled(model == nil)
@@ -111,6 +125,13 @@ struct BacklogView: View {
         .onChange(of: backlogSort) { _, sort in
             model?.sort = sort
         }
+        .onAppear {
+            // With a hardware keyboard the backlog takes focus, unless the
+            // list beside it keeps it.
+            let hub = KeyboardHub.shared
+            if hub.hasHardwareKeyboard && !(sidebarBeside && hub.focus == .list) { hub.focus = .detail }
+        }
+        .keyActions(.screen, model.map(keyboardActions) ?? [])
     }
 
     private var loopActionErrorPresented: Binding<Bool> {
@@ -159,7 +180,7 @@ struct BacklogView: View {
         }
         .sheet(isPresented: $showCapture) {
             if let model {
-                QuickCaptureView(model: model)
+                QuickCaptureView(model: model, focusesTitle: captureFromKeyboard)
                     .trackedFlow("quick_capture")
             }
         }
@@ -279,8 +300,48 @@ struct BacklogView: View {
                 loopFailureBanner(model)
                 groomFailureBanner(model)
             }
+            if showsFilter {
+                filterBar(model)
+            }
             backlogContent(model)
         }
+        .overlay(alignment: .top) { KeyFocusMarker(region: .detail) }
+    }
+
+    /// The `/` filter: narrows the board and list to tasks whose id or title
+    /// contains the text. Return keeps it and goes back to the cards; Esc
+    /// clears it.
+    private func filterBar(_ model: BacklogModel) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Image(systemName: "line.3.horizontal.decrease")
+                    .foregroundStyle(.secondary)
+                TextField("Filter tasks", text: Binding(get: { model.filter }, set: { model.filter = $0 }))
+                    .focused($filterFocused)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.done)
+                    .onSubmit { filterFocused = false }
+                Button {
+                    closeFilter(model)
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear filter")
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .background(Color(.systemGroupedBackground))
+            Divider()
+        }
+    }
+
+    private func closeFilter(_ model: BacklogModel) {
+        model.filter = ""
+        filterFocused = false
+        showsFilter = false
     }
 
     @ViewBuilder
@@ -298,10 +359,13 @@ struct BacklogView: View {
             } description: {
                 Text("Capture a task with the + button.")
             } actions: {
-                Button("Capture task") { showCapture = true }
+                Button("Capture task") {
+                    captureFromKeyboard = false
+                    showCapture = true
+                }
             }
         } else if presentation == .board {
-            BacklogBoard(model: model)
+            BacklogBoard(model: model, cursor: shownCursor(model))
                 .alert(
                     "Couldn’t update task",
                     isPresented: updateErrorBinding(model),
@@ -751,6 +815,13 @@ struct BacklogView: View {
     }
 
     private func taskList(_ model: BacklogModel) -> some View {
+        let cursorTask = shownCursor(model)?.task
+        // Where the cursor's row is: a status move keeps its id but may
+        // take it to an offscreen section.
+        let cursorPlace = cursorTask.flatMap { id in
+            model.sections.first { $0.tasks.contains { $0.id == id } }.map { "\(id)|\($0.id)" }
+        }
+        return ScrollViewReader { proxy in
         List {
             ForEach(model.sections) { section in
                 Section(section.title) {
@@ -766,6 +837,7 @@ struct BacklogView: View {
                                 isUpdating: model.isUpdating(task.id),
                                 openHolder: { openHolder($0, project: model.selectedProject) })
                         }
+                        .overlay { KeyCursorOutline(isShown: cursorTask == task.id).padding(-6) }
                         .contextMenu {
                             statusMenu(model, task: task)
                         }
@@ -775,6 +847,10 @@ struct BacklogView: View {
                     }
                 }
             }
+        }
+        .onChange(of: cursorPlace) { _, _ in
+            if let cursorTask { withAnimation(.snappy) { proxy.scrollTo(cursorTask) } }
+        }
         }
         .refreshable {
             Analytics.action("refresh", via: .pull)
@@ -927,6 +1003,108 @@ struct BacklogView: View {
         }
     }
 
+    // MARK: - Hardware keyboard
+
+    /// The backlog's keys, as the web backlog has them
+    /// (docs/design/ios-client.md, "Hardware keyboard").
+    private func keyboardActions(_ model: BacklogModel) -> [KeyAction] {
+        let board = presentation == .board
+        var actions = [
+            KeyAction("backlog.down", board ? "Next card in the lane" : "Next task", group: "Backlog",
+                      KeyChord(.down), .key("j"), region: .detail, listLabel: "↓ J") { moveCursor(rows: 1, model) },
+            KeyAction("backlog.up", board ? "Previous card in the lane" : "Previous task", group: "Backlog",
+                      KeyChord(.up), .key("k"), region: .detail, listLabel: "↑ K") { moveCursor(rows: -1, model) },
+        ]
+        if board {
+            actions += [
+                KeyAction("backlog.right", "Next lane", group: "Backlog",
+                          KeyChord(.right), .key("l"), region: .detail, listLabel: "→ L") { moveCursor(lanes: 1, model) },
+                KeyAction("backlog.left", "Previous lane", group: "Backlog",
+                          KeyChord(.left), .key("h"), region: .detail, listLabel: "← H") { moveCursor(lanes: -1, model) },
+            ]
+        }
+        actions += [
+            KeyAction("backlog.move_right", "Move the task to the next status", group: "Backlog",
+                      KeyChord(.right, .shift), region: .detail) { moveCursorTask(forward: true, model) },
+            KeyAction("backlog.move_left", "Move the task to the previous status", group: "Backlog",
+                      KeyChord(.left, .shift), region: .detail) { moveCursorTask(forward: false, model) },
+            KeyAction("backlog.open", "Open the task", group: "Backlog",
+                      KeyChord(.returnKey), region: .detail) { openCursorTask(model) },
+            KeyAction("backlog.filter", "Filter tasks (↩ keeps the filter, Esc clears it)", group: "Backlog",
+                      .key("/"), keywords: "search find") { openFilter() },
+            KeyAction("backlog.capture", "Capture a task", group: "Backlog",
+                      .key("n", [.command, .shift]), keywords: "new task create add") {
+                captureFromKeyboard = true
+                showCapture = true
+            },
+        ]
+        if showsFilter {
+            actions.append(KeyAction("backlog.clear_filter", "Clear the filter", group: "Backlog",
+                                     KeyChord(.escape), inSwitcher: false, fromTextFields: true) {
+                closeFilter(model)
+            })
+        }
+        return actions
+    }
+
+    /// The cursor where it stands on what shows now (see
+    /// ``BacklogKeyCursor/settled(in:)``): moves start from it.
+    private func settledCursor(_ model: BacklogModel) -> BacklogKeyCursor {
+        if presentation == .board { return cursor.settled(in: model.board) }
+        let ids = model.sections.flatMap { $0.tasks.map(\.id) }
+        if let task = cursor.task, ids.contains(task) { return cursor }
+        return BacklogKeyCursor(lane: cursor.lane, task: ids.first)
+    }
+
+    /// The cursor while the keyboard is in use and the backlog has focus.
+    private func shownCursor(_ model: BacklogModel) -> BacklogKeyCursor? {
+        let hub = KeyboardHub.shared
+        return hub.showsFocus && hub.focus == .detail ? settledCursor(model) : nil
+    }
+
+    private func moveCursor(rows step: Int, _ model: BacklogModel) {
+        let current = settledCursor(model)
+        if presentation == .board {
+            cursor = current.movingRows(step, in: model.board)
+        } else {
+            let ids = model.sections.flatMap { $0.tasks.map(\.id) }
+            cursor.task = BacklogKeyCursor.step(current.task, by: step, in: ids)
+        }
+    }
+
+    private func moveCursor(lanes step: Int, _ model: BacklogModel) {
+        cursor = settledCursor(model).movingLanes(step, in: model.board)
+    }
+
+    private func cursorTask(_ model: BacklogModel) -> Ycc_V1_BacklogTaskSummary? {
+        guard let id = settledCursor(model).task else { return nil }
+        return model.tasks.first { $0.id == id }
+    }
+
+    /// ⇧← and ⇧→: the card's move menu's neighbouring statuses; the cursor
+    /// goes with the card.
+    private func moveCursorTask(forward: Bool, _ model: BacklogModel) {
+        guard let task = cursorTask(model), !model.isUpdating(task.id) else { return }
+        let status = TaskStatus(status: task.status)
+        guard let target = forward ? status.nextBoardColumn : status.previousBoardColumn else { return }
+        Analytics.action("backlog.move", via: .keyboard, attrs: ["to": target.rawValue])
+        cursor = BacklogKeyCursor(lane: target, task: task.id)
+        Task { await model.setStatus(taskID: task.id, to: target) }
+    }
+
+    /// Return: open the task, as a tap on its card does.
+    private func openCursorTask(_ model: BacklogModel) {
+        guard let task = cursorTask(model) else { return }
+        router.path.append(.taskDetail(project: model.selectedProject, taskID: task.id, title: task.title))
+    }
+
+    private func openFilter() {
+        KeyboardHub.shared.focus = .detail
+        showsFilter = true
+        // Once the field is on screen.
+        DispatchQueue.main.async { filterFocused = true }
+    }
+
     private func ensureLoaded() async {
         if model == nil {
             guard let client = app.client else { return }
@@ -975,6 +1153,8 @@ func statusMenu(_ model: BacklogModel, task: Ycc_V1_BacklogTaskSummary) -> some 
 private struct BacklogBoard: View {
     @Environment(\.isTwoPaneSidebarOpen) private var isTwoPaneSidebarOpen
     let model: BacklogModel
+    /// The keyboard cursor, while it shows.
+    var cursor: BacklogKeyCursor?
 
     @State private var containerWidth: CGFloat = 375
     @State private var focusedLane: String? = TaskStatus.todo.rawValue
@@ -996,7 +1176,7 @@ private struct BacklogBoard: View {
         ScrollView(.horizontal, showsIndicators: false) {
             LazyHStack(alignment: .top, spacing: 12) {
                 ForEach(model.board) { lane in
-                    BacklogLane(model: model, lane: lane)
+                    BacklogLane(model: model, lane: lane, cursor: cursor?.lane == lane.status ? cursor : nil)
                         .frame(width: laneWidth)
                 }
             }
@@ -1010,6 +1190,9 @@ private struct BacklogBoard: View {
         .contentMargins(.vertical, 10, for: .scrollContent)
         .scrollTargetBehavior(.viewAligned)
         .scrollPosition(id: $focusedLane, anchor: .leading)
+        .onChange(of: cursor?.lane) { _, lane in
+            if let lane { withAnimation(.snappy) { focusedLane = lane.rawValue } }
+        }
         .fadesAtHorizontalSafeArea()
         .background(Color(.systemGroupedBackground))
         .background {
@@ -1028,6 +1211,8 @@ private struct BacklogLane: View {
     @Environment(HomeRouter.self) private var router
     let model: BacklogModel
     let lane: BacklogSection
+    /// The keyboard cursor, while it shows in this lane.
+    var cursor: BacklogKeyCursor?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -1043,18 +1228,25 @@ private struct BacklogLane: View {
 
             if lane.tasks.isEmpty {
                 emptyLane
+                    .overlay { KeyCursorOutline(isShown: cursor != nil) }
             } else {
-                ScrollView(.vertical, showsIndicators: false) {
-                    LazyVStack(spacing: 8) {
-                        ForEach(lane.tasks, id: \.id) { task in
-                            card(task)
+                ScrollViewReader { proxy in
+                    ScrollView(.vertical, showsIndicators: false) {
+                        LazyVStack(spacing: 8) {
+                            ForEach(lane.tasks, id: \.id) { task in
+                                card(task)
+                                    .overlay { KeyCursorOutline(isShown: cursor?.task == task.id) }
+                            }
                         }
+                        .padding(.bottom, 8)
                     }
-                    .padding(.bottom, 8)
+                    // Pull-to-refresh belongs on the vertical scroll: the board's
+                    // outer scroll is horizontal and cannot host it.
+                    .refreshable { Analytics.action("refresh", via: .pull); await model.refresh() }
+                    .onChange(of: cursor?.task) { _, id in
+                        if let id { withAnimation(.snappy) { proxy.scrollTo(id) } }
+                    }
                 }
-                // Pull-to-refresh belongs on the vertical scroll: the board's
-                // outer scroll is horizontal and cannot host it.
-                .refreshable { Analytics.action("refresh", via: .pull); await model.refresh() }
             }
             Spacer(minLength: 0)
         }

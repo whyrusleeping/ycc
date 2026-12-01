@@ -55,6 +55,7 @@ struct LiveSessionsView: View {
         content
             .navigationTitle("Live sessions")
             .navigationBarTitleDisplayMode(.inline)
+            .keyActions(.screen, noticeKeys)
             .task { await pollCoordination(model) }
             .onChange(of: model.unauthorized) { _, unauthorized in
                 if unauthorized { app.handleUnauthorized() }
@@ -259,12 +260,38 @@ struct LiveSessionsView: View {
                     if model.isPosting { ProgressView() }
                 }
             }
-            .disabled(model.isPosting || noticeText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .disabled(!canPost)
         } header: {
             Text("Post a notice")
         } footer: {
             Text("Sessions see new notices at their next checkpoint and in list_sessions. A notice informs them; it never answers a question or approves anything.")
         }
+    }
+
+    private var canPost: Bool {
+        !model.isPosting && !noticeText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// The notice form's keys: ⌘↩ posts, Esc discards the draft.
+    private var noticeKeys: [KeyAction] {
+        guard model.isOn == true else { return [] }
+        var keys = [
+            KeyAction("notice.post", "Post the notice", group: "Notice", KeyChord(.returnKey, .command)) {
+                if canPost { post() }
+            },
+        ]
+        // Also from its fields; an unsent draft is discarded from the screen
+        // too, but not from another field (the sidebar's search).
+        let hasDraft = !noticeText.isEmpty || !subject.isEmpty
+        if focusedField != nil || hasDraft {
+            keys.append(KeyAction("notice.cancel", "Discard the notice", group: "Notice", KeyChord(.escape),
+                                  inSwitcher: false, fromTextFields: focusedField != nil) {
+                noticeText = ""
+                subject = ""
+                focusedField = nil
+            })
+        }
+        return keys
     }
 
     private func post() {

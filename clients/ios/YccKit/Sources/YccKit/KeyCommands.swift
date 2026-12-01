@@ -111,17 +111,23 @@ public struct KeyActionSpec: Sendable {
     public var inSwitcher: Bool
     /// Other words the switcher matches it by.
     public var keywords: String
+    /// A plain key that also acts from any text field of its layer (Esc
+    /// cancelling a form sheet): installed with UIKit while text is typed,
+    /// as chords are. Implies ``whileTyping``.
+    public var fromTextFields: Bool
 
     public init(
         id: String, title: String, group: String, chords: [KeyChord],
         whileTyping: Bool? = nil, region: KeyRegion? = nil, overAlert: Bool = false,
-        listLabel: String? = nil, hidden: Bool = false, inSwitcher: Bool = true, keywords: String = ""
+        listLabel: String? = nil, hidden: Bool = false, inSwitcher: Bool = true, keywords: String = "",
+        fromTextFields: Bool = false
     ) {
         self.id = id
         self.title = title
         self.group = group
         self.chords = chords
-        self.whileTyping = whileTyping ?? chords.allSatisfy(\.isChord)
+        self.fromTextFields = fromTextFields
+        self.whileTyping = fromTextFields || (whileTyping ?? chords.allSatisfy(\.isChord))
         self.region = region
         self.overAlert = overAlert
         self.listLabel = listLabel
@@ -227,6 +233,20 @@ public enum KeyResolver {
         var out = Set<KeyChord>()
         for registration in registrations where isActive(registration, in: context) {
             out.formUnion(registration.spec.chords)
+        }
+        return out
+    }
+
+    /// The chords to install on the root view controller, which every
+    /// responder chain reaches, text fields' included: the held-modifier
+    /// chords, and while text is typed the plain keys of actions that also
+    /// act from a text field. Other plain keys are offered only by the app's
+    /// own responders, as an installed one swallows its key.
+    public static func rootInstallable(_ registrations: [KeyRegistration], context: KeyContext) -> Set<KeyChord> {
+        var out = Set<KeyChord>()
+        for registration in registrations where isActive(registration, in: context) {
+            let fromField = context.isTyping && registration.spec.fromTextFields
+            out.formUnion(registration.spec.chords.filter { $0.isChord || fromField })
         }
         return out
     }

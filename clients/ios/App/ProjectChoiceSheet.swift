@@ -80,6 +80,7 @@ struct ProjectChoiceSheet: View {
             KeyAction("project_choice.choose", "Choose", group: title, KeyChord(.returnKey)) { choose() },
             KeyAction("project_choice.cancel", "Cancel", group: title, KeyChord(.escape)) { dismiss() },
         ])
+        .keyboardShortcutHelp()
         .presentationDetents([.custom(PickerDetent.self), .large])
         .presentationDragIndicator(.visible)
         .trackedFlow(flow)

@@ -92,11 +92,14 @@ struct LandingView: View {
     /// Keyboard focus as the switcher opened, restored when it closes
     /// without a pick.
     @State private var goToReturnFocus: KeyRegion?
+    /// ⌘⇧N's capture sheet, with the backlog it captures into (none yet:
+    /// the project chooser first).
+    @State private var captureRequest: CaptureRequest?
     // Split into shell → presentations → observers because a single modifier
     // chain of this length makes the type checker give up ("unable to
     // type-check this expression in reasonable time").
     var body: some View {
-        observers(presentations(cacheFeeds(shell)))
+        observers(keyboardPresentations(presentations(cacheFeeds(shell))))
     }
 
     /// Publish the session list's project registry to the app-level cache so
@@ -334,6 +337,26 @@ struct LandingView: View {
         }
         .sheet(item: $goTo, onDismiss: finishGoTo) { request in
             GoToSwitcherSheet(sources: request.sources) { goToChoice = $0 }
+        }
+    }
+
+    /// Sheets only the keyboard opens: ⌘⇧N's task capture.
+    private func keyboardPresentations(_ content: some View) -> some View {
+        content
+        .sheet(item: $captureRequest) { request in
+            if let backlog = request.backlog {
+                QuickCaptureView(model: backlog, namesProject: true, focusesTitle: true)
+                    .trackedFlow("quick_capture")
+            } else if let model {
+                // Same request id, so the pick swaps the chooser for the form
+                // in place.
+                ProjectChoiceSheet(
+                    model: model, title: "Capture task", actionPrefix: "Capture in",
+                    flow: "project_choice_capture", preferred: lastViewedProject
+                ) { project in
+                    captureRequest?.backlog = captureBacklog(project)
+                }
+            }
         }
     }
 
@@ -874,6 +897,10 @@ struct LandingView: View {
                     client: client, project: project,
                     taskID: taskID, taskTitle: title,
                     cache: app.dataCache)
+                .keyActions(.screen, [
+                    KeyAction("task.close", "Close the task", group: "Task", KeyChord(.escape),
+                              inSwitcher: false) { closeTaskFromKeyboard() },
+                ])
             case let .backlog(project):
                 BacklogView(initialProject: project)
             case let .workLoop(project):
@@ -972,6 +999,9 @@ struct LandingView: View {
                       .key("n", .command), keywords: "new session start") { newChatFromKeyboard() },
             KeyAction("nav.backlog", "Backlog", group: "Navigate",
                       .key("b", .command), inSwitcher: false) { backlogFromKeyboard() },
+            // The backlog's own (same id) wins there, adding to its list.
+            KeyAction("backlog.capture", "Capture a task", group: "Navigate",
+                      .key("n", [.command, .shift]), keywords: "new task backlog add") { captureFromKeyboard() },
             KeyAction("nav.workspaces", "Workspaces", group: "Navigate",
                       .key("0", .command), keywords: "drawer projects") { toggleWorkspaces() },
             KeyAction("nav.settings", "Settings", group: "Navigate",
@@ -1257,6 +1287,38 @@ struct LandingView: View {
             } else if let project = choices.first {
                 keyboardShow(.backlog(project: project))
             }
+        }
+    }
+
+    /// ⌘⇧N: capture a task in the open screen's project; from the unscoped
+    /// feed with nothing open, the project chooser first.
+    private func captureFromKeyboard() {
+        guard app.client != nil, let choices = model?.newSessionProjectChoices else { return }
+        closeDrawer()
+        if let project = keyboardProject {
+            captureRequest = CaptureRequest(backlog: captureBacklog(project))
+        } else if choices.count > 1 {
+            captureRequest = CaptureRequest()
+        } else if let project = choices.first {
+            captureRequest = CaptureRequest(backlog: captureBacklog(project))
+        }
+    }
+
+    /// A backlog to capture into, loaded so the cache it updates stays whole.
+    private func captureBacklog(_ project: String) -> BacklogModel? {
+        guard let client = app.client else { return nil }
+        let backlog = BacklogModel(source: client, selectedProject: project, cache: app.dataCache)
+        Task { await backlog.refresh() }
+        return backlog
+    }
+
+    /// Esc on a task: back to the screen it came from (the backlog), or out
+    /// of the detail column when it is the first screen there.
+    private func closeTaskFromKeyboard() {
+        if router.path.count > (twoPane ? 1 : 0) {
+            keyboardBack()
+        } else {
+            stepOut()
         }
     }
 
@@ -2010,6 +2072,12 @@ private struct MessageHitRow: View {
 private struct NewSessionRequest: Identifiable {
     var project: String?
     var choosingProject = false
+    let id = UUID()
+}
+
+/// One showing of ⌘⇧N's capture sheet.
+private struct CaptureRequest: Identifiable {
+    var backlog: BacklogModel?
     let id = UUID()
 }
 

@@ -22,12 +22,13 @@ struct KeyAction {
         _ id: String, _ title: String, group: String, _ chords: KeyChord...,
         whileTyping: Bool? = nil, region: KeyRegion? = nil, overAlert: Bool = false,
         listLabel: String? = nil, hidden: Bool = false, inSwitcher: Bool = true, keywords: String = "",
+        fromTextFields: Bool = false,
         run: @escaping @MainActor () -> Void
     ) {
         spec = KeyActionSpec(
             id: id, title: title, group: group, chords: chords, whileTyping: whileTyping,
             region: region, overAlert: overAlert, listLabel: listLabel, hidden: hidden,
-            inSwitcher: inSwitcher, keywords: keywords)
+            inSwitcher: inSwitcher, keywords: keywords, fromTextFields: fromTextFields)
         self.run = run
     }
 }
@@ -199,9 +200,14 @@ final class KeyboardHub {
 
     /// Open the shortcut list for what the screen offers now.
     func presentShortcutList() {
-        let (context, registrations, _) = snapshot()
-        shortcutList = KeyResolver.shortcutList(registrations, context: context)
+        shortcutList = shortcutGroups()
         showsShortcutList = true
+    }
+
+    /// What the shortcut list shows for the topmost layer now.
+    func shortcutGroups() -> [KeyShortcutGroup] {
+        let (context, registrations, _) = snapshot()
+        return KeyResolver.shortcutList(registrations, context: context)
     }
 
     /// The actions the ⌘K switcher lists for what the screen offers now
@@ -309,11 +315,13 @@ final class KeyboardHub {
     /// view controller, which every responder chain reaches, so they work
     /// from any text field too. Plain keys stay off it: an installed command
     /// swallows its key even when a sheet or alert has come up since, and
-    /// those come only from ``currentCommands()``.
+    /// those come only from ``currentCommands()``. The exception is a plain
+    /// key meant to act from a text field (a form sheet's Esc), installed
+    /// only while text is typed; an alert coming up ends that typing.
     private func sync() {
         guard let host = homeWindow?.rootViewController else { return }
         let (context, registrations, _) = snapshot()
-        let wanted = KeyResolver.installable(registrations, context: context).filter(\.isChord)
+        let wanted = KeyResolver.rootInstallable(registrations, context: context)
         for chord in installed where !wanted.contains(chord) {
             host.removeKeyCommand(command(for: chord))
             installed.remove(chord)
@@ -673,6 +681,32 @@ struct SearchFieldFocus: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+extension View {
+    /// ⌘/ on a sheet: the shortcut list over it. The app shell's ⌘/ is inert
+    /// under a sheet, as everything below the top layer is.
+    func keyboardShortcutHelp() -> some View {
+        modifier(ShortcutHelpHost())
+    }
+}
+
+private struct ShortcutHelpHost: ViewModifier {
+    /// The list while it shows, taken as it opens.
+    @State private var groups: [KeyShortcutGroup]?
+
+    func body(content: Content) -> some View {
+        content
+            .keyActions(.screen, [
+                KeyAction("keyboard.shortcuts", "Keyboard shortcuts", group: "Navigate",
+                          .key("/", .command), keywords: "help keys") {
+                    groups = KeyboardHub.shared.shortcutGroups()
+                },
+            ])
+            .sheet(isPresented: Binding(get: { groups != nil }, set: { if !$0 { groups = nil } })) {
+                KeyboardShortcutListSheet(groups: groups ?? [])
+            }
     }
 }
 

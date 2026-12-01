@@ -59,6 +59,16 @@ struct WatchEditorView: View {
                     }
                 }
         }
+        .keyActions(.screen, [
+            KeyAction("watch_edit.save", model.creating ? "Create" : "Save", group: "Watch",
+                      KeyChord(.returnKey, .command)) {
+                if !model.isSaving, model.problem == nil { save() }
+            },
+            KeyAction("watch_edit.cancel", "Cancel", group: "Watch", KeyChord(.escape), fromTextFields: true) {
+                if !model.isSaving { dismiss() }
+            },
+        ])
+        .keyboardShortcutHelp()
         .task { await model.loadModels() }
         .onChange(of: model.draft) { model.errorMessage = nil }
         .onChange(of: model.unauthorized) { _, isUnauthorized in

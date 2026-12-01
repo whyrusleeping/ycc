@@ -133,6 +133,11 @@ struct TaskDetailView: View {
                 .trackedFlow("start_work")
             }
         }
+        .keyActions(.screen, [
+            KeyAction("task.edit", "Edit the task", group: "Task", .key("e", .command)) {
+                if model.canEdit { model.beginEditing() }
+            },
+        ])
         .task { await model.load() }
         .task { await pollHolder() }
         .onChange(of: model.unauthorized) { _, isUnauthorized in
@@ -525,11 +530,7 @@ private struct TaskEditorView: View {
                         .disabled(model.isUpdating)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
-                        Task {
-                            if await model.saveEditing() { Analytics.submit("task_edit") }
-                        }
-                    }
+                    Button("Save") { save() }
                     .disabled(model.isUpdating || model.draftValidationMessage != nil)
                 }
             }
@@ -540,6 +541,20 @@ private struct TaskEditorView: View {
                         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
                 }
             }
+        }
+        .keyActions(.screen, [
+            KeyAction("task_edit.save", "Save", group: "Edit task", KeyChord(.returnKey, .command)) { save() },
+            KeyAction("task_edit.cancel", "Cancel", group: "Edit task", KeyChord(.escape), fromTextFields: true) {
+                if !model.isUpdating { model.cancelEditing() }
+            },
+        ])
+        .keyboardShortcutHelp()
+    }
+
+    private func save() {
+        guard !model.isUpdating, model.draftValidationMessage == nil else { return }
+        Task {
+            if await model.saveEditing() { Analytics.submit("task_edit") }
         }
     }
 }
