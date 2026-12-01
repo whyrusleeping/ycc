@@ -875,16 +875,37 @@ keeps working and their session notices stay shown when the setting is off or tu
     one-line live status (at most 300 characters; longer agent text is clipped with a note in the
     tool result rather than rejected); empty text clears it. It lives only in the live session and
     ends with it, and a session notice keeps a quiet session in session listings.
-  - With `expires_in`, `notice(text, expires_in, subject?)` posts a **timed notice** to the project
-    board: one line of at most 500 characters, an optional subject of at most 60 (a service, or
-    "master tests"), and an expiry from 1 minute to 24 hours. It outlives the posting session until
-    it expires or is cleared. Agent calls clip over-long text or subject with a note in the tool
-    result rather than dropping the notice, while the user RPC validates the bounds strictly. The
-    daemon records the poster's session, actor and focused tasks. A session may hold 3 active
-    timed notices and post 6 in any hour.
+  - With `expires_in`, `notice(text, expires_in, subject?, supersedes?, to?)` posts a **timed
+    notice** to the project board: one line of at most 500 characters, an optional subject of at
+    most 60 (a service, or "master tests"), and an expiry from 1 minute to 24 hours. It outlives the
+    posting session until it expires or is cleared. Agent calls clip over-long text or subject with
+    a note in the tool result rather than dropping the notice, while the user RPC validates the
+    bounds strictly. The daemon records the poster's session, actor and its three most recently focused tasks. A session
+    may hold 3 active timed notices and post 6 in any hour, and the project 12 active timed
+    notices, whoever posted them (the user included). A post past either active bound is refused
+    with a pointer to `supersedes` and clearing, listing the active notices that share its subject
+    or tasks; the board stays bounded rather than shown cut.
+    The tool description and coordinator prompt steer routine status to 2–4 hour expiries,
+    keeping 12–24 hours for multi-hour maintenance windows or overnight hazards, and discourage
+    notices that need no action from others, such as commit reports telling a session there is
+    nothing to undo.
+  - `supersedes` names active timed notices (any poster's) the new one replaces, such as an
+    earlier release or status notice for the same service. They are cleared in the same step with
+    the reason "superseded by" the new id, so they free their room under both active bounds; ids
+    no longer active are named in the result and otherwise ignored. Nothing is replaced
+    implicitly: the post's result instead lists the other active notices, the poster's own
+    included, that share its subject (case-insensitively) or a task (the poster's focused tasks
+    and the tasks it is addressed to), so the poster can clear the ones it replaces.
+  - `to` addresses a timed notice to at most 8 task ids or session ids (`s_…`, live sessions of
+    the project other than the poster). Only the named sessions and the sessions whose log has
+    focused one of the named tasks get it in their checkpoint digests, the opening board included;
+    a session that takes up a named task later gets it then. Watch runs get the same filtered
+    checkpoint digests as other coordinators; their seeded watch context has no timed board. `list_sessions` and the `list_backlog` footer
+    still show it to all, marked "for <targets>", and `ListProjectNotices` lists it. The user RPC posts unaddressed notices without `supersedes`.
   - `notice(clear_id, reason)`, with no other argument, clears an active timed notice, whoever
     posted it (the user clears through `ClearProjectNotice`); the board records who cleared it and
-    why. A `subject` without `expires_in` or a `reason` without `clear_id` is refused, as is a
+    why. A `subject`, `supersedes` or `to` without `expires_in` or a `reason` without `clear_id`
+    is refused, as is a
     call naming neither `text`, `expires_in` nor `clear_id`; the operation follows which arguments
     are present, so a blank `expires_in` or `clear_id` is refused rather than read as a session
     notice (unused arguments are omitted, not sent as null). Without the board, any argument besides `text` gets the
@@ -900,11 +921,15 @@ keeps working and their session notices stay shown when the setting is off or tu
   the active timed notices in a board section; watch-run context lists session notices with the
   live sessions. Every coordinator's first checkpoint, a watch run's
   included, delivers the current timed notices and other sessions' session notices as its opening
-  context; later checkpoints deliver a digest of timed notices posted or cleared and session
-  notices set or updated by other sessions since the last one,
-  at most 20 changes each, the rest following at the next checkpoint. Expiry and cleared/ended
-  session notices are silent; a timed notice clear
-  stays reportable for an hour. Nothing wakes a session or ends its `wait` for a notice. A digest enters history
+  context; later checkpoints deliver a digest of timed notices posted or cleared by other sessions
+  since the last one, and the first checkpoint of each later run (a new message, a job wake-up, a
+  reopen) also the session notices other sessions set or updated since the last delivered ones.
+  Mid-turn checkpoints leave session-notice changes for the next run, so peer status edits never
+  interrupt a turn; timed notices and overlap notices still arrive mid-turn. A digest holds
+  at most 20 changes; the timed-notice changes left out follow at the next checkpoint and the
+  session-notice changes when the next run starts. Expiry and cleared/ended
+  session notices are silent; a timed notice clear (a supersede included)
+  stays reportable for an hour, and only to sessions that were told of the notice. Nothing wakes a session or ends its `wait` for a notice. A digest enters history
   as a `coordination_notice` event (actor `system`) where it entered, so it replays identically;
   nothing pending is kept across a reopen, so a reopened session's first checkpoint delivers the
   current board again and never an expired notice.

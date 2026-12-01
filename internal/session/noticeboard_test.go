@@ -87,7 +87,7 @@ func TestNoticeBoardIntentsNoticesAndDigests(t *testing.T) {
 	if _, err := a.board.SetIntent("deploying normalize-v2\nto cubey;\u202e avoid restarts"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.board.Post("Tests A and B are red on master", "master tests", 2*time.Hour); err != nil {
+	if _, err := a.board.post("Tests A and B are red on master", "master tests", 2*time.Hour); err != nil {
 		t.Fatal(err)
 	}
 	notices := m.activeNotices(ws, time.Now())
@@ -144,7 +144,7 @@ func TestNoticeBoardIntentsNoticesAndDigests(t *testing.T) {
 		answered <- ans
 	}()
 	waitFor(t, a.PendingQuestion)
-	if _, err := b.board.Post("Measuring until 08:26; don't restart the service", "cubey", time.Hour); err != nil {
+	if _, err := b.board.post("Measuring until 08:26; don't restart the service", "cubey", time.Hour); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(50 * time.Millisecond)
@@ -154,12 +154,17 @@ func TestNoticeBoardIntentsNoticesAndDigests(t *testing.T) {
 	if !a.inter.Answer("no") || <-answered != "no" {
 		t.Fatal("the question was not left for the user to answer")
 	}
+	// B's session notice reaches A as A's next run starts.
+	if _, err := b.board.SetIntent("reviewing 0640"); err != nil {
+		t.Fatal(err)
+	}
 	if err := a.SendInput("hello again"); err != nil {
 		t.Fatal(err)
 	}
 	waitIdleCount(t, a, 2)
 	digests := boardDigests(a)
 	if len(digests) != 1 || !strings.Contains(fmt.Sprint(digests[0].Data["text"]), "- new: n2 [cubey]") ||
+		!strings.Contains(fmt.Sprint(digests[0].Data["text"]), "session notice set by "+b.ID+": \"reviewing 0640\"") ||
 		strings.Contains(fmt.Sprint(digests[0].Data["text"]), "n1 ") {
 		t.Fatalf("A's checkpoint digests = %+v", digests)
 	}
@@ -198,10 +203,10 @@ func TestNoticeBoardIntentsNoticesAndDigests(t *testing.T) {
 
 	// Reopen: nothing pending is restored; the reopened session starts from
 	// the current board, without expired or cleared notices (or its own).
-	if _, err := b.board.Post("Deploying build 42", "cubey", time.Minute); err != nil {
+	if _, err := b.board.post("Deploying build 42", "cubey", time.Minute); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.board.Post("Build 43 is next", "cubey", time.Hour); err != nil {
+	if _, err := b.board.post("Build 43 is next", "cubey", time.Hour); err != nil {
 		t.Fatal(err)
 	}
 	if err := m.Stop(a.ID); err != nil {
@@ -247,7 +252,7 @@ func TestNoticeBoardIntentsNoticesAndDigests(t *testing.T) {
 	if err := m.SetSessionCoordination("proj", false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.board.Post("x", "", time.Hour); !errors.Is(err, orchestrator.ErrCoordinationDisabled) {
+	if _, err := b.board.post("x", "", time.Hour); !errors.Is(err, orchestrator.ErrCoordinationDisabled) {
 		t.Fatalf("post with the setting off: %v", err)
 	}
 	if _, err := b.board.SetIntent("x"); !errors.Is(err, orchestrator.ErrCoordinationDisabled) {
@@ -426,7 +431,7 @@ func TestNoticeBoardSoftClipping(t *testing.T) {
 
 	// Within raised notice bound (400 <= 500): accepted unclipped.
 	okNotice := strings.Repeat("b", 400)
-	res, err = s.board.Post(okNotice, "subj", time.Hour)
+	res, err = s.board.post(okNotice, "subj", time.Hour)
 	if err != nil || strings.Contains(res, "clipped") {
 		t.Fatalf("400-char notice: res=%q err=%v", res, err)
 	}
@@ -434,7 +439,7 @@ func TestNoticeBoardSoftClipping(t *testing.T) {
 	// Over-long notice text and subject: clipped and posted with a note.
 	longNotice := strings.Repeat("é", noticeMaxText+11)
 	longSubj := strings.Repeat("s", noticeMaxSubject+5)
-	res, err = s.board.Post(longNotice, longSubj, time.Hour)
+	res, err = s.board.post(longNotice, longSubj, time.Hour)
 	if err != nil || !strings.Contains(res, "text clipped from") || !strings.Contains(res, "subject clipped from") {
 		t.Fatalf("over-long notice: res=%q err=%v", res, err)
 	}
@@ -451,10 +456,10 @@ func TestNoticeBoardSoftClipping(t *testing.T) {
 	}
 
 	// Empty text and out-of-range expiry still fail on agent timed notices.
-	if _, err := s.board.Post("   ", "", time.Hour); err == nil {
+	if _, err := s.board.post("   ", "", time.Hour); err == nil {
 		t.Fatal("empty notice accepted")
 	}
-	if _, err := s.board.Post("valid", "", 30*time.Second); err == nil {
+	if _, err := s.board.post("valid", "", 30*time.Second); err == nil {
 		t.Fatal("too-short expiry accepted")
 	}
 
@@ -464,8 +469,9 @@ func TestNoticeBoardSoftClipping(t *testing.T) {
 	}
 }
 
-// Mid-session intent changes by other sessions reach running coordinators at
-// their next checkpoint; unchanged, cleared, and ended intents stay silent.
+// Intent changes by other sessions reach running coordinators at the first
+// checkpoint of their next run, not mid-turn; unchanged, cleared, and ended
+// intents stay silent.
 func TestNoticeBoardIntentUpdatesInDigests(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	ws := t.TempDir()
@@ -492,20 +498,33 @@ func TestNoticeBoardIntentUpdatesInDigests(t *testing.T) {
 		t.Fatalf("empty opening = %q %v", texts, err)
 	}
 
-	// B sets an intent after A opened: A hears of it at its next checkpoint.
+	// B sets an intent after A opened: A's mid-turn checkpoints stay quiet,
+	// even beside a timed notice, and A hears of it as its next run starts.
 	if _, err := b.declareIntent("redesigning discovery with owner"); err != nil {
 		t.Fatal(err)
 	}
+	if texts, err := a.drainBoardDigest(now); err != nil || texts != nil {
+		t.Fatalf("mid-turn intent digest = %q %v", texts, err)
+	}
+	if _, err := m.postNotice(ws, Notice{Text: "cubey is down for maintenance", Subject: "cubey", SessionID: b.ID, Actor: "coordinator"}, time.Hour, now); err != nil {
+		t.Fatal(err)
+	}
+	if texts, err := a.drainBoardDigest(now); err != nil || len(texts) != 1 || !strings.Contains(texts[0], "- new: n1 [cubey]") ||
+		strings.Contains(texts[0], "session notice") {
+		t.Fatalf("mid-turn timed digest = %q %v", texts, err)
+	}
+	a.markBoardRunStart()
 	texts, err := a.drainBoardDigest(now)
 	if err != nil || len(texts) != 1 || !strings.Contains(texts[0], `session notice set by s_b: "redesigning discovery with owner"`) {
 		t.Fatalf("intent set digest = %q %v", texts, err)
 	}
 	evs := boardDigests(a)
-	if len(evs) != 1 || evs[0].Data["intents"] == nil {
+	if len(evs) != 2 || evs[1].Data["intents"] == nil {
 		t.Fatalf("coordination_notice lacks intents metadata: %+v", evs)
 	}
 
 	// Unchanged intent produces no digest.
+	a.markBoardRunStart()
 	if texts, err := a.drainBoardDigest(now); err != nil || texts != nil {
 		t.Fatalf("unchanged intent digest = %q %v", texts, err)
 	}
@@ -514,6 +533,7 @@ func TestNoticeBoardIntentUpdatesInDigests(t *testing.T) {
 	if _, err := b.declareIntent("coordinating overlap on 0515"); err != nil {
 		t.Fatal(err)
 	}
+	a.markBoardRunStart()
 	texts, err = a.drainBoardDigest(now)
 	if err != nil || len(texts) != 1 || !strings.Contains(texts[0], `session notice updated by s_b: "coordinating overlap on 0515"`) {
 		t.Fatalf("intent updated digest = %q %v", texts, err)
@@ -523,6 +543,7 @@ func TestNoticeBoardIntentUpdatesInDigests(t *testing.T) {
 	if _, err := b.declareIntent(""); err != nil {
 		t.Fatal(err)
 	}
+	a.markBoardRunStart()
 	if texts, err := a.drainBoardDigest(now); err != nil || texts != nil {
 		t.Fatalf("cleared intent produced digest = %q %v", texts, err)
 	}
@@ -531,6 +552,7 @@ func TestNoticeBoardIntentUpdatesInDigests(t *testing.T) {
 	if _, err := b.declareIntent("back on 0515"); err != nil {
 		t.Fatal(err)
 	}
+	a.markBoardRunStart()
 	texts, err = a.drainBoardDigest(now)
 	if err != nil || len(texts) != 1 || !strings.Contains(texts[0], `session notice set by s_b: "back on 0515"`) {
 		t.Fatalf("re-set intent digest = %q %v", texts, err)
@@ -540,6 +562,7 @@ func TestNoticeBoardIntentUpdatesInDigests(t *testing.T) {
 	m.mu.Lock()
 	delete(m.sessions, b.ID)
 	m.mu.Unlock()
+	a.markBoardRunStart()
 	if texts, err := a.drainBoardDigest(now); err != nil || texts != nil {
 		t.Fatalf("ended session produced digest = %q %v", texts, err)
 	}
@@ -618,5 +641,162 @@ func TestReopenReplaysRetiredNoticeTools(t *testing.T) {
 	if !names["notice"] || names["set_intent"] || names["post_notice"] || names["clear_notice"] {
 		t.Fatalf("reopened work session tools: notice %v, set_intent %v, post_notice %v, clear_notice %v",
 			names["notice"], names["set_intent"], names["post_notice"], names["clear_notice"])
+	}
+}
+
+// post posts a plain timed notice.
+func (b *sessionBoard) post(text, subject string, expiresIn time.Duration) (string, error) {
+	return b.Post(orchestrator.NoticePost{Text: text, Subject: subject, ExpiresIn: expiresIn})
+}
+
+// A post can supersede earlier notices (any poster's), freeing their room;
+// its result lists other active notices sharing its subject or tasks; the
+// project bounds its active notices; an addressed notice reaches only the
+// sessions it names and those focused on its tasks, while list_sessions shows
+// it to all.
+func TestNoticeBoardSupersedeBoundAndAddressing(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	ws := t.TempDir()
+	sessionGitAt(t, ws, "init", "-q")
+	m := NewManager(nil, ws)
+	m.SetProjects(project.NewMemory())
+	if _, err := m.AddProject(ws, "proj"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(m.ReclaimAll)
+	if err := m.SetSessionCoordination("proj", true); err != nil {
+		t.Fatal(err)
+	}
+	mk := func(id string) *Session {
+		s := newStopSession(t)
+		s.ID, s.Workspace = id, ws
+		s.board = &sessionBoard{m: m, s: s, primary: ws}
+		s.coordinationOn = func() bool { return true }
+		m.mu.Lock()
+		m.sessions[id] = s
+		m.mu.Unlock()
+		return s
+	}
+	a, b, c := mk("s_a"), mk("s_b"), mk("s_c")
+	now := time.Now()
+	for _, s := range []*Session{a, b, c} {
+		if texts, err := s.drainBoardDigest(now); err != nil || texts != nil {
+			t.Fatalf("empty opening = %q %v", texts, err)
+		}
+	}
+	b.emitter.Emit(event.TaskFocus, map[string]any{"task": "612"})
+
+	// Supersede: B replaces A's release notice; A and C hear of the clear.
+	if _, err := a.board.post("normalize-v2 release 6 is live on cubey", "cubey normalize-v2", 3*time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []*Session{b, c} {
+		if texts, _ := s.drainBoardDigest(now); len(texts) != 1 || !strings.Contains(texts[0], "- new: n1") {
+			t.Fatalf("%s digest = %q", s.ID, texts)
+		}
+	}
+	res, err := b.board.post("normalize-v2 release 7 is live on cubey", "Cubey normalize-v2", 3*time.Hour)
+	if err != nil || !strings.Contains(res, "sharing its subject or tasks") || !strings.Contains(res, "- n1 [cubey normalize-v2]") {
+		t.Fatalf("related listing = %q %v", res, err)
+	}
+	res, err = b.board.Post(orchestrator.NoticePost{Text: "normalize-v2 release 8 is live on cubey", Subject: "cubey normalize-v2",
+		ExpiresIn: 3 * time.Hour, Supersedes: []string{"n1", "n2", "n9"}})
+	if err != nil || !strings.Contains(res, "Superseded (cleared): n1, n2.") || !strings.Contains(res, "Not active, so not superseded: n9.") ||
+		strings.Contains(res, "sharing its subject") {
+		t.Fatalf("supersede result = %q %v", res, err)
+	}
+	if got := m.activeNotices(ws, now); len(got) != 1 || got[0].ID != "n3" {
+		t.Fatalf("active after supersede = %+v", got)
+	}
+	if posted := eventsOf(b, event.NoticePosted); len(posted) != 2 || fmt.Sprint(posted[1].Data["supersedes"]) != "[n1 n2]" {
+		t.Fatalf("notice_posted = %+v", posted)
+	}
+	if texts, _ := a.drainBoardDigest(now); len(texts) != 1 || !strings.Contains(texts[0], "cleared: n1") ||
+		!strings.Contains(texts[0], "by session s_b: superseded by n3") || !strings.Contains(texts[0], "- new: n3") {
+		t.Fatalf("A's supersede digest = %q", texts)
+	}
+	if texts, _ := b.drainBoardDigest(now); texts != nil {
+		t.Fatalf("the superseding session was told of its own clears: %q", texts)
+	}
+
+	// Superseding frees a session's own room: B holds n3 and posts two more,
+	// then replaces one at its cap of three.
+	for i := 0; i < noticeMaxActive-1; i++ {
+		if _, err := b.board.post(fmt.Sprintf("status %d", i), "", time.Hour); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := b.board.post("one more", "cubey normalize-v2", time.Hour); err == nil || !strings.Contains(err.Error(), "supersedes") ||
+		!strings.Contains(err.Error(), "- n3 [cubey normalize-v2]") {
+		t.Fatalf("session cap: %v", err)
+	}
+	if _, err := b.board.Post(orchestrator.NoticePost{Text: "status 2", ExpiresIn: time.Hour, Supersedes: []string{"n5"}}); err != nil {
+		t.Fatalf("superseding at the session cap: %v", err)
+	}
+
+	// Addressing: to a task (normalized) and to a session; unknown targets
+	// are refused.
+	for _, to := range [][]string{{"s_nobody"}, {"s_a"}, {"not a task"}} {
+		if _, err := a.board.Post(orchestrator.NoticePost{Text: "x", ExpiresIn: time.Hour, To: to}); err == nil {
+			t.Fatalf("to %q accepted", to)
+		}
+	}
+	res, err = a.board.Post(orchestrator.NoticePost{Text: "commit took 0612's hunks of spec.md; please check", ExpiresIn: time.Hour, To: []string{"612"}})
+	if err != nil || !strings.Contains(res, "Only the sessions it names, or those focused on its tasks (0612), get it") {
+		t.Fatalf("addressed post = %q %v", res, err)
+	}
+	if _, err := a.board.Post(orchestrator.NoticePost{Text: "C: your tests are red", ExpiresIn: time.Hour, To: []string{"s_c"}}); err != nil {
+		t.Fatal(err)
+	}
+	bText, _ := b.drainBoardDigest(now)
+	cText, _ := c.drainBoardDigest(now)
+	if len(bText) != 1 || !strings.Contains(bText[0], "for 0612 \"commit took") || strings.Contains(bText[0], "your tests are red") {
+		t.Fatalf("B's addressed digest = %q", bText)
+	}
+	if len(cText) != 1 || !strings.Contains(cText[0], "for s_c \"C: your tests are red\"") || strings.Contains(cText[0], "commit took") {
+		t.Fatalf("C's addressed digest = %q", cText)
+	}
+	// C takes up 0612 later and then gets the notice addressed to it.
+	c.emitter.Emit(event.TaskFocus, map[string]any{"task": "0612"})
+	if cText, _ := c.drainBoardDigest(now); len(cText) != 1 || !strings.Contains(cText[0], "commit took") {
+		t.Fatalf("C's digest after focusing 0612 = %q", cText)
+	}
+	if out, _ := m.listSessionsFor(ws, b.ID, "", now); !strings.Contains(out, "for s_c \"C: your tests are red\"") {
+		t.Fatalf("list_sessions hides an addressed notice:\n%s", out)
+	}
+
+	// The project bound: past it a post is refused, with the related notices,
+	// unless it supersedes one; the user is bound too.
+	for i := 0; len(m.activeNotices(ws, now)) < noticeMaxProjectActive; i++ {
+		if _, err := m.PostProjectNotice("proj", fmt.Sprintf("user %d", i), "cubey normalize-v2", time.Hour); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := m.PostProjectNotice("proj", "over", "", time.Hour); err == nil || !strings.Contains(err.Error(), "the limit is 12") {
+		t.Fatalf("user post past the project bound: %v", err)
+	}
+	_, err = c.board.post("release 9", "cubey normalize-v2", time.Hour)
+	if err == nil || !strings.Contains(err.Error(), "active timed notices (the limit is") || !strings.Contains(err.Error(), "- n3 [cubey normalize-v2]") {
+		t.Fatalf("session post past the project bound: %v", err)
+	}
+	if _, err := c.board.Post(orchestrator.NoticePost{Text: "release 9", Subject: "cubey normalize-v2", ExpiresIn: time.Hour, Supersedes: []string{"n3"}}); err != nil {
+		t.Fatalf("superseding post at the project bound: %v", err)
+	}
+}
+
+// A notice records its poster's most recently focused tasks, so a task taken
+// up again relates the new post to the earlier notice about it.
+func TestRecentFocusTasks(t *testing.T) {
+	var evs []event.Event
+	for _, task := range []string{"11", "0012", "0013", "0014", "0011", "", "0013"} {
+		evs = append(evs, event.Event{Type: event.TaskFocus, Data: map[string]any{"task": task}})
+	}
+	evs = append(evs, event.Event{Type: event.ToolCall})
+	if got := recentFocusTasks(evs, 3); !reflect.DeepEqual(got, []string{"0014", "0011", "0013"}) {
+		t.Fatalf("recentFocusTasks = %q", got)
+	}
+	earlier := Notice{ID: "n1", Tasks: []string{"0011"}}
+	if !(Notice{Tasks: recentFocusTasks(evs, 3)}).relatedTo(earlier) {
+		t.Fatal("refocused task not related")
 	}
 }

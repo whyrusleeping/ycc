@@ -681,11 +681,15 @@ func (b *fakeBoard) SetIntent(text string) (string, error) {
 	return "Session notice set.", nil
 }
 
-func (b *fakeBoard) Post(text, subject string, expiresIn time.Duration) (string, error) {
+func (b *fakeBoard) Post(p NoticePost) (string, error) {
 	if b.err != nil {
 		return "", b.err
 	}
-	b.posts = append(b.posts, fmt.Sprintf("%s|%s|%s", text, subject, expiresIn))
+	post := fmt.Sprintf("%s|%s|%s", p.Text, p.Subject, p.ExpiresIn)
+	if len(p.Supersedes) > 0 || len(p.To) > 0 {
+		post += fmt.Sprintf("|%s|%s", strings.Join(p.Supersedes, ","), strings.Join(p.To, ","))
+	}
+	b.posts = append(b.posts, post)
 	return "Posted timed notice n1.", nil
 }
 
@@ -725,6 +729,11 @@ func TestNoticeToolOperations(t *testing.T) {
 		len(board.posts) != 1 || board.posts[0] != "master tests red|master tests|2h0m0s" {
 		t.Fatalf("timed notice = %+v, posts %q", res, board.posts)
 	}
+	if res := call(`{"text":"release 7 is live","expires_in":"3h","supersedes":["n3"," n4",""],"to":["0612","s_x"]}`); res.IsError ||
+		len(board.posts) != 2 || board.posts[1] != "release 7 is live||3h0m0s|n3,n4|0612,s_x" {
+		t.Fatalf("superseding addressed notice = %+v, posts %q", res, board.posts)
+	}
+	board.posts = board.posts[:1]
 	if res := call(`{"clear_id":"n1","reason":"green again"}`); res.IsError || len(board.clears) != 1 || board.clears[0] != "n1|green again" {
 		t.Fatalf("clear = %+v, clears %q", res, board.clears)
 	}
@@ -743,6 +752,12 @@ func TestNoticeToolOperations(t *testing.T) {
 		`{"text":7}`,
 		`{"text":null}`,
 		`{"clear_id":null,"reason":"done"}`,
+		`{"text":"x","supersedes":["n1"]}`,
+		`{"text":"x","to":["0612"]}`,
+		`{"clear_id":"n1","reason":"done","supersedes":["n2"]}`,
+		`{"text":"x","expires_in":"1h","to":[7]}`,
+		`{"text":"x","expires_in":"1h","supersedes":{"id":"n1"}}`,
+		`{"text":"x","expires_in":"1h","to":"0612"}`,
 	} {
 		if res := call(args); !res.IsError {
 			t.Fatalf("notice %s = %+v, want an error", args, res)

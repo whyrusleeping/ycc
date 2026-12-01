@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,6 +16,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/whyrusleeping/ycc/internal/docs"
 	"github.com/whyrusleeping/ycc/internal/event"
 	"github.com/whyrusleeping/ycc/internal/orchestrator"
 	"github.com/whyrusleeping/ycc/internal/project"
@@ -38,6 +40,11 @@ const (
 	noticeMaxExpiry  = 24 * time.Hour
 	noticeMaxActive  = 3 // active notices per posting session
 	noticeMaxPerHour = 6 // posts per session in any hour
+	// noticeMaxProjectActive bounds a project's active timed notices, whoever
+	// posted them; past it a post must supersede or clear one first.
+	noticeMaxProjectActive = 12
+	noticeMaxTargets       = 8  // to: tasks and sessions a notice addresses
+	noticeMaxTarget        = 64 // characters of one to: entry
 	// noticeRetention keeps finished records long enough to enforce the
 	// hourly post limit and to tell sessions of a clear.
 	noticeRetention = time.Hour
@@ -51,12 +58,16 @@ var ErrUnknownNotice = errors.New("no active notice")
 
 // Notice is one project notice board entry.
 type Notice struct {
-	ID          string    `json:"id"`
-	Text        string    `json:"text"`
-	Subject     string    `json:"subject,omitempty"`
-	SessionID   string    `json:"session,omitempty"` // poster's session; empty when posted by the user
-	Actor       string    `json:"actor"`
-	Tasks       []string  `json:"tasks,omitempty"` // poster's focused tasks when posting
+	ID        string   `json:"id"`
+	Text      string   `json:"text"`
+	Subject   string   `json:"subject,omitempty"`
+	SessionID string   `json:"session,omitempty"` // poster's session; empty when posted by the user
+	Actor     string   `json:"actor"`
+	Tasks     []string `json:"tasks,omitempty"` // poster's focused tasks when posting
+	// To addresses the notice to task ids and session ids (s_…): only those
+	// sessions, and sessions focused on those tasks, get it in digests.
+	// Empty addresses every session.
+	To          []string  `json:"to,omitempty"`
 	PostedAt    time.Time `json:"posted_at"`
 	ExpiresAt   time.Time `json:"expires_at"`
 	ClearedAt   time.Time `json:"cleared_at,omitzero"`
@@ -203,45 +214,149 @@ func (m *Manager) saveBoardLocked(primary string, b boardState) error {
 }
 
 // postNotice validates n and adds it to primary's board, enforcing the
-// per-session active and hourly caps for session posters.
+// project's active bound and, for session posters, the per-session active and
+// hourly caps.
 func (m *Manager) postNotice(primary string, n Notice, expiresIn time.Duration, now time.Time) (Notice, error) {
+	res, err := m.postNoticeReplacing(primary, n, expiresIn, nil, now)
+	return res.Notice, err
+}
+
+// postResult is what a post did besides adding its notice.
+type postResult struct {
+	Notice Notice
+	// Superseded are the notices the post cleared as replaced by it; Missing
+	// are supersedes ids that were not active.
+	Superseded []Notice
+	Missing    []string
+	// Related are the other active notices sharing its subject or tasks.
+	Related []Notice
+}
+
+// taskKeys returns the tasks a notice concerns: its poster's focused
+// tasks and the tasks it is addressed to.
+func (n Notice) taskKeys() map[string]bool {
+	keys := map[string]bool{}
+	for _, t := range n.Tasks {
+		keys[docs.NormalizeID(t)] = true
+	}
+	for _, t := range n.To {
+		if !isSessionTarget(t) {
+			keys[t] = true
+		}
+	}
+	return keys
+}
+
+// recentFocusTasks returns the last max distinct tasks the events focused,
+// ordered by their latest focus, most recent last.
+func recentFocusTasks(evs []event.Event, max int) []string {
+	var tasks []string
+	seen := map[string]bool{}
+	for i := len(evs) - 1; i >= 0 && len(tasks) < max; i-- {
+		if evs[i].Type != event.TaskFocus {
+			continue
+		}
+		task, _ := evs[i].Data["task"].(string)
+		if task = docs.NormalizeID(task); task == "" || seen[task] {
+			continue
+		}
+		seen[task] = true
+		tasks = append(tasks, task)
+	}
+	slices.Reverse(tasks)
+	return tasks
+}
+
+// isSessionTarget reports whether a to: entry names a session rather than a
+// task.
+func isSessionTarget(target string) bool { return strings.HasPrefix(target, "s_") }
+
+// relatedTo reports whether n shares a subject (case-insensitively) or a task
+// with other.
+func (n Notice) relatedTo(other Notice) bool {
+	if n.Subject != "" && strings.EqualFold(n.Subject, other.Subject) {
+		return true
+	}
+	keys := n.taskKeys()
+	for t := range other.taskKeys() {
+		if keys[t] {
+			return true
+		}
+	}
+	return false
+}
+
+// postNoticeReplacing posts n as postNotice does, first clearing the active
+// notices named in supersedes (any poster's) as superseded by it. Superseded
+// notices free their room under the caps. It also returns the other active
+// notices related to n, so the poster can clear the ones it replaces.
+func (m *Manager) postNoticeReplacing(primary string, n Notice, expiresIn time.Duration, supersedes []string, now time.Time) (postResult, error) {
 	n.Text = sanitizeLine(n.Text)
 	n.Subject = sanitizeLine(n.Subject)
 	switch {
 	case n.Text == "":
-		return Notice{}, errors.New("text is empty")
+		return postResult{}, errors.New("text is empty")
 	case utf8.RuneCountInString(n.Text) > noticeMaxText:
-		return Notice{}, fmt.Errorf("text is %d characters; the limit is %d", utf8.RuneCountInString(n.Text), noticeMaxText)
+		return postResult{}, fmt.Errorf("text is %d characters; the limit is %d", utf8.RuneCountInString(n.Text), noticeMaxText)
 	case utf8.RuneCountInString(n.Subject) > noticeMaxSubject:
-		return Notice{}, fmt.Errorf("subject is %d characters; the limit is %d", utf8.RuneCountInString(n.Subject), noticeMaxSubject)
+		return postResult{}, fmt.Errorf("subject is %d characters; the limit is %d", utf8.RuneCountInString(n.Subject), noticeMaxSubject)
 	case expiresIn < noticeMinExpiry || expiresIn > noticeMaxExpiry:
-		return Notice{}, fmt.Errorf("expires_in %s is outside %s to %s", expiresIn, noticeMinExpiry, noticeMaxExpiry)
+		return postResult{}, fmt.Errorf("expires_in %s is outside %s to %s", expiresIn, noticeMinExpiry, noticeMaxExpiry)
 	}
 	m.boardMu.Lock()
 	defer m.boardMu.Unlock()
 	cur, err := m.boardLocked(primary)
 	if err != nil {
-		return Notice{}, err
+		return postResult{}, err
 	}
 	b := cur.pruned(now)
-	if n.SessionID != "" {
-		active, recent := 0, 0
-		for _, r := range b.Notices {
-			if r.SessionID != n.SessionID {
-				continue
-			}
-			if r.active(now) {
-				active++
-			}
-			if now.Sub(r.PostedAt) < time.Hour {
-				recent++
-			}
+	b.Notices = slices.Clone(b.Notices)
+	var res postResult
+	replace := map[string]bool{}
+	for _, id := range supersedes {
+		id = strings.TrimSpace(id)
+		if id == "" || replace[id] {
+			continue
 		}
+		if slices.IndexFunc(b.Notices, func(r Notice) bool { return r.ID == id && r.active(now) }) < 0 {
+			res.Missing = append(res.Missing, id)
+			continue
+		}
+		replace[id] = true
+	}
+	var related []Notice
+	projectActive, active, recent := 0, 0, 0
+	for _, r := range b.Notices {
+		if n.SessionID != "" && r.SessionID == n.SessionID && now.Sub(r.PostedAt) < time.Hour {
+			recent++
+		}
+		if !r.active(now) || replace[r.ID] {
+			continue
+		}
+		projectActive++
+		if n.SessionID != "" && r.SessionID == n.SessionID {
+			active++
+		}
+		if n.relatedTo(r) {
+			related = append(related, r)
+		}
+	}
+	relatedNote := ""
+	if len(related) > 0 {
+		relatedNote = "; active notices sharing its subject or tasks:\n" + strings.TrimRight(relatedLines(related, now), "\n")
+	}
+	if projectActive >= noticeMaxProjectActive {
+		msg := fmt.Sprintf("this project already has %d active timed notices (the limit is %d); name the notices this one replaces in supersedes, "+
+			"or clear ones that no longer apply with notice(clear_id, reason) first (list_sessions shows the board)", projectActive, noticeMaxProjectActive)
+		return postResult{}, errors.New(msg + relatedNote)
+	}
+	if n.SessionID != "" {
 		if active >= noticeMaxActive {
-			return Notice{}, fmt.Errorf("this session already has %d active notices (the limit); clear one with notice(clear_id, reason) first", active)
+			return postResult{}, fmt.Errorf("this session already has %d active notices (the limit); clear one with notice(clear_id, reason) "+
+				"or name it in supersedes first%s", active, relatedNote)
 		}
 		if recent >= noticeMaxPerHour {
-			return Notice{}, fmt.Errorf("this session posted %d notices in the last hour (the limit); wait before posting more", recent)
+			return postResult{}, fmt.Errorf("this session posted %d notices in the last hour (the limit); wait before posting more", recent)
 		}
 	}
 	b.Next++
@@ -249,11 +364,35 @@ func (m *Manager) postNotice(primary string, n Notice, expiresIn time.Duration, 
 	n.PostedAt = now.UTC()
 	n.ExpiresAt = now.Add(expiresIn).UTC()
 	n.ClearedAt, n.ClearedBy, n.ClearReason = time.Time{}, "", ""
-	b.Notices = append(slices.Clone(b.Notices), n)
-	if err := m.saveBoardLocked(primary, b); err != nil {
-		return Notice{}, err
+	by := n.SessionID
+	if by == "" {
+		by = "user"
 	}
-	return n, nil
+	for i := range b.Notices {
+		if r := &b.Notices[i]; replace[r.ID] {
+			r.ClearedAt, r.ClearedBy, r.ClearReason = now.UTC(), by, "superseded by "+n.ID
+			res.Superseded = append(res.Superseded, *r)
+		}
+	}
+	b.Notices = append(b.Notices, n)
+	if err := m.saveBoardLocked(primary, b); err != nil {
+		return postResult{}, err
+	}
+	res.Notice, res.Related = n, related
+	return res, nil
+}
+
+// relatedLines lists notices for a post's tool result, one short line each.
+func relatedLines(notices []Notice, now time.Time) string {
+	var b strings.Builder
+	for _, r := range notices {
+		b.WriteString("- " + r.ID)
+		if r.Subject != "" {
+			fmt.Fprintf(&b, " [%s]", r.Subject)
+		}
+		fmt.Fprintf(&b, " %q, posted by %s, expires %s\n", clipText(r.Text, 120), r.poster(), untilText(r.ExpiresAt, now))
+	}
+	return b.String()
 }
 
 // clearNotice marks primary's active notice id cleared by by ("user" or a
@@ -325,6 +464,9 @@ func (n Notice) line(now time.Time) string {
 	b.WriteString(n.ID)
 	if n.Subject != "" {
 		fmt.Fprintf(&b, " [%s]", n.Subject)
+	}
+	if len(n.To) > 0 {
+		b.WriteString(" for " + strings.Join(n.To, ", "))
 	}
 	fmt.Fprintf(&b, " %q, posted by %s at %s, expires %s (%s)", n.Text, n.poster(),
 		n.PostedAt.UTC().Format("15:04 UTC"), n.ExpiresAt.UTC().Format("2006-01-02 15:04 UTC"), untilText(n.ExpiresAt, now))
@@ -492,8 +634,41 @@ func (s *Session) declareIntent(text string) (string, error) {
 	return "Session notice set. Other sessions see it in list_sessions and list_backlog until you replace or clear it, or this session ends.", nil
 }
 
-func (b *sessionBoard) Post(text, subject string, expiresIn time.Duration) (string, error) {
+// targets validates a post's to: entries: task ids (normalized) and live
+// sessions of this project (s_…), deduplicated.
+func (b *sessionBoard) targets(to []string) ([]string, error) {
+	var out []string
+	for _, raw := range to {
+		t := docs.NormalizeID(sanitizeLine(raw))
+		switch {
+		case t == "" || slices.Contains(out, t):
+			continue
+		case strings.ContainsRune(t, ' ') || utf8.RuneCountInString(t) > noticeMaxTarget:
+			return nil, fmt.Errorf("to entry %q is not a task id or session id", clipText(t, noticeMaxTarget))
+		case isSessionTarget(t):
+			if t == b.s.ID {
+				return nil, fmt.Errorf("to names this session (%s); address other sessions or tasks", t)
+			}
+			s, ok := b.m.Get(t)
+			if !ok || canonicalPath(b.m.primaryTreeFor(s.Workspace)) != canonicalPath(b.primary) {
+				return nil, fmt.Errorf("to names %s, which is not a live session of this project", t)
+			}
+		}
+		out = append(out, t)
+	}
+	if len(out) > noticeMaxTargets {
+		return nil, fmt.Errorf("to names %d tasks and sessions; the limit is %d", len(out), noticeMaxTargets)
+	}
+	return out, nil
+}
+
+func (b *sessionBoard) Post(p orchestrator.NoticePost) (string, error) {
 	if err := b.enabled(); err != nil {
+		return "", err
+	}
+	text, subject, expiresIn := p.Text, p.Subject, p.ExpiresIn
+	to, err := b.targets(p.To)
+	if err != nil {
 		return "", err
 	}
 	var notes []string
@@ -507,18 +682,26 @@ func (b *sessionBoard) Post(text, subject string, expiresIn time.Duration) (stri
 		subject = clipped
 		notes = append(notes, fmt.Sprintf("subject clipped from %d to %d characters", origLen, noticeMaxSubject))
 	}
-	tasks := focusTasks(b.s.Log().Snapshot())
-	if len(tasks) > 3 {
-		tasks = tasks[len(tasks)-3:]
-	}
-	n, err := b.m.postNotice(b.primary, Notice{Text: text, Subject: subject, SessionID: b.s.ID, Actor: "coordinator", Tasks: tasks},
-		expiresIn, time.Now())
+	tasks := recentFocusTasks(b.s.Log().Snapshot(), 3)
+	res, err := b.m.postNoticeReplacing(b.primary, Notice{Text: text, Subject: subject, SessionID: b.s.ID, Actor: "coordinator", Tasks: tasks, To: to},
+		expiresIn, p.Supersedes, time.Now())
 	if err != nil {
 		return "", err
 	}
+	n := res.Notice
 	data := map[string]any{"id": n.ID, "text": n.Text, "expires_at": n.ExpiresAt.Format(time.RFC3339)}
 	if n.Subject != "" {
 		data["subject"] = n.Subject
+	}
+	if len(n.To) > 0 {
+		data["to"] = n.To
+	}
+	var replaced []string
+	for _, r := range res.Superseded {
+		replaced = append(replaced, r.ID)
+	}
+	if len(replaced) > 0 {
+		data["supersedes"] = replaced
 	}
 	b.s.emitter.Emit(event.NoticePosted, data)
 	// The poster knows its notice; it hears only if another session clears it.
@@ -532,8 +715,24 @@ func (b *sessionBoard) Post(text, subject string, expiresIn time.Duration) (stri
 	if len(notes) > 0 {
 		clipNote = " (" + strings.Join(notes, "; ") + "; clear and repost if truncated details matter)"
 	}
-	return fmt.Sprintf("Posted timed notice %s%s, expiring %s. Other sessions see it at their next checkpoint and in list_sessions; "+
-		"clear it with notice(clear_id=%s, reason) once it no longer applies.", n.ID, clipNote, n.ExpiresAt.Format("2006-01-02 15:04 UTC"), n.ID), nil
+	audience := "Other sessions see it"
+	if len(n.To) > 0 {
+		audience = "Only the sessions it names, or those focused on its tasks (" + strings.Join(n.To, ", ") + "), get it"
+	}
+	var out strings.Builder
+	fmt.Fprintf(&out, "Posted timed notice %s%s, expiring %s. %s at their next checkpoint; list_sessions shows it to all. "+
+		"Clear it with notice(clear_id=%s, reason) once it no longer applies.", n.ID, clipNote, n.ExpiresAt.Format("2006-01-02 15:04 UTC"), audience, n.ID)
+	if len(replaced) > 0 {
+		fmt.Fprintf(&out, " Superseded (cleared): %s.", strings.Join(replaced, ", "))
+	}
+	if len(res.Missing) > 0 {
+		fmt.Fprintf(&out, " Not active, so not superseded: %s.", strings.Join(res.Missing, ", "))
+	}
+	if len(res.Related) > 0 {
+		fmt.Fprintf(&out, "\nOther active notices sharing its subject or tasks; if %s replaces any, clear them with notice(clear_id, reason) "+
+			"(or name them in supersedes next time):\n%s", n.ID, strings.TrimRight(relatedLines(res.Related, time.Now()), "\n"))
+	}
+	return out.String(), nil
 }
 
 func (b *sessionBoard) Clear(id, reason string) (string, error) {
@@ -551,22 +750,75 @@ func (b *sessionBoard) Clear(id, reason string) (string, error) {
 	return fmt.Sprintf("Cleared notice %s (posted by %s).", n.ID, n.poster()), nil
 }
 
+// markBoardRunStart notes that a run is starting, so its first checkpoint also
+// delivers other sessions' session-notice changes.
+func (s *Session) markBoardRunStart() {
+	s.noticeMu.Lock()
+	s.boardRunStart = true
+	s.noticeMu.Unlock()
+}
+
+// focusedTasks returns a copy of the tasks this session has focused, reading
+// only the log events added since the last call.
+func (s *Session) focusedTasks() map[string]bool {
+	s.focusMu.Lock()
+	defer s.focusMu.Unlock()
+	if s.focusSet == nil {
+		s.focusSet = map[string]bool{}
+	}
+	if s.log != nil {
+		var evs []event.Event
+		evs, s.focusCursor = s.log.SnapshotFrom(s.focusCursor)
+		for _, t := range focusTasks(evs) {
+			s.focusSet[docs.NormalizeID(t)] = true
+		}
+	}
+	return maps.Clone(s.focusSet)
+}
+
+// addressedTo reports whether notice n reaches this session's digests: an
+// unaddressed notice reaches every session, an addressed one only the
+// sessions it names and those focused on a task it names.
+func (s *Session) addressedTo(n Notice, focus map[string]bool) bool {
+	if len(n.To) == 0 {
+		return true
+	}
+	for _, t := range n.To {
+		if t == s.ID || (!isSessionTarget(t) && focus[t]) {
+			return true
+		}
+	}
+	return false
+}
+
 // drainBoardDigest returns the notice board digest for this checkpoint: at the
 // session's first checkpoint the current board and other sessions' intents,
-// afterwards the notices posted or cleared and intents set or updated by other
-// sessions since the last one. It is recorded as a system-actor
-// coordination_notice so replay places it where it entered. Nothing pending
-// survives a reopen: a reopened session starts again from the current board,
-// so expired notices are never delivered.
+// afterwards the notices posted or cleared by other sessions since the last
+// one and, at a run's first checkpoint only, the intents they set or updated.
+// Notices addressed to other tasks or sessions are left out. It is recorded as
+// a system-actor coordination_notice so replay places it where it entered.
+// Nothing pending survives a reopen: a reopened session starts again from the
+// current board, so expired notices are never delivered.
 func (s *Session) drainBoardDigest(now time.Time) ([]string, error) {
 	if s.board == nil || s.coordinationOn == nil || !s.coordinationOn() {
 		return nil, nil
 	}
 	records := s.board.m.boardRecords(s.board.primary, now)
 	currentIntents := s.board.m.sessionIntents(s.board.primary, s.ID)
+	// The focus is read (outside noticeMu) only when an addressed notice
+	// needs it.
+	var focus map[string]bool
+	for _, n := range records {
+		if n.active(now) && n.SessionID != s.ID && slices.ContainsFunc(n.To, func(t string) bool { return !isSessionTarget(t) }) {
+			focus = s.focusedTasks()
+			break
+		}
+	}
 	s.noticeMu.Lock()
 	opening := !s.boardOpened
 	s.boardOpened = true
+	runStart := s.boardRunStart
+	s.boardRunStart = false
 	if s.boardSeen == nil {
 		s.boardSeen = map[string]bool{}
 	}
@@ -575,7 +827,7 @@ func (s *Session) drainBoardDigest(now time.Time) ([]string, error) {
 	}
 	var lines, intentLines []string
 	var changes, intentChanges []any
-	deferred := 0
+	deferred, deferredIntents := 0, 0
 	// add reports a change unless the digest is full; a change left out stays
 	// pending (the cursor is not advanced) for the next checkpoint.
 	add := func(id, change, line string) bool {
@@ -595,6 +847,11 @@ func (s *Session) drainBoardDigest(now time.Time) ([]string, error) {
 		case active && !seen:
 			if n.SessionID == s.ID {
 				s.boardSeen[n.ID] = true
+				continue
+			}
+			// Not marked seen, so it arrives if this session takes up a
+			// task it names; its clear stays silent here.
+			if !s.addressedTo(n, focus) {
 				continue
 			}
 			prefix := "- new: "
@@ -635,7 +892,9 @@ func (s *Session) drainBoardDigest(now time.Time) ([]string, error) {
 		for _, in := range currentIntents {
 			s.intentSeen[in.SessionID] = in.Text
 		}
-	} else {
+	} else if runStart {
+		// Mid-turn checkpoints leave session-notice changes for the next
+		// run's first checkpoint (intentSeen keeps what was last told).
 		presentIntents := map[string]bool{}
 		for _, in := range currentIntents {
 			presentIntents[in.SessionID] = true
@@ -644,7 +903,7 @@ func (s *Session) drainBoardDigest(now time.Time) ([]string, error) {
 				continue
 			}
 			if len(lines)+len(intentLines) == boardDigestMaxLines {
-				deferred++
+				deferredIntents++
 				continue
 			}
 			change := "set"
@@ -686,6 +945,9 @@ func (s *Session) drainBoardDigest(now time.Time) ([]string, error) {
 	}
 	if deferred > 0 {
 		fmt.Fprintf(&b, "- … %d more changes follow at your next checkpoint; list_sessions shows the active board\n", deferred)
+	}
+	if deferredIntents > 0 {
+		fmt.Fprintf(&b, "- … %d more session-notice changes follow when your next run starts; list_sessions shows them now\n", deferredIntents)
 	}
 	if len(openingIntents) > 0 {
 		b.WriteString("Session notices of other live sessions:\n")

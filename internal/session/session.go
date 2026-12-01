@@ -325,6 +325,15 @@ type Session struct {
 	intentSeen  map[string]string
 	intentText  string
 	intentAt    time.Time
+	// boardRunStart is set as each run starts: its first checkpoint also
+	// delivers other sessions' session-notice changes, which later (mid-turn)
+	// checkpoints leave for the next run.
+	boardRunStart bool
+	// focusMu guards the tasks this session has focused (focusSet), read
+	// incrementally from its log up to focusCursor, for addressed notices.
+	focusMu     sync.Mutex
+	focusCursor int
+	focusSet    map[string]bool
 	// leases backs the coordinator's lease tools (leases.go); the session's
 	// leases are released when it ends.
 	leases *sessionLeaseTools
@@ -2033,6 +2042,7 @@ func (s *Session) run() {
 		s.steerMu.Lock()
 		s.running = true
 		s.steerMu.Unlock()
+		s.markBoardRunStart()
 		res, err := s.currentLoop().Run(s.ctx)
 		rolloverInputReady := false
 		// jobWake gates completion-driven continuation for THIS iteration's

@@ -1,16 +1,17 @@
 ---
 id: "0640"
 title: 'Notice board: subject/supersede replacement and quieter mid-turn session-notice digests'
-status: todo
+status: done
 priority: 2
 created: "2026-11-30"
-updated: "2026-11-30"
+updated: "2026-12-01"
 depends_on: []
 spec_refs:
     - spec.md#7.3
 ---
 
 ## Description
+
 Current state: proposed on 2026-11-30 from the parallel agent communication audit (session s_gilded-caribou-3126; the user asked to file the audit recommendations, event 94: "File these please"). Not yet accepted.
 
 In the 2026-11-20–30 audit, `wheeler` delivered 2.36 MB (~591k tokens) across 1,169 `coordination_notice` events, peaking at 29 simultaneous active timed notices and 17.8 KB (~4.5k tokens, overflowing the 20-change cap) on a single opening board (`s_ashen-dove-2698`). Individual work sessions absorbed up to 56.6 KB (~14.2k tokens across 49 deliveries, `s_lilac-donkey-aed4`), and short `watch` runs averaged 4.5 KB per wake-up.
@@ -26,6 +27,7 @@ On 2026-11-30 at 21:00 UTC, `wheeler` held 43 active timed notices (about 19k ch
 The user accepted this task on 2026-11-30 and widened it to cover 3 and 4 ("we should figure out how to prevent that from happening so much").
 
 ## Acceptance criteria
+
 - Timed notices support replacing prior active notices for the same target (via explicit `supersedes` ids or subject-keyed replacement with a clear tool-result note; exact semantics settled in spec §7.3) so repeated release/status notices for one service do not stack.
 - Mid-turn checkpoint digests stop interrupting sessions on every peer session-notice edit (either limiting mid-turn pushes to timed notices and overlap notices while keeping session notices in the opening board and `list_sessions`/`list_backlog`, or coalescing/rate-limiting session-notice pushes).
 - Tool description and prompt guidance steer routine status notices to shorter TTLs (e.g., 2–4 hours), reserving 12–24 hours for multi-hour maintenance windows or overnight hazards.
@@ -34,7 +36,8 @@ The user accepted this task on 2026-11-30 and widened it to cover 3 and 4 ("we s
 - A notice can be addressed to tasks or sessions. Only the sessions focused on those tasks, or the named sessions, get it in digests; `list_sessions` still shows it. Guidance discourages posting commit reports that need no action.
 - Tests cover superseding/replacement and the quieter digest behavior; spec §7.3 is updated.
 
-## Work log
+## Outcome
 
-- 2026-11-30 groom: added the session event for the user's request to file the audit recommendations.
-- 2026-11-30: the user accepted the task and widened it to a project-wide bound, same-target hints and addressed notices. Wheeler's board was cleaned by hand: of 23 superseded notices, 22 were cleared with `ycc notices clear` and n97 had already expired, leaving 21 active.
+notice gains supersedes (clears replaced notices atomically, freeing cap room) and to (task/session addressing; only named sessions or sessions focused on named tasks get it in digests, list_sessions shows all). Posts list related active notices sharing subject/tasks (poster's 3 most recent focus tasks); project bound of 12 active timed notices (user included), refusals list related ids. Session-notice changes are delivered only at a run's first checkpoint, not mid-turn. Tool description and prompt steer routine status to 2-4h TTLs and discourage no-action commit reports. Spec §7.3 updated; tests cover supersede, bound, addressing and run-start digests. go test ./... passes.
+
+Commit: Notice board: supersedes, addressed notices, project bound, run-start session-notice digests
