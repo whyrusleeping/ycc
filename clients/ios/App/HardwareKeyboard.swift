@@ -601,30 +601,113 @@ struct KeyFocusMarker: View {
 /// A SwiftUI `ScrollView`'s underlying `UIScrollView`, found by
 /// ``ScrollViewLocator``, so keys can scroll it by a distance (a
 /// `ScrollViewProxy` only scrolls to views).
+///
+/// Keys add their distance to a target the offset follows on a critically
+/// damped spring, frame by frame. A held arrow repeats about ten times a
+/// second: an animated `setContentOffset` per repeat restarted its ease from
+/// wherever the last one had got to, so the transcript crawled and lurched,
+/// and the spring's continuous velocity turns the repeats into a steady glide.
 @MainActor
 final class ScrollViewHandle {
     weak var scrollView: UIScrollView?
     /// One arrow key's step.
     static let line: CGFloat = 56
+    /// The spring's stiffness (rad/s): one step settles in about ¼ s.
+    private static let stiffness: CGFloat = 16
 
-    /// The signed distance to scroll for these pages and lines, clamped to
-    /// the content (0 at the end it would run past).
+    /// Where the keys are taking the offset (nil: not scrolling).
+    private var target: CGFloat?
+    /// The offset last set here: anything else moving it (a drag, a jump to
+    /// a row) ends the key scroll.
+    private var lastSet: CGFloat = 0
+    /// The offset's speed (points per second, toward larger offsets).
+    private var velocity: CGFloat = 0
+    private var link: CADisplayLink?
+
+    /// The signed distance to scroll for these pages and lines from where
+    /// the keys are already heading, clamped to the content (0 at the end it
+    /// would run past).
     func distance(pages: CGFloat, lines: CGFloat) -> CGFloat {
         guard let scrollView else { return 0 }
         let insets = scrollView.adjustedContentInset
         let page = max(scrollView.bounds.height - insets.top - insets.bottom - Self.line, Self.line)
         let wanted = pages * page + lines * Self.line
-        let minY = -insets.top
-        let maxY = max(minY, scrollView.contentSize.height + insets.bottom - scrollView.bounds.height)
-        let target = min(max(scrollView.contentOffset.y + wanted, minY), maxY)
-        return target - scrollView.contentOffset.y
+        let from = currentTarget(scrollView)
+        let (minY, maxY) = Self.bounds(scrollView)
+        return min(max(from + wanted, minY), maxY) - from
     }
 
     func scroll(by distance: CGFloat) {
         guard let scrollView else { return }
-        var offset = scrollView.contentOffset
-        offset.y += distance
-        scrollView.setContentOffset(offset, animated: true)
+        let (minY, maxY) = Self.bounds(scrollView)
+        let start = currentTarget(scrollView)
+        if target == nil || abs(scrollView.contentOffset.y - lastSet) > 1 {
+            // Starting afresh: halt a fling or animated scroll still moving
+            // the offset, which would otherwise end this one on its first frame.
+            scrollView.setContentOffset(scrollView.contentOffset, animated: false)
+            lastSet = scrollView.contentOffset.y
+            velocity = 0
+        }
+        target = min(max(start + distance, minY), maxY)
+        if link == nil {
+            let link = CADisplayLink(target: DisplayLinkTarget { [weak self] link in self?.step(link) },
+                                     selector: #selector(DisplayLinkTarget.fire(_:)))
+            link.add(to: .main, forMode: .common)
+            self.link = link
+        }
+    }
+
+    /// The key scroll's target, else the resting offset.
+    private func currentTarget(_ scrollView: UIScrollView) -> CGFloat {
+        if let target, abs(scrollView.contentOffset.y - lastSet) <= 1 { return target }
+        return scrollView.contentOffset.y
+    }
+
+    private func step(_ link: CADisplayLink) {
+        guard let scrollView, scrollView.window != nil, let wanted = target,
+              !scrollView.isTracking, abs(scrollView.contentOffset.y - lastSet) <= 1
+        else { return stop() }
+        let (minY, maxY) = Self.bounds(scrollView)
+        let goal = min(max(wanted, minY), maxY)
+        let t = CGFloat(min(max(link.targetTimestamp - link.timestamp, 1.0 / 120), 1.0 / 30))
+        // The critically damped spring's exact step: e(t) = (e₀ + (v₀ + ωe₀)t)e^(−ωt).
+        let w = Self.stiffness
+        let offset = scrollView.contentOffset.y - goal
+        let decay = exp(-w * t)
+        let drift = velocity + w * offset
+        var next = goal + (offset + drift * t) * decay
+        velocity = (velocity - w * drift * t) * decay
+        next = min(max(next, minY), maxY)
+        if abs(goal - next) < 0.5, abs(velocity) < 20 { next = goal }
+        scrollView.contentOffset.y = next
+        lastSet = next
+        if next == goal { stop() }
+    }
+
+    private func stop() {
+        link?.invalidate()
+        link = nil
+        target = nil
+        velocity = 0
+    }
+
+    private static func bounds(_ scrollView: UIScrollView) -> (CGFloat, CGFloat) {
+        let insets = scrollView.adjustedContentInset
+        let minY = -insets.top
+        return (minY, max(minY, scrollView.contentSize.height + insets.bottom - scrollView.bounds.height))
+    }
+}
+
+/// A `CADisplayLink` target that does not retain the handle driving it.
+private final class DisplayLinkTarget: NSObject {
+    private let onFrame: @MainActor (CADisplayLink) -> Void
+
+    init(_ onFrame: @escaping @MainActor (CADisplayLink) -> Void) {
+        self.onFrame = onFrame
+    }
+
+    @objc func fire(_ link: CADisplayLink) {
+        MainActor.assumeIsolated { onFrame(link) }
     }
 }
 
