@@ -7,7 +7,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { memo, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { Link } from "react-router";
 import { client, errorMessage } from "../../api/client";
 import { queryKeys } from "../../api/queries";
 import { paths } from "../../app/paths";
@@ -21,6 +20,7 @@ import { Markdown } from "../markdown/Markdown";
 import { relativeTime } from "../sessions/feed";
 import { FileLinksProvider, type FileLinkHandler } from "./FileRef";
 import { PublishControl } from "./PublishControl";
+import { InspectorHandoffLink } from "../inspector/inspector";
 import { formatReference, type FileReference, type LineRange } from "./fileReference";
 import {
   HIGHLIGHT_LINE_LIMIT,
@@ -185,9 +185,9 @@ function FileContent({
           <CopyButton text={resp.path || target.path} label="Copy path" title="Copy the root-relative path" what="file_path" />
           {isText && <CopyButton text={text} label={variant === "inspector" ? "Copy" : "Copy contents"} title="Copy the file’s contents" what="file_contents" />}
           {variant === "inspector" && (
-            <Link className="btn ghost small" to={paths.files(target.project, target.path, { session: target.sessionId, lines })}>
+            <InspectorHandoffLink className="btn ghost small" to={paths.files(target.project, target.path, { session: target.sessionId, lines })}>
               Open in Files
-            </Link>
+            </InspectorHandoffLink>
           )}
           <PublishControl target={{ ...target, path: resp.path || target.path }} compact={variant === "inspector"} />
         </span>
@@ -421,9 +421,9 @@ export function DirListing({
           <span className="muted small">
             {r.entries.length} {r.entries.length === 1 ? "entry" : "entries"}
           </span>
-          <Link className="btn ghost small" to={paths.files(target.project, target.path, { session: target.sessionId })}>
+          <InspectorHandoffLink className="btn ghost small" to={paths.files(target.project, target.path, { session: target.sessionId })}>
             Open in Files
-          </Link>
+          </InspectorHandoffLink>
         </div>
       )}
       {r.entries.length === 0 ? (

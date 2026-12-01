@@ -1,8 +1,8 @@
 // Small shared backlog UI pieces: status pill, priority badge, and task links.
 import { Link, type LinkProps } from "react-router";
-import type { MouseEvent, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { paths } from "../../app/paths";
-import { useInspector } from "../inspector/inspector";
+import { plainClick, useInspector } from "../inspector/inspector";
 import { statusLabel } from "./model";
 import { useTaskPreview } from "./TaskPreview";
 
@@ -36,10 +36,6 @@ export function TaskPreviewLink({
       {preview}
     </>
   );
-}
-
-function plainClick(e: MouseEvent): boolean {
-  return e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
 }
 
 /**

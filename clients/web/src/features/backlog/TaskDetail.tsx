@@ -15,7 +15,7 @@ import { paths } from "../../app/paths";
 import { useAction, type AppAction } from "../../app/actions";
 import { Markdown } from "../markdown/Markdown";
 import { FileLinksProvider, type FileLinkHandler } from "../files/FileRef";
-import { useInspector } from "../inspector/inspector";
+import { InspectorHandoffLink, useInspector } from "../inspector/inspector";
 import { CopyButton } from "../../ui/CopyButton";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { toast } from "../../ui/toast";
@@ -397,9 +397,9 @@ function TaskTopBar({
       <span className="spacer" />
       {children}
       {variant === "inspector" && (
-        <Link to={paths.task(project, id)} className="btn ghost small" title="Open this task in the backlog browser">
+        <InspectorHandoffLink to={paths.task(project, id)} className="btn ghost small" title="Open this task in the backlog browser">
           Open in backlog
-        </Link>
+        </InspectorHandoffLink>
       )}
       {variant === "pane" && onClose && (
         <button type="button" className="btn ghost small" onClick={onClose} aria-label="Close task" title="Close (Esc)">

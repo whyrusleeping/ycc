@@ -5,7 +5,8 @@
 // from a session's focus-task chips), a workstream's merge preview, and file
 // contents (opened from file references). Opening something from inside the
 // inspector (`push`) keeps a back stack; opening from elsewhere replaces it.
-import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { Link, type LinkProps } from "react-router";
 import { track } from "../../app/analytics";
 import type { LineRange } from "../files/fileReference";
 
@@ -144,6 +145,29 @@ export function InspectorStackScope({ children }: { children: ReactNode }) {
   const v = useInspector();
   const value = useMemo(() => ({ ...v, open: v.push }), [v]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
+
+/** A primary click with no modifier (one that navigates in place, not to a new tab). */
+export function plainClick(e: MouseEvent): boolean {
+  return e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
+}
+
+/**
+ * A link from inspector content to the item's full page ("Open in backlog",
+ * "Open in Files"). A plain click closes the inspector, since the page shows
+ * the same item; a new-tab click leaves it open.
+ */
+export function InspectorHandoffLink(props: LinkProps) {
+  const { close } = useInspector();
+  return (
+    <Link
+      {...props}
+      onClick={(e) => {
+        props.onClick?.(e);
+        if (!e.defaultPrevented && plainClick(e)) close();
+      }}
+    />
+  );
 }
 
 /** Drag handle on the inspector's left edge. */
