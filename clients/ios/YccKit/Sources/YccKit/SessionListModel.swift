@@ -431,6 +431,17 @@ public final class SessionListModel {
     /// affordance would clear.
     public var unreadCount: Int { readMarks.unreadCount(in: sessions) }
 
+    /// Sessions waiting on the user across every project, the hardware
+    /// keyboard's ⌥Tab queue: live sessions asking a question first, then
+    /// unread ones, each most recent first. Only listed rows (watch runs
+    /// join only once they ask or are flagged, as in the lists).
+    public var attentionSessions: [Ycc_V1_SessionSummary] {
+        let listed = Self.sortedByRecency(allSessions.filter(Self.isListed))
+        let asking = listed.filter { $0.live && $0.waitingInput }
+        let unread = listed.filter { !($0.live && $0.waitingInput) && isUnread($0) }
+        return asking + unread
+    }
+
     /// Clear the unread flag on a single row without opening it.
     public func markRead(_ session: Ycc_V1_SessionSummary) {
         readMarks.markRead(session, project: sessionProjects[session.sessionID])

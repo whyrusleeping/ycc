@@ -1766,6 +1766,30 @@ final class SessionListModelTests: XCTestCase {
         XCTAssertEqual(model.totalActivity.unread, 0)
     }
 
+    func testAttentionSessionsListQuestionsThenUnreadAcrossProjects() async {
+        let source = MockListSource()
+        source.projects = [project("one"), project("two")]
+        source.sessionsByProject = [
+            "one": [
+                session(id: "read", lastActivity: "2026-08-06T12:00:00Z", readThrough: "2026-08-06T12:00:00Z"),
+                session(id: "unread-old", lastActivity: "2026-08-06T09:00:00Z", readThrough: "2026-08-06T08:00:00Z"),
+                session(id: "ask-old", lastActivity: "2026-08-06T08:00:00Z", live: true, waitingInput: true),
+            ],
+            "two": [
+                session(id: "unread-new", lastActivity: "2026-08-06T11:00:00Z", readThrough: "2026-08-06T10:00:00Z"),
+                session(id: "ask-new", lastActivity: "2026-08-06T10:00:00Z", live: true, waitingInput: true),
+            ],
+        ]
+        let model = SessionListModel(source: source, readMarks: makeReadStore())
+        await model.refresh()
+        model.selectedProject = "one"
+        XCTAssertEqual(model.attentionSessions.map(\.sessionID),
+                       ["ask-new", "ask-old", "unread-new", "unread-old"],
+                       "every project, whatever the scope")
+        model.markRead(model.attentionSessions.first { $0.sessionID == "unread-new" }!)
+        XCTAssertEqual(model.attentionSessions.map(\.sessionID), ["ask-new", "ask-old", "unread-old"])
+    }
+
     func testScopedSessionsAreCachedUntilDataOrScopeChanges() async {
         let source = MockListSource()
         source.projects = [project("one"), project("two")]

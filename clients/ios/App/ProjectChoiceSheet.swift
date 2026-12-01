@@ -72,16 +72,37 @@ struct ProjectChoiceSheet: View {
             }
             .safeAreaInset(edge: .bottom) { actionBar }
         }
+        .keyActions(.screen, [
+            KeyAction("project_choice.down", "Next project", group: title,
+                      KeyChord(.down), .key("j")) { moveSelection(1) },
+            KeyAction("project_choice.up", "Previous project", group: title,
+                      KeyChord(.up), .key("k")) { moveSelection(-1) },
+            KeyAction("project_choice.choose", "Choose", group: title, KeyChord(.returnKey)) { choose() },
+            KeyAction("project_choice.cancel", "Cancel", group: title, KeyChord(.escape)) { dismiss() },
+        ])
         .presentationDetents([.custom(PickerDetent.self), .large])
         .presentationDragIndicator(.visible)
         .trackedFlow(flow)
     }
 
+    private func choose() {
+        guard !selection.isEmpty else { return }
+        Analytics.submit(flow, attrs: ["preselected": selection == preselected ? "true" : "false"])
+        onChoose(selection)
+    }
+
+    /// Arrow keys move the choice along the list, stopping at its ends.
+    private func moveSelection(_ step: Int) {
+        guard let index = projects.firstIndex(where: { $0.name == selection }) else {
+            selection = projects.first?.name ?? ""
+            return
+        }
+        selection = projects[min(max(index + step, 0), projects.count - 1)].name
+    }
+
     private var actionBar: some View {
         Button {
-            guard !selection.isEmpty else { return }
-            Analytics.submit(flow, attrs: ["preselected": selection == preselected ? "true" : "false"])
-            onChoose(selection)
+            choose()
         } label: {
             Text("\(actionPrefix) \(Text(selection).monospaced().fontWeight(.semibold))")
                 .lineLimit(1)

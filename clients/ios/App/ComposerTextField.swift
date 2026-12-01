@@ -80,6 +80,12 @@ final class ComposerPasteTextView: UITextView {
         return super.canPerformAction(action, withSender: sender)
     }
 
+    /// The hardware keyboard's shortcuts that apply while typing here (Tab,
+    /// Esc, ⌘↩, …; see HardwareKeyboard.swift), computed as UIKit asks.
+    override var keyCommands: [UIKeyCommand]? {
+        (super.keyCommands ?? []) + KeyboardHub.shared.currentCommands()
+    }
+
     override func paste(_ sender: Any?) {
         let pasteboard = UIPasteboard.general
         if pasteboard.hasImages, let images = pasteboard.images, !images.isEmpty {

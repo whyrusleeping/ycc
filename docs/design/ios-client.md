@@ -207,7 +207,8 @@ directly into the message field (a UIKit-backed text view, since SwiftUI text fi
 pastes) — both funneled through one normalize/merge pipeline that caps count and per-image bytes to
 the daemon's limits. In both new-session and existing-session composers, Return inserts a newline
 (with normal IME composition handling); it never submits the draft. Sending requires the explicit
-send/start control, avoiding accidental sends while composing multiline messages.
+send/start control (or ⌘↩ on a hardware keyboard), avoiding accidental sends while composing
+multiline messages.
 Typing `#` and digits in either composer lists the project's matching backlog tasks (id, title,
 status) above it, matched as on the web; tapping one writes the zero-padded `#0613 `. The backlog
 loads on the first mention.
@@ -228,6 +229,37 @@ destination is the current screen, `.trackedView`/`.trackedFlow` mark sheets and
 (flows record open/submit/cancel), key controls call `Analytics.action`, and `LatencyInterceptor`
 reports failed unary RPCs. Batches go to the active daemon every 30s and on backgrounding (under a
 background-task assertion); failures are dropped.
+
+### Hardware keyboard
+
+A Bluetooth keyboard drives the app without touch; touch behavior is unchanged. Screens register
+their shortcuts while on screen, like the web client's action registry: YccKit's `KeyResolver`
+decides which registration a key runs (only the topmost sheet's, a focus area's over an unscoped
+one, a screen's over the app shell's). Chords with ⌘, ⌥ or ⌃ also work while typing, from any field;
+plain keys (j, k, Space, /, and Tab, Esc and Return) are offered only by the app's own responders
+and only while a shortcut wants them, so they never swallow typed text or an alert's Esc and Return.
+Global shortcuts use ⌘ because ⌥ and ⌃ with letters type characters and move the cursor in the
+message box. iPhone has no keyboard focus system, so the app tracks the focused area (session list,
+transcript, message box, other screen) and marks it with an accent line or row outline from the
+first key press until the next touch. With a keyboard connected, an invisible responder holds first
+responder whenever no text field does, and while the keyboard is in use it moves onto a sheet that
+comes up over the focused message box, so keys reach that sheet.
+
+The app shell offers ⌘/ (shortcut list), ⌘N (new chat in the open screen's project; from Recent, the
+project chooser), ⌘B (backlog), ⌘F (the open screen's project's message search, iOS 18 and later),
+⌘0 (workspaces), ⌘1…⌘9 (scope chips by position, the selected one again toggling live), ⌘\ (two-pane
+sidebar), ⌘, (settings) and ⌘[ (back). Tab and ⇧Tab move between the list, transcript and message
+box; ⌃Tab and ⌃⇧Tab open the next or previous session of the list; ⌥Tab and ⌥⇧Tab go through the
+sessions waiting on the user in any project, questions first, then unread. Esc steps out: from the
+message box to the transcript, then to the list beside it (two-pane) or back. In the list, ↑/↓ or
+j/k move a row outline and Return opens the session ready to type. In a session, Return still
+inserts a newline and ⌘↩ sends; Tab in the message box writes the first `#` task suggestion; with
+the transcript focused, arrows or j/k scroll, Space pages, ⌘↓ jumps to latest and ⌘↑ to the opening
+prompt, and Page Up/Down scroll it even while typing; ⌘[ and Esc on a diff or task pushed from the
+session return to it. ⌘. opens the stop confirmation and confirms it when pressed again, ⌥⌘. pauses
+at the next checkpoint, and ⌘R takes the status banner's Retry or Continue. With a keyboard
+connected a session opens with its message box focused, which raises no on-screen keyboard. New chat
+starts with ⌘↩ and the project chooser takes arrows and Return; both close with Esc.
 
 ### Size classes and the fold
 

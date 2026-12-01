@@ -82,6 +82,14 @@ struct NewSessionView: View {
             .ignoresSafeArea(.keyboard, edges: .bottom)
             .keyboardHost(keyboard)
         }
+        .keyActions(.screen, [
+            KeyAction("new_session.start", "Start", group: "New chat", KeyChord(.returnKey, .command)) {
+                guard model.canStart, !loadingPictures, !model.isStarting else { return }
+                start()
+            },
+            KeyAction("new_session.cancel", "Cancel", group: "New chat",
+                      KeyChord(.escape), whileTyping: true) { dismiss() },
+        ])
         .task {
             // Focus first: typing never waits on the catalog round trip (the
             // composer field defers focus until it is in a window).

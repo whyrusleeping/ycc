@@ -18,6 +18,9 @@ struct RootView: View {
                     .onAppear { UsageAnalytics.shared.setScreen("connect") }
             }
         }
+        // Keeps hardware-keyboard shortcuts reachable when no text field is
+        // focused (see HardwareKeyboard.swift).
+        .background(KeyboardAnchor())
         // Usage analytics: send through whichever daemon is active, treat
         // each foreground as a visit, and tag dwell with the display in use.
         .reportsDisplayContext()

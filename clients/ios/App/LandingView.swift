@@ -80,6 +80,11 @@ struct LandingView: View {
     /// The scoped project's work loop, behind the status line atop its
     /// session list while the loop is active.
     @State private var projectLoop: WorkLoopModel?
+    /// The hardware keyboard's highlighted row in the session list (a
+    /// session id), while the list has keyboard focus.
+    @State private var listCursor: String?
+    /// The message search field's focus, for ⌘F and `/`.
+    @FocusState private var searchFieldFocused: Bool
     // Split into shell → presentations → observers because a single modifier
     // chain of this length makes the type checker give up ("unable to
     // type-check this expression in reasonable time").
@@ -128,6 +133,7 @@ struct LandingView: View {
         }
         .environment(router)
         .onGeometryChange(for: Bool.self) { $0.size.height > $0.size.width } action: { isPortrait = $0 }
+        .keyActions(.shell, keyboardActions)
     }
 
     /// Regular width and height: the iPhone Duo's inner display. The session
@@ -313,6 +319,12 @@ struct LandingView: View {
             Text(message)
         }
         .presetActionAlerts(presetActions, app: app)
+        .sheet(isPresented: Binding(
+            get: { KeyboardHub.shared.showsShortcutList },
+            set: { KeyboardHub.shared.showsShortcutList = $0 })
+        ) {
+            KeyboardShortcutListSheet(groups: KeyboardHub.shared.shortcutList)
+        }
     }
 
     /// The lifecycle and change observers hung off the shell. Two groups: as
@@ -367,6 +379,8 @@ struct LandingView: View {
         // the agent has usually moved on while the user was inside a session.
         .onChange(of: router.path.isEmpty) { _, isAtRoot in
             if isAtRoot {
+                // Phone: back at the root, the list is what has focus.
+                if !twoPane, KeyboardHub.shared.focus != nil { KeyboardHub.shared.focus = .list }
                 if twoPane && !sidebarVisible {
                     withAnimation(.snappy) { sidebarVisible = true }
                 }
@@ -543,6 +557,7 @@ struct LandingView: View {
                 // under the new value; the screen identity rebuilds it, while
                 // parameter changes (title, live, a search hit's row) keep it.
                 self.destination(destination)
+                    .overlay(alignment: .top) { KeyFocusMarker(region: .detail) }
                     .id(destination.viewIdentity)
                     .navigationBarBackButtonHidden(twoPane && router.path.count <= 1)
                     .toolbar {
@@ -929,6 +944,359 @@ struct LandingView: View {
         }
     }
 
+    // MARK: - Hardware keyboard
+
+    /// The app-wide shortcuts and the session list's keys
+    /// (docs/design/ios-client.md, "Hardware keyboard"). Screens add their
+    /// own (SessionView's message and transcript keys).
+    private var keyboardActions: [KeyAction] {
+        let hub = KeyboardHub.shared
+        var actions: [KeyAction] = [
+            KeyAction("keyboard.shortcuts", "Keyboard shortcuts", group: "Navigate",
+                      .key("/", .command)) { hub.presentShortcutList() },
+            KeyAction("nav.new_chat", "New chat", group: "Navigate",
+                      .key("n", .command)) { newChatFromKeyboard() },
+            KeyAction("nav.backlog", "Backlog", group: "Navigate",
+                      .key("b", .command)) { backlogFromKeyboard() },
+            KeyAction("nav.workspaces", "Workspaces", group: "Navigate",
+                      .key("0", .command)) { toggleWorkspaces() },
+            KeyAction("nav.settings", "Settings", group: "Navigate",
+                      .key(",", .command)) { keyboardShow(.settings) },
+            KeyAction("nav.back", "Back", group: "Navigate",
+                      .key("[", .command)) { keyboardBack() },
+        ]
+        // Focusing a search field from code needs iOS 18.
+        if #available(iOS 18.0, *) {
+            actions.append(KeyAction("nav.search", "Search the project's messages", group: "Navigate",
+                                     .key("f", .command)) { focusMessageSearch() })
+        }
+        if twoPane {
+            actions.append(KeyAction("nav.sidebar", "Show or hide the sidebar", group: "Navigate",
+                                     .key("\\", .command)) { toggleSidebarFromKeyboard() })
+        }
+        for position in 0..<9 {
+            actions.append(KeyAction(
+                "nav.scope_\(position + 1)", "Scope: Recent, then projects (again: live)", group: "Navigate",
+                .key(String(position + 1), .command),
+                listLabel: "⌘1…⌘9", hidden: position > 0
+            ) { selectScopeFromKeyboard(position) })
+        }
+        actions += [
+            KeyAction("focus.next", "Next area", group: "Focus",
+                      KeyChord(.tab), whileTyping: true) { cycleFocus(forward: true) },
+            KeyAction("focus.previous", "Previous area", group: "Focus",
+                      KeyChord(.tab, .shift), whileTyping: true) { cycleFocus(forward: false) },
+            KeyAction("focus.out", "Step out (to the list, or back)", group: "Focus",
+                      KeyChord(.escape)) { stepOut() },
+            KeyAction("sessions.next", "Next session in the list", group: "Sessions",
+                      KeyChord(.tab, .control)) { cycleSessions(forward: true) },
+            KeyAction("sessions.previous", "Previous session in the list", group: "Sessions",
+                      KeyChord(.tab, [.control, .shift])) { cycleSessions(forward: false) },
+            KeyAction("sessions.next_attention", "Next session that needs you", group: "Sessions",
+                      KeyChord(.tab, .option)) { cycleAttention(forward: true) },
+            KeyAction("sessions.previous_attention", "Previous session that needs you", group: "Sessions",
+                      KeyChord(.tab, [.option, .shift])) { cycleAttention(forward: false) },
+        ]
+        // The list's keys, only while the list shows.
+        if homeListVisible && !drawerOpen {
+            actions += [
+                KeyAction("list.down", "Next row", group: "Session list",
+                          KeyChord(.down), .key("j"), region: .list) { moveListCursor(1) },
+                KeyAction("list.up", "Previous row", group: "Session list",
+                          KeyChord(.up), .key("k"), region: .list) { moveListCursor(-1) },
+                KeyAction("list.open", "Open, ready to type", group: "Session list",
+                          KeyChord(.returnKey), KeyChord(.right), region: .list) { openListCursor() },
+            ]
+            if #available(iOS 18.0, *) {
+                actions.append(KeyAction("list.search", "Search the project's messages", group: "Session list",
+                                         .key("/"), region: .list) { focusMessageSearch() })
+            }
+        }
+        return actions
+    }
+
+    /// The project the open screen is about, else the list's scope.
+    private var keyboardProject: String? {
+        if let top = router.path.last {
+            switch top {
+            case let .session(_, project, _, _, _, _) where !project.isEmpty: return project
+            case let .taskDetail(project, _, _): return project
+            case let .watch(project, _): return project
+            case let .commitDiff(project, _): return project
+            case let .file(route): return route.project
+            default:
+                if let project = top.projectScope, !project.isEmpty { return project }
+            }
+        }
+        return model?.selectedProject
+    }
+
+    /// The session the detail column or phone stack shows, if any.
+    private var openSessionID: String? {
+        for destination in router.path.reversed() {
+            if case let .session(id, _, _, _, _, _) = destination { return id }
+        }
+        return nil
+    }
+
+    /// The areas Tab moves between, in order.
+    private var keyboardRegions: [KeyRegion] {
+        var regions: [KeyRegion] = []
+        if twoPane ? (sidebarVisible && sidebarPath == [.sessions]) : router.path.isEmpty {
+            regions.append(.list)
+        }
+        if let top = router.path.last {
+            if case .session = top {
+                regions += [.transcript, .composer]
+            } else {
+                regions.append(.detail)
+            }
+        }
+        return regions
+    }
+
+    /// The keyboard's notion of what the open screen is.
+    private var detailRegion: KeyRegion? {
+        guard let top = router.path.last else { return nil }
+        if case .session = top { return .transcript }
+        return .detail
+    }
+
+    private func setKeyboardFocus(_ region: KeyRegion?) {
+        if region == .list { ensureListCursor() }
+        KeyboardHub.shared.focus = region
+    }
+
+    private func cycleFocus(forward: Bool) {
+        let regions = keyboardRegions
+        guard let next = KeyCycling.neighbor(of: KeyboardHub.shared.focus, in: regions, forward: forward)
+        else { return }
+        setKeyboardFocus(next)
+    }
+
+    /// Esc: close the drawer, return the sidebar to its sessions, or move
+    /// out of the open screen — to the list beside it (two-pane), or back.
+    private func stepOut() {
+        if drawerOpen {
+            closeDrawer()
+            return
+        }
+        if twoPane {
+            if sidebarVisible && sidebarPath.isEmpty {
+                sidebarPath = [.sessions]
+                setKeyboardFocus(.list)
+            } else if KeyboardHub.shared.focus != .list {
+                if !sidebarVisible { withAnimation(.snappy) { sidebarVisible = true } }
+                // Out of a session lands on its row.
+                if let open = openSessionID, listCursorRows.contains(open) { listCursor = open }
+                setKeyboardFocus(.list)
+            }
+        } else if !router.path.isEmpty {
+            keyboardBack()
+        }
+    }
+
+    /// ⌘[: the toolbar's Back. The two-pane detail's first screen has none.
+    private func keyboardBack() {
+        guard router.path.count > (twoPane ? 1 : 0) else { return }
+        router.path.removeLast()
+        setKeyboardFocus(router.path.isEmpty ? (twoPane ? nil : .list) : detailRegion)
+    }
+
+    /// Open a screen from the keyboard; it takes focus.
+    private func keyboardShow(_ destination: HomeDestination) {
+        closeDrawer()
+        show(destination)
+        if case .session = destination {
+            setKeyboardFocus(.composer)
+        } else {
+            setKeyboardFocus(.detail)
+        }
+    }
+
+    /// ⌘N: a new chat in the open screen's project; from the unscoped feed
+    /// with nothing open, the project chooser.
+    private func newChatFromKeyboard() {
+        closeDrawer()
+        if let project = keyboardProject {
+            newSessionRequest = NewSessionRequest(project: project)
+        } else {
+            beginNewSession()
+        }
+    }
+
+    /// ⌘B: the open screen's project's backlog, or the toolbar's chooser.
+    private func backlogFromKeyboard() {
+        if let project = keyboardProject {
+            keyboardShow(.backlog(project: project))
+        } else if let choices = model?.newSessionProjectChoices {
+            if choices.count > 1 {
+                showBacklogProjectPicker = true
+            } else if let project = choices.first {
+                keyboardShow(.backlog(project: project))
+            }
+        }
+    }
+
+    /// Bring the session list on screen (phone root, two-pane sidebar).
+    private func revealList() {
+        closeDrawer()
+        if twoPane {
+            if !sidebarVisible { withAnimation(.snappy) { sidebarVisible = true } }
+            sidebarPath = [.sessions]
+        } else {
+            router.popToRoot()
+        }
+    }
+
+    /// ⌘1…⌘9: the scope chip at that position; the selected one again
+    /// toggles its live view, like a second tap.
+    private func selectScopeFromKeyboard(_ position: Int) {
+        guard let model, model.showsProjectFilter else { return }
+        let projects = model.projectsByRecency
+        guard position <= projects.count else { return }
+        let scope = position == 0 ? nil : projects[position - 1].name
+        if scope == model.selectedProject {
+            model.showsLiveOnly.toggle()
+        } else {
+            model.selectedProject = scope
+        }
+        revealList()
+        listCursor = nil
+        setKeyboardFocus(.list)
+    }
+
+    /// ⌘0: the workspace list (drawer, or the sidebar's first page), or
+    /// back to the sessions from it.
+    private func toggleWorkspaces() {
+        if twoPane {
+            if sidebarVisible && sidebarPath.isEmpty {
+                sidebarPath = [.sessions]
+                setKeyboardFocus(.list)
+            } else {
+                if !sidebarVisible { withAnimation(.snappy) { sidebarVisible = true } }
+                sidebarPath = []
+                // The workspace list has no keyboard rows: the hidden
+                // session list must not keep taking j, k and Return.
+                if KeyboardHub.shared.focus == .list { setKeyboardFocus(nil) }
+            }
+        } else {
+            drawerOpen.toggle()
+        }
+    }
+
+    private func toggleSidebarFromKeyboard() {
+        withAnimation(.snappy) { sidebarVisible.toggle() }
+        if !sidebarVisible, KeyboardHub.shared.focus == .list {
+            setKeyboardFocus(detailRegion)
+        }
+    }
+
+    /// ⌘F and `/`: the message search of the open screen's project (the
+    /// unscoped feed has none), scoping the list to it.
+    private func focusMessageSearch() {
+        guard let model, let project = keyboardProject else { return }
+        if model.selectedProject != project { model.selectedProject = project }
+        revealList()
+        setKeyboardFocus(.list)
+        // After the list (and its field) is back on screen.
+        DispatchQueue.main.async { searchFieldFocused = true }
+    }
+
+    /// The rows the list cursor moves over: the search hits while a query
+    /// shows them, else the list's sessions in display order.
+    private var listCursorRows: [String] {
+        guard let model else { return [] }
+        if model.selectedProject != nil, let search,
+           !SessionSearchModel.searchableQuery(searchText).isEmpty {
+            return search.hits.map(\.session.sessionID)
+        }
+        var seen = Set<String>()
+        return model.sections.flatMap(\.sessions).map(\.sessionID).filter { seen.insert($0).inserted }
+    }
+
+    private func isListCursor(_ sessionID: String) -> Bool {
+        let hub = KeyboardHub.shared
+        return hub.showsFocus && hub.focus == .list && listCursor == sessionID
+    }
+
+    private func ensureListCursor() {
+        let rows = listCursorRows
+        if let listCursor, rows.contains(listCursor) { return }
+        if let open = openSessionID, rows.contains(open) {
+            listCursor = open
+        } else {
+            listCursor = rows.first
+        }
+    }
+
+    private func moveListCursor(_ step: Int) {
+        let rows = listCursorRows
+        guard !rows.isEmpty else { return }
+        guard let current = listCursor, let index = rows.firstIndex(of: current) else {
+            listCursor = step > 0 ? rows.first : rows.last
+            return
+        }
+        listCursor = rows[min(max(index + step, 0), rows.count - 1)]
+    }
+
+    /// Return on a row: open it, ready to type in it.
+    private func openListCursor() {
+        // Only a row the list shows (a search or filter may have hidden it).
+        guard let model, let id = listCursor, listCursorRows.contains(id) else { return }
+        if model.selectedProject != nil, let search,
+           !SessionSearchModel.searchableQuery(searchText).isEmpty,
+           let hit = search.hits.first(where: { $0.session.sessionID == id }) {
+            openFromList(.session(
+                id: hit.session.sessionID, project: model.selectedProject ?? "",
+                live: hit.session.live,
+                title: SessionListModel.displayTitle(for: hit.session),
+                focusRow: hit.rowID,
+                tasks: SessionListModel.taskIDs(for: hit.session)))
+        } else if let session = model.session(sessionID: id) {
+            openFromList(sessionDestination(session, model: model))
+        } else {
+            return
+        }
+        setKeyboardFocus(.composer)
+    }
+
+    private func sessionDestination(_ session: Ycc_V1_SessionSummary, model: SessionListModel) -> HomeDestination {
+        .session(
+            id: session.sessionID,
+            project: model.project(for: session),
+            live: session.live,
+            title: SessionListModel.displayTitle(for: session))
+    }
+
+    /// ⌃Tab: the next or previous session of the list, opened in place of
+    /// the one shown. From the list it moves the list's row along.
+    private func cycleSessions(forward: Bool) {
+        guard let model else { return }
+        // Only the two-pane list stays on screen beside the session.
+        let inList = twoPane && KeyboardHub.shared.focus == .list
+        let rows = listCursorRows
+        guard let next = KeyCycling.neighbor(
+            of: inList ? listCursor : openSessionID, in: rows, forward: forward),
+              let session = model.session(sessionID: next) else { return }
+        if inList { listCursor = next }
+        show(sessionDestination(session, model: model))
+        if !inList { setKeyboardFocus(.composer) }
+    }
+
+    /// ⌥Tab: the next or previous session waiting on the user, in any
+    /// project: questions first, then unread.
+    private func cycleAttention(forward: Bool) {
+        guard let model else { return }
+        let queue = model.attentionSessions
+        guard let next = KeyCycling.neighbor(
+            of: openSessionID, in: queue.map(\.sessionID), forward: forward),
+              let session = queue.first(where: { $0.sessionID == next }) else { return }
+        closeDrawer()
+        show(sessionDestination(session, model: model))
+        setKeyboardFocus(.composer)
+    }
+
     // MARK: - Session list
 
     // Flagged sessions are surfaced by the pinned "Follow up" section inside
@@ -992,11 +1360,13 @@ struct LandingView: View {
             // until the reveal settled.
             placement: inSidebar ? .navigationBarDrawer(displayMode: .always) : .automatic,
             prompt: "Search messages")
+        .modifier(SearchFieldFocus(isFocused: $searchFieldFocused))
         .autocorrectionDisabled()
         .textInputAutocapitalization(.never)
     }
 
     private func messageResults(project: String, search: SessionSearchModel) -> some View {
+        ScrollViewReader { proxy in
         List {
             if let note = search.indexingNote {
                 Label(note, systemImage: "hourglass")
@@ -1024,6 +1394,8 @@ struct LandingView: View {
                             MessageHitRow(hit: hit)
                         }
                         .foregroundStyle(.primary)
+                        .overlay { KeyCursorOutline(isShown: isListCursor(hit.session.sessionID)) }
+                        .id(hit.session.sessionID)
                     }
                 } header: {
                     Text("messages in \(project)")
@@ -1041,6 +1413,11 @@ struct LandingView: View {
                     ContentUnavailableView.search(text: search.query)
                 }
             }
+        }
+        .onChange(of: listCursor) { _, id in
+            guard let id else { return }
+            withAnimation { proxy.scrollTo(id) }
+        }
         }
     }
 
@@ -1116,6 +1493,7 @@ struct LandingView: View {
     }
 
     private func sessionList(_ model: SessionListModel) -> some View {
+        ScrollViewReader { proxy in
         List {
             // Its own leading section, so it appearing or clearing is a plain
             // section insert/remove that never touches the session sections.
@@ -1167,6 +1545,14 @@ struct LandingView: View {
         // Unanimated, the row snaps out from under the closing swipe action.
         .animation(.default, value: model.followUpUpdatingIDs)
         .refreshable { Analytics.action("refresh", via: .pull); await refreshAll(model) }
+        // Keep the keyboard's row in view (rows carry section-scoped ids).
+        .onChange(of: listCursor) { _, id in
+            guard let id, let section = model.sections.first(where: {
+                $0.sessions.contains { $0.sessionID == id }
+            }) else { return }
+            withAnimation { proxy.scrollTo(section.id + "/" + id) }
+        }
+        }
     }
 
     /// One list section. Split out of `sessionList`, along with `sessionRow`:
@@ -1219,6 +1605,7 @@ struct LandingView: View {
             isFirst: session.sessionID == section.sessions.first?.sessionID,
             isLast: session.sessionID == section.sessions.last?.sessionID,
             isSelected: twoPane && activeSessionID == destination.screenID,
+            isCursor: isListCursor(session.sessionID),
             flat: twoPane,
             // A drill-in pushes, as a NavigationLink would.
             open: { openFromList(destination) }
@@ -1535,6 +1922,8 @@ private struct SessionCell<Content: View>: View {
     var isLast: Bool
     /// The row's session is the two-pane detail column's screen.
     var isSelected = false
+    /// The hardware keyboard's highlighted row.
+    var isCursor = false
     /// The row sits in the two-pane sidebar's flat (plain) list: no
     /// disclosure chevron, since a pick opens beside the list rather than
     /// drilling in, and the selected row's marker already shows what is open.
@@ -1577,6 +1966,7 @@ private struct SessionCell<Content: View>: View {
             }
         }
         .buttonStyle(PressHighlight())
+        .overlay { KeyCursorOutline(isShown: isCursor) }
         .listRowInsets(EdgeInsets())
         // A flat list's separator would run through the gap between two
         // running rows' glows, which already outline each row.

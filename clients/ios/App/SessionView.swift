@@ -17,6 +17,7 @@ struct SessionView: View {
     @Environment(HomeRouter.self) private var router
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.isCompactDetailBar) private var compactDetailToolbar
+    @Environment(\.isTwoPaneSidebarOpen) private var sidebarBeside
 
     @State private var model: SessionViewModel
     @State private var composerFocused = false
@@ -117,6 +118,8 @@ struct SessionView: View {
         var pending = false
     }
     @State private var scrollToken = ScrollToken()
+    /// The transcript's scroll view, for hardware-keyboard scrolling.
+    @State private var transcriptScroller = ScrollViewHandle()
     /// Draft text and pictures in the input bar. The picker/thumbnail
     /// affordances themselves live in `PictureComposer.swift`, shared with the
     /// new-session composer.
@@ -360,6 +363,8 @@ struct SessionView: View {
                 openingPromptJump?.cancel()
                 openingPromptJump = Task { await jumpToOpeningPrompt(proxy: proxy) }
             }
+            .overlay(alignment: .top) { KeyFocusMarker(region: .transcript) }
+            .keyActions(.screen, keyboardActions(proxy: proxy))
         }
     }
 
@@ -379,17 +384,20 @@ struct SessionView: View {
                     title: "Commit \(target.shortSha)",
                     content: .commit(project: project, sha: target.sha))
                 .trackedView("diff")
+                .keyActions(.screen, keyboardBack { commitTarget = nil })
             }
             .navigationDestination(item: $workingChangesTarget) { target in
                 DiffView(title: "Working changes", content: .workingChanges(
                     project: project, session: sessionID, task: target.task,
                     knownSnapshot: target.snapshot))
                 .trackedView("diff")
+                .keyActions(.screen, keyboardBack { workingChangesTarget = nil })
             }
             .navigationDestination(item: $taskTarget) { target in
                 TaskDetailView(
                     client: client, project: project, taskID: target.id,
                     taskTitle: taskTitles[target.id] ?? "", cache: app.dataCache)
+                .keyActions(.screen, keyboardBack { taskTarget = nil })
             }
             // File links in agent markdown (and path-like code spans) open in a
             // sheet, resolved against this session's workspace — a workstream's
@@ -538,6 +546,22 @@ struct SessionView: View {
                 // A fork opens with its cut turn in the composer.
                 if let seeded = app.takeSeededDraft(sessionID: sessionID) {
                     draft = seeded
+                }
+                // With a hardware keyboard a session opens ready to type
+                // (no on-screen keyboard rises), unless the list beside it
+                // keeps focus.
+                let hub = KeyboardHub.shared
+                if (hub.showsFocus && hub.focus == .composer)
+                    || (hub.hasHardwareKeyboard && !(sidebarBeside && hub.focus == .list)) {
+                    hub.focus = .composer
+                    requestComposerFocus = true
+                }
+            }
+            .onChange(of: KeyboardHub.shared.focus) { _, focus in
+                if focus == .composer {
+                    if !composerFocused { requestComposerFocus = true }
+                } else if composerFocused {
+                    KeyboardHub.shared.leaveMainComposer()
                 }
             }
             // `present` resumes a cached model from its cursor and is a no-op when
@@ -873,7 +897,16 @@ struct SessionView: View {
                     placeholder: "Message…",
                     text: $draft,
                     requestFocus: $requestComposerFocus,
-                    onEditingChanged: { composerFocused = $0 },
+                    onEditingChanged: { editing in
+                        composerFocused = editing
+                        // Keep the keyboard's focus in step with taps.
+                        let hub = KeyboardHub.shared
+                        if editing {
+                            hub.focus = .composer
+                        } else if hub.focus == .composer {
+                            hub.focus = .transcript
+                        }
+                    },
                     maxLines: 5,
                     autocorrectionDisabled: suppressAutocorrect,
                     caret: $composerCaret,
@@ -888,7 +921,9 @@ struct SessionView: View {
                 if model.mode == .live && model.displayPhase == .running && !model.isStopPending {
                     stopControl
                 }
-                Button(action: send) {
+                Button {
+                    send()
+                } label: {
                     Image(systemName: "arrow.up.circle.fill")
                         .font(.title2)
                 }
@@ -954,11 +989,11 @@ struct SessionView: View {
         }
     }
 
-    private func send() {
+    private func send(via: UsageAnalytics.Via = .tap) {
         let text = draft
         let images = pictures.map(\.image)
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !images.isEmpty else { return }
-        Analytics.action("composer.send", attrs: [
+        Analytics.action("composer.send", via: via, attrs: [
             "phase": composerPhase,
             "pictures": images.isEmpty ? "false" : "true",
         ])
@@ -978,6 +1013,119 @@ struct SessionView: View {
             suppressAutocorrect = false
         }
         Task { await model.send(text: text, images: images) }
+    }
+
+    // MARK: - Hardware keyboard
+
+    /// The session's shortcuts: sending and leaving the message box, the
+    /// transcript's scrolling keys, and the live controls. The app-wide ones
+    /// (Tab, Esc, ⌘N, …) come from LandingView.
+    private func keyboardActions(proxy: ScrollViewProxy) -> [KeyAction] {
+        let hub = KeyboardHub.shared
+        var actions: [KeyAction] = [
+            KeyAction("composer.send", "Send", group: "Message",
+                      KeyChord(.returnKey, .command)) {
+                // The send button's guard: not while a picture is loading.
+                guard !loadingPictures else { return }
+                send(via: .keyboard)
+            },
+            KeyAction("composer.tab", "Pick the #task suggestion, else next area", group: "Message",
+                      KeyChord(.tab), whileTyping: true, region: .composer) {
+                if !acceptTopMention() { hub.run(id: "focus.next") }
+            },
+            KeyAction("composer.leave", "Leave the message box", group: "Message",
+                      KeyChord(.escape), whileTyping: true, region: .composer) { hub.focus = .transcript },
+            KeyAction("transcript.page_down", "Scroll a page down (also while typing)", group: "Transcript",
+                      KeyChord(.pageDown), whileTyping: true) { keyboardScroll(pages: 1, proxy: proxy) },
+            KeyAction("transcript.page_up", "Scroll a page up (also while typing)", group: "Transcript",
+                      KeyChord(.pageUp), whileTyping: true) { keyboardScroll(pages: -1, proxy: proxy) },
+            KeyAction("transcript.down", "Scroll down", group: "Transcript",
+                      KeyChord(.down), .key("j"), region: .transcript) { keyboardScroll(lines: 1, proxy: proxy) },
+            KeyAction("transcript.up", "Scroll up", group: "Transcript",
+                      KeyChord(.up), .key("k"), region: .transcript) { keyboardScroll(lines: -1, proxy: proxy) },
+            KeyAction("transcript.space_down", "Page down", group: "Transcript",
+                      .key(" "), region: .transcript) { keyboardScroll(pages: 1, proxy: proxy) },
+            KeyAction("transcript.space_up", "Page up", group: "Transcript",
+                      .key(" ", .shift), region: .transcript) { keyboardScroll(pages: -1, proxy: proxy) },
+            KeyAction("transcript.latest", "Jump to latest", group: "Transcript",
+                      KeyChord(.down, .command), whileTyping: false, region: .transcript) {
+                jumpToLatest(proxy: proxy)
+            },
+            KeyAction("transcript.opening_prompt", "Opening prompt", group: "Transcript",
+                      KeyChord(.up, .command), whileTyping: false, region: .transcript) {
+                openingPromptRequest &+= 1
+            },
+            KeyAction("transcript.reply", "Type a message", group: "Transcript",
+                      KeyChord(.returnKey), region: .transcript) { hub.focus = .composer },
+        ]
+        if model.mode == .live {
+            actions += [
+                KeyAction("session.stop", "Stop… (again to confirm)", group: "Session",
+                          .key(".", .command), overAlert: true) { stopFromKeyboard() },
+                KeyAction("session.interrupt", "Pause at the next checkpoint", group: "Session",
+                          .key(".", [.command, .option])) {
+                    guard model.displayPhase == .running, !model.displayPauseRequested,
+                          !model.isControlInFlight, !model.isStopPending else { return }
+                    Task { await model.interrupt() }
+                },
+                KeyAction("session.continue", "Retry or continue", group: "Session",
+                          .key("r", .command)) { retryOrContinueFromKeyboard() },
+            ]
+        }
+        return actions
+    }
+
+    /// Scroll the transcript as a drag would: reading leaves follow mode,
+    /// and coming to rest at the live edge resumes it.
+    private func keyboardScroll(pages: CGFloat = 0, lines: CGFloat = 0, proxy: ScrollViewProxy) {
+        let delta = transcriptScroller.distance(pages: pages, lines: lines)
+        guard delta != 0 else { return }
+        noteUserScroll(towardOlder: delta < 0, proxy: proxy)
+        transcriptScroller.scroll(by: delta)
+    }
+
+    /// Tab in the message box writes the first `#task` suggestion, as a tap
+    /// on it would; false when none is showing.
+    private func acceptTopMention() -> Bool {
+        guard !project.isEmpty, let caret = composerCaret,
+              let token = TaskMentions.token(in: draft, caret: caret),
+              let task = TaskMentions.matches(mentions.tasks ?? [], digits: token.digits).first
+        else { return false }
+        let next = TaskMentions.apply(draft, token: token, id: task.id)
+        composerCaret = next.caret
+        draft = next.text
+        return true
+    }
+
+    /// ⌘. opens the stop confirmation; pressed again while it shows, it
+    /// confirms. Under any other alert it does nothing.
+    private func stopFromKeyboard() {
+        if KeyboardHub.shared.isAlertOnTop {
+            guard showStopConfirm || showInlineStopConfirm else { return }
+            showStopConfirm = false
+            showInlineStopConfirm = false
+            Analytics.action("session.stop.confirm", via: .keyboard)
+            Task { await model.stopSession() }
+        } else if !model.isControlInFlight, !model.isStopPending {
+            showStopConfirm = true
+        }
+    }
+
+    /// ⌘[ and Esc on a screen pushed from the session (a diff, a task): the
+    /// session's own Back, not the app's, which would leave the session.
+    private func keyboardBack(_ close: @escaping () -> Void) -> [KeyAction] {
+        [KeyAction("nav.back_local", "Back", group: "Navigate",
+                   .key("[", .command), KeyChord(.escape), run: close)]
+    }
+
+    /// ⌘R: the status banner's Retry, Continue or Cancel pause.
+    private func retryOrContinueFromKeyboard() {
+        guard !model.isControlInFlight else { return }
+        if case .error(_, let retryable) = model.displayPhase, retryable {
+            Task { await model.retry() }
+        } else if model.displayPhase == .paused || model.displayPauseRequested {
+            Task { await model.resumeSession() }
+        }
     }
 
     // MARK: - Quick replies
@@ -1151,6 +1299,7 @@ struct SessionView: View {
             .padding()
             .frame(maxWidth: Self.columnWidth)
             .frame(maxWidth: .infinity)
+            .background(ScrollViewLocator(handle: transcriptScroller))
             // Content growth below leaves this top edge fixed while unpinned;
             // user scrolling changes it. That lets the reconciler distinguish a
             // deliberate scroll away from streaming layout growth.
@@ -1232,52 +1381,7 @@ struct SessionView: View {
         .simultaneousGesture(
             DragGesture(minimumDistance: 4)
                 .onChanged { value in
-                    guard model.hasCompletedInitialReplay else { return }
-                    if holdsFocusRow { holdsFocusRow = false }
-                    if heldOpeningPromptRowID != nil { heldOpeningPromptRowID = nil }
-                    if isBrowsingEarlier {
-                        isBrowsingEarlier = false
-                        historyAnchor = nil
-                        dragActivity.sawLiveEdge = false
-                    }
-                    dragActivity.last = Date()
-                    // Schedule from activity, not onEnded: ScrollView can swallow
-                    // onEnded, and an idle transcript may produce no later geometry
-                    // preference change to clear the wedged drag state.
-                    if !dragActivity.watchdogScheduled {
-                        dragActivity.watchdogScheduled = true
-                        Task { @MainActor in
-                            defer { dragActivity.watchdogScheduled = false }
-                            while true {
-                                let elapsed = Date().timeIntervalSince(dragActivity.last)
-                                guard elapsed < Self.dragActivityStalePeriod else { break }
-                                let remaining = Self.dragActivityStalePeriod - elapsed
-                                do {
-                                    try await Task.sleep(
-                                        nanoseconds: UInt64(remaining * 1_000_000_000))
-                                } catch {
-                                    return
-                                }
-                            }
-                            isDraggingTranscript = false
-                            autoLoadEarlierIfAtTop()
-                            if measured.latestVisible || dragActivity.sawLiveEdge,
-                               !isFollowingLatest, !isBrowsingEarlier {
-                                isFollowingLatest = true
-                                if !measured.latestVisible {
-                                    requestScrollToLatest(proxy: proxy)
-                                }
-                            }
-                        }
-                    }
-                    if !isDraggingTranscript { isDraggingTranscript = true }
-                    // At gesture recognition time the geometry preference can lag
-                    // the finger by one layout pass. A downward swipe is explicitly
-                    // toward older content, so it must win even before that pass.
-                    if !measured.latestVisible || value.translation.height > 0 {
-                        dragActivity.sawLiveEdge = false
-                        stopFollowingLatest()
-                    }
+                    noteUserScroll(towardOlder: value.translation.height > 0, proxy: proxy)
                 }
                 .onEnded { value in
                     guard model.hasCompletedInitialReplay else { return }
@@ -1325,6 +1429,58 @@ struct SessionView: View {
         // the live tail grows even while the user is reading scrollback. Initial
         // and subsequent live-edge positioning are both handled explicitly by
         // `requestScrollToLatest` while follow mode is enabled.
+    }
+
+    /// The user is scrolling the transcript (a drag, or the hardware
+    /// keyboard): reading takes over from follow mode and any held seek,
+    /// and once the scrolling goes quiet at the live edge, follow resumes.
+    private func noteUserScroll(towardOlder: Bool, proxy: ScrollViewProxy) {
+        guard model.hasCompletedInitialReplay else { return }
+        if holdsFocusRow { holdsFocusRow = false }
+        if heldOpeningPromptRowID != nil { heldOpeningPromptRowID = nil }
+        if isBrowsingEarlier {
+            isBrowsingEarlier = false
+            historyAnchor = nil
+            dragActivity.sawLiveEdge = false
+        }
+        dragActivity.last = Date()
+        // Schedule from activity, not onEnded: ScrollView can swallow
+        // onEnded, and an idle transcript may produce no later geometry
+        // preference change to clear the wedged drag state.
+        if !dragActivity.watchdogScheduled {
+            dragActivity.watchdogScheduled = true
+            Task { @MainActor in
+                defer { dragActivity.watchdogScheduled = false }
+                while true {
+                    let elapsed = Date().timeIntervalSince(dragActivity.last)
+                    guard elapsed < Self.dragActivityStalePeriod else { break }
+                    let remaining = Self.dragActivityStalePeriod - elapsed
+                    do {
+                        try await Task.sleep(
+                            nanoseconds: UInt64(remaining * 1_000_000_000))
+                    } catch {
+                        return
+                    }
+                }
+                isDraggingTranscript = false
+                autoLoadEarlierIfAtTop()
+                if measured.latestVisible || dragActivity.sawLiveEdge,
+                   !isFollowingLatest, !isBrowsingEarlier {
+                    isFollowingLatest = true
+                    if !measured.latestVisible {
+                        requestScrollToLatest(proxy: proxy)
+                    }
+                }
+            }
+        }
+        if !isDraggingTranscript { isDraggingTranscript = true }
+        // At gesture recognition time the geometry preference can lag
+        // the finger by one layout pass. A downward swipe is explicitly
+        // toward older content, so it must win even before that pass.
+        if !measured.latestVisible || towardOlder {
+            dragActivity.sawLiveEdge = false
+            stopFollowingLatest()
+        }
     }
 
     private func loadEarlierRows() {
@@ -1597,17 +1753,7 @@ struct SessionView: View {
     private func jumpToLatestPill(proxy: ScrollViewProxy) -> some View {
         Button {
             Analytics.action("transcript.jump_latest")
-            holdsFocusRow = false
-            heldOpeningPromptRowID = nil
-            // Takes the transcript from any pending seek, whose task then
-            // leaves the banner alone: clear it here.
-            seekOwner.current &+= 1
-            openingPromptJump?.cancel()
-            isSeekingOpeningPrompt = false
-            historyAnchor = nil
-            isBrowsingEarlier = false
-            isFollowingLatest = true
-            requestScrollToLatest(proxy: proxy)
+            jumpToLatest(proxy: proxy)
         } label: {
             Label("Jump to latest", systemImage: "arrow.down")
                 .font(.subheadline.weight(.semibold))
@@ -1617,6 +1763,20 @@ struct SessionView: View {
                 .overlay(Capsule().strokeBorder(.quaternary))
         }
         .buttonStyle(.plain)
+    }
+
+    private func jumpToLatest(proxy: ScrollViewProxy) {
+        holdsFocusRow = false
+        heldOpeningPromptRowID = nil
+        // Takes the transcript from any pending seek, whose task then
+        // leaves the banner alone: clear it here.
+        seekOwner.current &+= 1
+        openingPromptJump?.cancel()
+        isSeekingOpeningPrompt = false
+        historyAnchor = nil
+        isBrowsingEarlier = false
+        isFollowingLatest = true
+        requestScrollToLatest(proxy: proxy)
     }
 
     /// A two-line inline title: the session's name over its project and live
