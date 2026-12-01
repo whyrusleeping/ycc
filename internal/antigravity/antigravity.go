@@ -58,18 +58,18 @@ const DefaultBaseURL = "https://daily-cloudcode-pa.googleapis.com"
 // rewrites every request under it.
 const clientBase = "https://antigravity.invalid/v1beta"
 
-// UserAgent is sent on every Antigravity request. It is the one agy 1.5.16
+// UserAgent is sent on every Antigravity request. It is the one agy 1.5.20
 // print mode sent after a "Log in with Google" (oauth-personal) login, in an
 // offline capture of the real login flow against a local TLS mock
-// (2026-11-24): "antigravity/cli/1.5.16 (aidev_client; os_type=linux;
-// arch=amd64; cl=1028571191; auth_method=consumer)". Other agy logins send
+// (2026-12-01): "antigravity/cli/1.5.20 (aidev_client; os_type=linux;
+// arch=amd64; cl=1031873201; auth_method=consumer)". Other agy logins send
 // other auth_method values (adc, gateway). YCC_ANTIGRAVITY_USER_AGENT
 // overrides it when Google's expected version drifts.
 var UserAgent = func() string {
 	if ua := strings.TrimSpace(os.Getenv("YCC_ANTIGRAVITY_USER_AGENT")); ua != "" {
 		return ua
 	}
-	return "antigravity/cli/1.5.16 (aidev_client; os_type=" + runtime.GOOS + "; arch=" + runtime.GOARCH + "; cl=1028571191; auth_method=consumer)"
+	return "antigravity/cli/1.5.20 (aidev_client; os_type=" + runtime.GOOS + "; arch=" + runtime.GOARCH + "; cl=1031873201; auth_method=consumer)"
 }()
 
 // TokenSource returns a live access token for the current login.

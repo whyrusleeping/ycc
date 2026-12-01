@@ -43,7 +43,7 @@ const (
 	// authorization code instead of redirecting to a local port.
 	RedirectURI = "https://antigravity.google/oauth-callback"
 
-	// scopes are the ones agy 1.5.16 requests, in its order.
+	// scopes are the ones agy 1.5.16 through 1.5.20 request, in their order.
 	scopes = "https://www.googleapis.com/auth/cloud-platform " +
 		"https://www.googleapis.com/auth/userinfo.email " +
 		"https://www.googleapis.com/auth/userinfo.profile " +
