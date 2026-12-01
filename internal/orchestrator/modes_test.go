@@ -666,6 +666,32 @@ func TestWorkModeSessionNoticeWithoutBoard(t *testing.T) {
 	}
 }
 
+// A work coordinator's finish reports its work done (clearing the session
+// notice) and still stops the run; pm's finish does not.
+func TestWorkFinishReportsWorkDone(t *testing.T) {
+	d := depsFor(t)
+	var calls []string
+	d.WorkDone = func(taskID string) []string {
+		calls = append(calls, taskID)
+		return []string{"session notice cleared"}
+	}
+	finish := func(mode string) *gollama.ToolResult {
+		reg, _ := BuildMode(mode, d, false)
+		return reg.Dispatch(context.Background(), gollama.ToolCall{Function: gollama.ToolCallFunction{Name: "finish", Arguments: `{"report":"done"}`}})
+	}
+	res := finish("work")
+	if ctrl := tools.ControlOf(res); ctrl == nil || !ctrl.Stop || ctrl.Report != "done" {
+		t.Fatalf("work finish control = %+v", ctrl)
+	}
+	if len(calls) != 1 || calls[0] != "" || !strings.Contains(res.Content, "\n- session notice cleared") {
+		t.Fatalf("work finish: WorkDone calls %q, result %q", calls, res.Content)
+	}
+	calls = nil
+	if res := finish("pm"); tools.ControlOf(res) == nil || len(calls) != 0 {
+		t.Fatalf("pm finish: WorkDone calls %q, result %+v", calls, res)
+	}
+}
+
 // fakeBoard records notice tool calls.
 type fakeBoard struct {
 	status        string

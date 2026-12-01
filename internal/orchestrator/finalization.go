@@ -63,7 +63,8 @@ func (j fileFinalizationJournal) Save(record *finalizationRecord) error {
 
 // finalizeTask accepts and commits taskID. paths names extra files to adopt
 // whole. notes report what the commit carried beyond the session's own edits
-// (preexisting changes, a re-anchored baseline, a shortened subject).
+// (preexisting changes, a re-anchored baseline, a shortened subject) and, when
+// this call completed the finalization, what Deps.WorkDone did.
 func finalizeTask(ctx context.Context, d *Deps, taskID, message, outcome string, paths []string) (string, []string, error) {
 	if err := finalizationCanProceed(ctx, d); err != nil {
 		return "", nil, err
@@ -80,25 +81,31 @@ func finalizeTask(ctx context.Context, d *Deps, taskID, message, outcome string,
 		return "", nil, err
 	}
 	var notes []string
-	sha, err := finalizeTaskWithJournal(ctx, d, taskID, message, outcome, paths, fileFinalizationJournal{path: path}, &notes)
+	sha, completed, err := finalizeTaskWithJournal(ctx, d, taskID, message, outcome, paths, fileFinalizationJournal{path: path}, &notes)
+	if err == nil && completed {
+		notes = append(notes, d.workDone(taskID)...)
+	}
 	return sha, notes, err
 }
 
-func finalizeTaskWithJournal(ctx context.Context, d *Deps, taskID, message, outcome string, paths []string, journal finalizationJournal, notes *[]string) (string, error) {
+// finalizeTaskWithJournal finalizes taskID and reports whether this call
+// completed the finalization; a task already done in HEAD or a replay of a
+// finalization already completed succeeds without completing anything.
+func finalizeTaskWithJournal(ctx context.Context, d *Deps, taskID, message, outcome string, paths []string, journal finalizationJournal, notes *[]string) (string, bool, error) {
 	task, err := d.Docs.Get(taskID)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	taskID = task.ID
 	paths = normalizePaths(paths)
 	record, err := journal.Load()
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	if record == nil {
 		preflight, err := d.changeset(taskID, paths...)
 		if err != nil {
-			return "", fmt.Errorf("unsafe changeset: %w", err)
+			return "", false, fmt.Errorf("unsafe changeset: %w", err)
 		}
 		// Adoption must not turn a previously completed, unowned task into an
 		// accepted implementation. Keep the legacy done/no-op guard strict.
@@ -110,42 +117,42 @@ func finalizeTaskWithJournal(ctx context.Context, d *Deps, taskID, message, outc
 		if task.Status == docs.StatusDone && (legacyEmpty || strings.TrimSpace(preflight.Diff) == "") {
 			committed, err := d.Repo.WorktreeFileMatchesHEAD(task.Path)
 			if err != nil {
-				return "", fmt.Errorf("verify completed task in HEAD: %w", err)
+				return "", false, fmt.Errorf("verify completed task in HEAD: %w", err)
 			}
 			if !committed {
-				return "", fmt.Errorf("task %s is done only in preexisting/unowned worktree state, not in HEAD; commit it explicitly or retry from the original baseline that owns its document", taskID)
+				return "", false, fmt.Errorf("task %s is done only in preexisting/unowned worktree state, not in HEAD; commit it explicitly or retry from the original baseline that owns its document", taskID)
 			}
 			head, err := d.Repo.RevParse("HEAD")
 			if err != nil {
-				return "", err
+				return "", false, err
 			}
-			return shortCommit(head), nil
+			return shortCommit(head), false, nil
 		}
 		if err := d.refuseLiveShared(preflight, paths); err != nil {
-			return "", err
+			return "", false, err
 		}
 		completion, err := d.Docs.PrepareCompletion(taskID, outcome, message)
 		if err != nil {
-			return "", err
+			return "", false, err
 		}
 		record = newFinalizationRecord(taskID, message, outcome, paths, preflight, completion)
 		if err := journal.Save(record); err != nil {
-			return "", fmt.Errorf("persist finalization intent: %w", err)
+			return "", false, fmt.Errorf("persist finalization intent: %w", err)
 		}
 	} else {
 		if err := validateFinalization(record); err != nil {
-			return "", fmt.Errorf("task %s has an invalid finalization journal: %w", taskID, err)
+			return "", false, fmt.Errorf("task %s has an invalid finalization journal: %w", taskID, err)
 		}
 		if record.TaskID != taskID {
-			return "", fmt.Errorf("finalization journal belongs to task %s, not %s", record.TaskID, taskID)
+			return "", false, fmt.Errorf("finalization journal belongs to task %s, not %s", record.TaskID, taskID)
 		}
 		if record.Phase == finalizationPrepared {
 			if err := renewUncommittedFinalization(d, journal, record, message, outcome, paths, notes); err != nil {
-				return "", err
+				return "", false, err
 			}
 		}
 		if record.Message != message || record.Outcome != outcome || !slices.Equal(record.Paths, paths) {
-			return "", fmt.Errorf("task %s has a different pending or completed finalization; retry with its original message, outcome and paths", taskID)
+			return "", false, fmt.Errorf("task %s has a different pending or completed finalization; retry with its original message, outcome and paths", taskID)
 		}
 	}
 	if _, shortened := docs.CommitSubject(message); shortened && record.Phase == finalizationPrepared {
@@ -154,27 +161,27 @@ func finalizeTaskWithJournal(ctx context.Context, d *Deps, taskID, message, outc
 
 	if record.Phase == finalizationPrepared || record.Phase == finalizationTaskCompleted {
 		if _, err := d.Docs.ApplyCompletion(record.Completion, true); err != nil {
-			return "", fmt.Errorf("apply recoverable task completion: %w", err)
+			return "", false, fmt.Errorf("apply recoverable task completion: %w", err)
 		}
 		if record.Phase == finalizationPrepared {
 			record.Phase = finalizationTaskCompleted
 			if err := journal.Save(record); err != nil {
 				record.Phase = finalizationPrepared
 				if _, restoreErr := d.Docs.ApplyCompletion(record.Completion, false); restoreErr != nil {
-					return "", fmt.Errorf("record completed task state: %v; restoring the uncommitted task also failed: %v", err, restoreErr)
+					return "", false, fmt.Errorf("record completed task state: %v; restoring the uncommitted task also failed: %v", err, restoreErr)
 				}
-				return "", fmt.Errorf("record completed task state: %w (task was restored)", err)
+				return "", false, fmt.Errorf("record completed task state: %w (task was restored)", err)
 			}
 		}
 	}
 
 	if record.Phase == finalizationTaskCompleted {
 		if err := finalizationCanProceed(ctx, d); err != nil {
-			return "", restoreAfterUncommittedFailure(d.Docs, journal, record, err)
+			return "", false, restoreAfterUncommittedFailure(d.Docs, journal, record, err)
 		}
 		release, sectionErr := d.gitSection(ctx)
 		if sectionErr != nil {
-			return "", restoreAfterUncommittedFailure(d.Docs, journal, record, sectionErr)
+			return "", false, restoreAfterUncommittedFailure(d.Docs, journal, record, sectionErr)
 		}
 		sha, state, classified, commitErr := finishGitCommit(d, record, journal, notes)
 		if commitErr == nil {
@@ -186,26 +193,26 @@ func finalizeTaskWithJournal(ctx context.Context, d *Deps, taskID, message, outc
 				record.SHA = sha
 				record.Phase = finalizationCommitInstalled
 				if saveErr := journal.Save(record); saveErr != nil {
-					return "", fmt.Errorf("commit %s was installed but index publication failed: %v; recording pending index recovery also failed: %v", sha, commitErr, saveErr)
+					return "", false, fmt.Errorf("commit %s was installed but index publication failed: %v; recording pending index recovery also failed: %v", sha, commitErr, saveErr)
 				}
-				return "", fmt.Errorf("commit %s was installed; selected index paths remain pending: %w", sha, commitErr)
+				return "", false, fmt.Errorf("commit %s was installed; selected index paths remain pending: %w", sha, commitErr)
 			}
 			if !classified {
-				return "", fmt.Errorf("commit outcome is uncertain; task completion and recovery identity were retained for inspection: %w", commitErr)
+				return "", false, fmt.Errorf("commit outcome is uncertain; task completion and recovery identity were retained for inspection: %w", commitErr)
 			}
-			return "", restoreAfterUncommittedFailure(d.Docs, journal, record, commitErr)
+			return "", false, restoreAfterUncommittedFailure(d.Docs, journal, record, commitErr)
 		}
 		record.SHA = sha
 		record.Phase = finalizationCommitted
 		if err := journal.Save(record); err != nil {
-			return "", fmt.Errorf("commit %s succeeded; finalization journal remains recoverable but could not record the committed phase: %w", sha, err)
+			return "", false, fmt.Errorf("commit %s succeeded; finalization journal remains recoverable but could not record the committed phase: %w", sha, err)
 		}
 	}
 
 	if record.Phase == finalizationCommitInstalled {
 		release, err := d.gitSection(ctx)
 		if err != nil {
-			return "", fmt.Errorf("commit %s is installed; selected index paths remain pending: %w", record.SHA, err)
+			return "", false, fmt.Errorf("commit %s is installed; selected index paths remain pending: %w", record.SHA, err)
 		}
 		sha, err := d.Repo.RecoverCommit(record.Commit, record.Message)
 		if err == nil {
@@ -213,19 +220,20 @@ func finalizeTaskWithJournal(ctx context.Context, d *Deps, taskID, message, outc
 		}
 		release()
 		if err != nil {
-			return "", fmt.Errorf("commit %s is installed; selected index paths remain pending: %w", record.SHA, err)
+			return "", false, fmt.Errorf("commit %s is installed; selected index paths remain pending: %w", record.SHA, err)
 		}
 		record.SHA = sha
 		record.Phase = finalizationCommitted
 		if err := journal.Save(record); err != nil {
-			return "", fmt.Errorf("commit %s and selected index paths succeeded; finalization event publication remains pending: %w", sha, err)
+			return "", false, fmt.Errorf("commit %s and selected index paths succeeded; finalization event publication remains pending: %w", sha, err)
 		}
 	}
 
+	completed := record.Phase != finalizationEventsEmitted
 	if err := publishFinalizationEvents(ctx, d, journal, record); err != nil {
-		return "", fmt.Errorf("commit %s succeeded; durable finalization event publication is pending: %w", record.SHA, err)
+		return "", false, fmt.Errorf("commit %s succeeded; durable finalization event publication is pending: %w", record.SHA, err)
 	}
-	return record.SHA, nil
+	return record.SHA, completed, nil
 }
 
 // sameSessionBaseline reports whether a finalization recorded against

@@ -8,6 +8,7 @@ import (
 
 	"github.com/whyrusleeping/gollama"
 
+	"github.com/whyrusleeping/ycc/internal/docs"
 	"github.com/whyrusleeping/ycc/internal/tools"
 )
 
@@ -50,6 +51,34 @@ func coordinationTools(d *Deps) []*gollama.Tool {
 		return nil
 	}
 	return []*gollama.Tool{listSessions(d)}
+}
+
+// workDone reports completed work to d.WorkDone, if set, and returns its notes.
+func (d *Deps) workDone(taskID string) []string {
+	if d.WorkDone == nil {
+		return nil
+	}
+	if taskID != "" {
+		taskID = docs.NormalizeID(taskID)
+	}
+	return d.WorkDone(taskID)
+}
+
+// workFinish is the work coordinator's finish tool: finishing also reports
+// the session's work done, which clears its session notice.
+func workFinish(d *Deps) *gollama.Tool {
+	t := tools.Finish()
+	finish := t.Call
+	t.Call = func(ctx context.Context, params any) (*gollama.ToolResult, error) {
+		res, err := finish(ctx, params)
+		if err == nil && res != nil {
+			for _, note := range d.workDone("") {
+				res.Content += "\n- " + note
+			}
+		}
+		return res, err
+	}
+	return t
 }
 
 // NoticeBoard is the session's view of the experimental project notice board.
@@ -96,8 +125,8 @@ const boardGuidance = "\n\nPROJECT NOTICE BOARD (experimental). Other sessions i
 const (
 	sessionNoticeDesc = "Without expires_in, set or replace this session's one-line session notice: what it is doing that " +
 		"others should know (e.g. \"deploying normalize-v2 to cubey; avoid restarts until about 05:30\"). Other sessions " +
-		"see it on this session's row in list_sessions and list_backlog until you replace it, clear it with empty text, " +
-		"or this session ends."
+		"see it on this session's row in list_sessions and list_backlog until you replace it or clear it with empty text, " +
+		"commit finalizes a task, a work session calls finish, or this session ends."
 	noticeTextDesc = "the notice, one line: a session notice is at most 300 characters, a timed notice at most 500 " +
 		"(longer text is clipped); empty without expires_in clears this session's notice"
 )

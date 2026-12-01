@@ -874,7 +874,12 @@ keeps working and their session notices stay shown when the setting is off or tu
   - Without `expires_in`, `notice(text)` sets or replaces the session's **session notice**, its
     one-line live status (at most 300 characters; longer agent text is clipped with a note in the
     tool result rather than rejected); empty text clears it. It lives only in the live session and
-    ends with it, and a session notice keeps a quiet session in session listings.
+    ends with it, and a session notice keeps a quiet session in session listings. The session's
+    work completing also clears it: a `commit` that finalizes a task (work or chat mode), whose
+    result says so, and a work-mode `finish`. A chat turn that ends, waiting for the user, keeps
+    it. Timed notices are never cleared automatically; the commit result lists the session's own
+    active timed notices that name the committed task (in their tasks or `to`), so it can clear or
+    supersede them.
   - With `expires_in`, `notice(text, expires_in, subject?, supersedes?, to?)` posts a **timed
     notice** to the project board: one line of at most 500 characters, an optional subject of at
     most 60 (a service, or "master tests"), and an expiry from 1 minute to 24 hours. It outlives the

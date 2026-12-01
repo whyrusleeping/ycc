@@ -135,6 +135,11 @@ type Deps struct {
 	// notices, timed notices and their clearing) for coordinators. Set under the same
 	// condition as ListSessions.
 	Board NoticeBoard
+	// WorkDone, when set, runs when this session's work completes: after the
+	// commit tool finalizes a task (taskID canonical) and when a work-mode
+	// coordinator calls finish (taskID ""). It clears the session notice and
+	// returns notes for the tool result (spec §7.3).
+	WorkDone func(taskID string) []string
 	// Leases backs the exclusive lease tools (acquire_lease, release_lease)
 	// for coordinators. Unlike Board it does not depend on session
 	// coordination. Nil-safe: when unset the tools are not offered.
@@ -606,7 +611,7 @@ func CoordinatorTools(d *Deps, ws *tools.Workspace, direct bool) *tools.Registry
 	// worktree execution lease so bookkeeping never fails just because a
 	// background implementer/agent (or another session) is mid-run.
 	reg.Add(askUser(d), commitTool(d), updateTask(d),
-		createTask(d), remember(d), forget(d), tools.Finish())
+		createTask(d), remember(d), forget(d), workFinish(d))
 	return reg
 }
 

@@ -10,6 +10,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/whyrusleeping/gollama"
+
 	"github.com/whyrusleeping/ycc/internal/docs"
 	"github.com/whyrusleeping/ycc/internal/event"
 	"github.com/whyrusleeping/ycc/internal/git"
@@ -114,6 +116,43 @@ func callCommit(t *testing.T, d *Deps) (string, bool) {
 		t.Fatal(err)
 	}
 	return result.Content, result.IsError
+}
+
+// A commit that finalizes a task reports the session's work done with the
+// canonical task id and lists its notes in the result; a failed commit and a
+// chat commit without a task report nothing.
+func TestCommitReportsWorkDone(t *testing.T) {
+	ws, repo, baseline, store := setupFinalizationRepo(t)
+	d := finalizationDeps(ws, repo, baseline, store, &captureRec{})
+	var calls []string
+	d.WorkDone = func(taskID string) []string {
+		calls = append(calls, taskID)
+		return []string{"session notice cleared"}
+	}
+	commit := func(tool *gollama.Tool, args map[string]any) *gollama.ToolResult {
+		res, err := tool.Call(context.Background(), args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	if res := commit(commitTool(d), map[string]any{"task_id": "0099", "message": "m", "outcome": "o"}); !res.IsError || len(calls) != 0 {
+		t.Fatalf("failed commit: %q, WorkDone calls %q", res.Content, calls)
+	}
+	if res := commit(chatCommitTool(d, docs.ChatCommit), map[string]any{"message": "no task", "paths": []any{"unrelated.txt"}}); res.IsError || len(calls) != 0 {
+		t.Fatalf("chat commit without a task: %q, WorkDone calls %q", res.Content, calls)
+	}
+	res := commit(commitTool(d), map[string]any{"task_id": "1", "message": "finish safely", "outcome": "Implemented."})
+	if res.IsError || !strings.Contains(res.Content, "\n- session notice cleared") || len(calls) != 1 || calls[0] != "0001" {
+		t.Fatalf("task commit: %q, WorkDone calls %q", res.Content, calls)
+	}
+	// A retry replays the completed finalization: nothing new completes, so a
+	// notice set since then stays.
+	head := gitRun(t, ws, "rev-parse", "HEAD")
+	res = commit(commitTool(d), map[string]any{"task_id": "0001", "message": "finish safely", "outcome": "Implemented."})
+	if res.IsError || strings.Contains(res.Content, "session notice cleared") || len(calls) != 1 || gitRun(t, ws, "rev-parse", "HEAD") != head {
+		t.Fatalf("replayed commit: %q, WorkDone calls %q", res.Content, calls)
+	}
 }
 
 func TestCommitFinalizationRestoresAfterHookFailureAndRetryIsIdempotent(t *testing.T) {
@@ -370,7 +409,7 @@ func TestCommitFinalizationRestoresTaskWhenCompletedCheckpointFails(t *testing.T
 		t.Fatal(err)
 	}
 	journal := &failSaveJournal{inner: fileFinalizationJournal{path: path}, failAt: 2}
-	_, err = finalizeTaskWithJournal(context.Background(), d, "0001", "finish safely", "Implemented and verified recovery.", nil, journal, new([]string))
+	_, _, err = finalizeTaskWithJournal(context.Background(), d, "0001", "finish safely", "Implemented and verified recovery.", nil, journal, new([]string))
 	if err == nil || !strings.Contains(err.Error(), "record completed task state") || !strings.Contains(err.Error(), "task was restored") {
 		t.Fatalf("completed checkpoint failure = %v", err)
 	}

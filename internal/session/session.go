@@ -3566,6 +3566,7 @@ func (m *Manager) newSession(absWS, id, mode string, unattended bool, prompt str
 	deps.HeldTasks = func() map[string]string { return m.heldTasks(absWS, id) }
 	deps.ClaimTask = func(taskID string, record func()) string { return m.claimTask(absWS, id, taskID, record) }
 	deps.OtherSessions = func() string { return m.otherSessionsNote(absWS, id, time.Now()) }
+	deps.WorkDone = func(taskID string) []string { return s.workDone(taskID) }
 	coordination := m.coordinationEnabled(absWS)
 	// list_sessions is offered without coordination too: it then lists only
 	// exclusive lease holders.

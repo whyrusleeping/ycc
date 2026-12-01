@@ -800,3 +800,108 @@ func TestRecentFocusTasks(t *testing.T) {
 		t.Fatal("refocused task not related")
 	}
 }
+
+// Committing a task clears the committing session's notice and lists, without
+// clearing, its own active timed notices that name the task in their tasks
+// or to.
+func TestWorkDoneClearsSessionNoticeAndListsTaskNotices(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	ws := t.TempDir()
+	sessionGitAt(t, ws, "init", "-q")
+	m := NewManager(nil, ws)
+	m.SetProjects(project.NewMemory())
+	if _, err := m.AddProject(ws, "proj"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(m.ReclaimAll)
+	if err := m.SetSessionCoordination("proj", true); err != nil {
+		t.Fatal(err)
+	}
+	mk := func(id string) *Session {
+		s := newStopSession(t)
+		s.ID, s.Workspace = id, ws
+		s.board = &sessionBoard{m: m, s: s, primary: ws}
+		s.coordinationOn = func() bool { return true }
+		m.mu.Lock()
+		m.sessions[id] = s
+		m.mu.Unlock()
+		return s
+	}
+	a, b := mk("s_a"), mk("s_b")
+	post := func(s *Session, text string, to ...string) {
+		t.Helper()
+		if _, err := s.board.Post(orchestrator.NoticePost{Text: text, ExpiresIn: time.Hour, To: to}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	post(a, "0001 needs the cubey restart first", "1") // n1: a's, to 0001
+	post(a, "master tests are red")                    // n2: a's, unrelated
+	post(b, "b also touches 0001", "0001")             // n3: another session's
+	a.emitter.Emit(event.TaskFocus, map[string]any{"task": "3"})
+	post(a, "deploying for 0003") // n4: a's, tasks [0003]
+	if _, err := a.declareIntent("Implementing 0001"); err != nil {
+		t.Fatal(err)
+	}
+
+	notes := a.workDone("0001")
+	if len(notes) != 2 || !strings.Contains(notes[0], `session notice cleared (it was "Implementing 0001")`) ||
+		!strings.Contains(notes[1], "- n1 ") || strings.Contains(notes[1], "n2") || strings.Contains(notes[1], "n3") || strings.Contains(notes[1], "n4") {
+		t.Fatalf("workDone(0001) notes = %q", notes)
+	}
+	if text, _ := a.intent(); text != "" {
+		t.Fatalf("session notice after commit = %q", text)
+	}
+	if got := m.activeNotices(ws, time.Now()); len(got) != 4 {
+		t.Fatalf("timed notices cleared: active %+v", got)
+	}
+	if notes := a.workDone("3"); len(notes) != 1 || !strings.Contains(notes[0], "task 0003") || !strings.Contains(notes[0], "- n4 ") {
+		t.Fatalf("workDone(3) notes = %q", notes)
+	}
+	if notes := a.workDone(""); notes != nil {
+		t.Fatalf("finish without a session notice: notes %q", notes)
+	}
+}
+
+// A work session that finishes clears its session notice; a chat session
+// that ends its turn and waits for the user keeps it.
+func TestSessionNoticeClearedOnWorkFinishKeptOnChatIdle(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	for _, tc := range []struct {
+		mode string
+		last [2]string
+		want string
+	}{
+		{"work", [2]string{"finish", `{"report":"done"}`}, ""},
+		{"chat", [2]string{"", "Which option should I take?"}, "Implementing 0001"},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			ws := t.TempDir()
+			sessionGitAt(t, ws, "init", "-q")
+			sessionGitAt(t, ws, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "init")
+			stub := scriptedToolStub(t, []*[2]string{{"notice", `{"text":"Implementing 0001"}`}, &tc.last})
+			m := NewManager(stubRegistry(t, stub.URL), ws)
+			m.SetProjects(project.NewMemory())
+			if _, err := m.AddProject(ws, "proj"); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(m.ReclaimAll)
+			if err := m.SetSessionCoordination("proj", true); err != nil {
+				t.Fatal(err)
+			}
+			s, err := m.Start(Config{Project: "proj", Mode: tc.mode, Prompt: "go"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			waitIdleCount(t, s, 1)
+			if text, _ := s.intent(); text != tc.want {
+				t.Fatalf("session notice after the %s turn = %q, want %q", tc.mode, text, tc.want)
+			}
+			if tc.mode == "work" {
+				ev, ok := s.Log().LastByActor("coordinator", event.ToolResult)
+				if !ok || ev.Data["name"] != "finish" || !strings.Contains(fmt.Sprint(ev.Data["result"]), "session notice cleared") {
+					t.Fatalf("finish result = %+v", ev.Data)
+				}
+			}
+		})
+	}
+}

@@ -628,10 +628,42 @@ func (s *Session) declareIntent(text string) (string, error) {
 	}
 	if clipped {
 		return fmt.Sprintf("Session notice set (clipped from %d to %d characters; call notice again to shorten). "+
-			"Other sessions see it in list_sessions and list_backlog until you replace or clear it, or this session ends.",
+			"Other sessions see it in list_sessions and list_backlog until you replace or clear it, commit finalizes a task, "+
+			"a work session finishes, or this session ends.",
 			origLen, intentMaxText), nil
 	}
-	return "Session notice set. Other sessions see it in list_sessions and list_backlog until you replace or clear it, or this session ends.", nil
+	return "Session notice set. Other sessions see it in list_sessions and list_backlog until you replace or clear it, " +
+		"commit finalizes a task, a work session finishes, or this session ends.", nil
+}
+
+// workDone runs when this session's work completes (Deps.WorkDone): after
+// commit finalizes taskID, or when a work coordinator finishes (taskID "").
+// It clears the session notice and, after a commit, lists this session's own
+// active timed notices that name the task, which stay posted. It returns
+// notes for the tool result.
+func (s *Session) workDone(taskID string) []string {
+	var notes []string
+	if text, _ := s.intent(); text != "" {
+		if _, err := s.declareIntent(""); err == nil {
+			notes = append(notes, fmt.Sprintf("session notice cleared (it was %q); set a new one with notice if this session takes up other work", text))
+		}
+	}
+	if taskID == "" || s.board == nil || s.coordinationOn == nil || !s.coordinationOn() {
+		return notes
+	}
+	now := time.Now()
+	task := docs.NormalizeID(taskID)
+	var own []Notice
+	for _, n := range s.board.m.activeNotices(s.board.primary, now) {
+		if n.SessionID == s.ID && n.taskKeys()[task] {
+			own = append(own, n)
+		}
+	}
+	if len(own) > 0 {
+		notes = append(notes, fmt.Sprintf("your active timed notices naming task %s stay posted; clear them with notice(clear_id, reason), "+
+			"or supersede them, if they no longer apply:\n%s", task, strings.TrimRight(relatedLines(own, now), "\n")))
+	}
+	return notes
 }
 
 // targets validates a post's to: entries: task ids (normalized) and live
