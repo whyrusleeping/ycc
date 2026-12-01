@@ -1167,8 +1167,15 @@ struct LandingView: View {
         }
     }
 
-    /// The project the open screen is about, else the list's scope.
+    /// The project the open screen is about, else the list's scope. While
+    /// the list holds focus, its scope wins over the detail column's screen,
+    /// so a project just picked there (or in Go to) is the one ⌘B, ⌘N and
+    /// Go to's screens act on.
     private var keyboardProject: String? {
+        if KeyboardHub.shared.focus == .list, keyboardRegions.contains(.list),
+           let scope = model?.selectedProject, !scope.isEmpty {
+            return scope
+        }
         if let top = router.path.last {
             switch top {
             case let .session(_, project, _, _, _, _) where !project.isEmpty: return project

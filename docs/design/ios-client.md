@@ -259,7 +259,10 @@ prompt, and Page Up/Down scroll it even while typing; ⌘[ and Esc on a diff or 
 session return to it. ⌘. opens the stop confirmation and confirms it when pressed again, ⌥⌘. pauses
 at the next checkpoint, and ⌘R takes the status banner's Retry or Continue. With a keyboard
 connected a session opens with its message box focused, which raises no on-screen keyboard. New chat
-starts with ⌘↩ and the project chooser takes arrows and Return; both close with Esc.
+starts with ⌘↩ and the project chooser takes arrows and Return; both close with Esc. While the
+list holds focus, its scope counts as the open screen's project, so a project just picked in the
+sidebar or Go to is the one ⌘N, ⌘B, ⌘⇧N and Go to act on even with another project's session
+beside it.
 
 ⌘K opens Go to, the web palette's counterpart, from any screen, message box included. It
 fuzzy-matches the loaded sessions of every project (waiting and unread ones boosted), the projects
