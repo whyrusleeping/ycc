@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/whyrusleeping/ycc/internal/docs"
 )
@@ -114,8 +115,8 @@ func TestRunTaskListDirect(t *testing.T) {
 	if !strings.Contains(s, "done task(s) hidden") {
 		t.Fatalf("expected a hidden-count note:\n%s", s)
 	}
-	if !strings.Contains(s, "Ready to start") {
-		t.Fatalf("expected a ready-to-start summary:\n%s", s)
+	if !strings.Contains(s, "Work-loop eligible: "+a.ID+"\n") {
+		t.Fatalf("expected a work-loop eligible summary:\n%s", s)
 	}
 
 	var all bytes.Buffer
@@ -124,6 +125,40 @@ func TestRunTaskListDirect(t *testing.T) {
 	}
 	if !strings.Contains(all.String(), "Third") {
 		t.Fatalf("--all should show the done task:\n%s", all.String())
+	}
+}
+
+// TestRunTaskListMatchesWorkLoopGates: a deferred todo and an explicitly
+// blocked task with done deps are not offered as ready; an in_progress task
+// past its not_before is. The daemon path recovers deferral from its ready bit.
+func TestRunTaskListMatchesWorkLoopGates(t *testing.T) {
+	be, _ := newDirectBackend(t)
+	later := time.Now().Add(48 * time.Hour).UTC().Truncate(time.Second)
+	if _, err := be.store.CreateScheduled("Deferred", "", 1, nil, nil, docs.StatusTodo, later); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := be.store.CreateScheduled("Blocked", "", 1, nil, nil, docs.StatusBlocked, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := be.store.CreateScheduled("Due", "", 2, nil, nil, docs.StatusInProgress, time.Now().Add(-time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := runTaskList(context.Background(), be, &out, false); err != nil {
+		t.Fatal(err)
+	}
+	s := out.String()
+	if !strings.Contains(s, "[deferred until "+later.Format(time.RFC3339)+"]") {
+		t.Fatalf("expected a deferred mark:\n%s", s)
+	}
+	if !strings.Contains(s, "Work-loop eligible: 0003\n") || strings.Count(s, "[READY]") != 1 {
+		t.Fatalf("only the due in_progress task should be eligible:\n%s", s)
+	}
+
+	var rpc bytes.Buffer
+	renderTaskList(&rpc, []taskRow{{ID: "0001", Status: "todo", Deferred: protoDeferred("todo", false, nil)}}, false)
+	if !strings.Contains(rpc.String(), "[deferred]") || strings.Contains(rpc.String(), "[READY]") {
+		t.Fatalf("daemon-side deferral should render as deferred:\n%s", rpc.String())
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	"connectrpc.com/connect"
 	cli "github.com/urfave/cli/v3"
@@ -168,8 +169,49 @@ type taskRow struct {
 	Status    string
 	Priority  int
 	DependsOn []string
-	BlockedBy []string // ids of not-yet-done deps; empty => ready
+	BlockedBy []string // ids of not-yet-done deps
 	HeldBy    []string // live sessions still working on the task (session coordination)
+	// Deferred is true while the task's not_before is still in the future;
+	// DeferredUntil names that instant when the backend knows it (the daemon's
+	// summary carries only the readiness bit).
+	Deferred      bool
+	DeferredUntil string
+}
+
+// deferral reports a task's not_before gate at now for the direct backend.
+func deferral(t *docs.Task, now time.Time) (bool, string) {
+	if !t.DeferredAt(now) {
+		return false, ""
+	}
+	return true, t.NotBefore.UTC().Format(time.RFC3339)
+}
+
+// protoDeferred recovers the not_before gate from the daemon's readiness bit,
+// which is false when a dependency blocks or the task is deferred.
+func protoDeferred(status string, ready bool, blockedBy []string) bool {
+	open := status == string(docs.StatusTodo) || status == string(docs.StatusInProgress)
+	return open && !ready && len(blockedBy) == 0
+}
+
+// readiness is the work-loop eligibility mark shared by `task list` and `task
+// show`: only todo and in_progress tasks with done deps, no pending not_before
+// and no holding session are eligible. Blocked tasks keep their explicit gate.
+func readiness(r taskRow) (mark string, eligible bool) {
+	switch {
+	case len(r.HeldBy) > 0:
+		return "held by " + strings.Join(r.HeldBy, ","), false
+	case r.Status != string(docs.StatusTodo) && r.Status != string(docs.StatusInProgress) && r.Status != string(docs.StatusBlocked):
+		return "", false
+	case len(r.BlockedBy) > 0:
+		return "blocked by " + strings.Join(r.BlockedBy, ","), false
+	case r.Status == string(docs.StatusBlocked):
+		return "", false
+	case r.Deferred && r.DeferredUntil != "":
+		return "deferred until " + r.DeferredUntil, false
+	case r.Deferred:
+		return "deferred", false
+	}
+	return "READY", true
 }
 
 // taskDetailRow is a full task shared by both backends for `ycc task show`.
@@ -214,11 +256,14 @@ func (d directBackend) list(_ context.Context) ([]taskRow, error) {
 		return nil, err
 	}
 	byID := docs.StatusByID(tasks)
+	now := time.Now()
 	rows := make([]taskRow, 0, len(tasks))
 	for _, t := range tasks {
+		deferred, until := deferral(t, now)
 		rows = append(rows, taskRow{
 			ID: t.ID, Title: t.Title, Status: string(t.Status), Priority: t.Priority,
 			DependsOn: t.DependsOn, BlockedBy: docs.BlockingDeps(t, byID),
+			Deferred: deferred, DeferredUntil: until,
 		})
 	}
 	return rows, nil
@@ -237,10 +282,12 @@ func (d directBackend) get(_ context.Context, id string) (taskDetailRow, error) 
 }
 
 func detailFromTask(t *docs.Task, blocking []string) taskDetailRow {
+	deferred, until := deferral(t, time.Now())
 	return taskDetailRow{
 		taskRow: taskRow{
 			ID: t.ID, Title: t.Title, Status: string(t.Status), Priority: t.Priority,
 			DependsOn: t.DependsOn, BlockedBy: blocking,
+			Deferred: deferred, DeferredUntil: until,
 		},
 		SpecRefs: t.SpecRefs, Created: t.Created, Updated: t.Updated, Body: t.Body, Path: t.Path,
 	}
@@ -273,6 +320,7 @@ func (r rpcBackend) list(ctx context.Context) ([]taskRow, error) {
 		rows = append(rows, taskRow{
 			ID: t.Id, Title: t.Title, Status: t.Status, Priority: int(t.Priority),
 			DependsOn: t.DependsOn, BlockedBy: t.BlockedBy,
+			Deferred: protoDeferred(t.Status, t.Ready, t.BlockedBy),
 		})
 	}
 	// Held badges are best effort: the board is empty while session
@@ -309,6 +357,7 @@ func detailFromProto(t *v1.TaskDetail) taskDetailRow {
 		taskRow: taskRow{
 			ID: t.Id, Title: t.Title, Status: t.Status, Priority: int(t.Priority),
 			DependsOn: t.DependsOn, BlockedBy: t.BlockedBy,
+			Deferred: protoDeferred(t.Status, t.Ready, t.BlockedBy),
 		},
 		SpecRefs: t.SpecRefs, Created: t.Created, Updated: t.Updated, Body: t.Body, Path: t.Path,
 	}
@@ -363,8 +412,8 @@ func runTaskShow(ctx context.Context, be backlogBackend, out io.Writer, id strin
 }
 
 // renderTaskList mirrors the coordinator's list_backlog rendering: one row per
-// task with readiness marks for open (todo/blocked) tasks, done hidden unless
-// includeDone, and a trailing ready-to-start summary.
+// task with work-loop eligibility marks (see readiness), done hidden unless
+// includeDone, and a trailing eligible-task summary.
 func renderTaskList(out io.Writer, rows []taskRow, includeDone bool) {
 	var b strings.Builder
 	hidden, proposed := 0, 0
@@ -381,18 +430,12 @@ func renderTaskList(out io.Writer, rows []taskRow, includeDone bool) {
 		if dep == "" {
 			dep = "-"
 		}
-		// Readiness only applies to not-yet-started tasks; in_progress/in_review/done are past the gate.
-		mark := ""
-		if len(t.HeldBy) > 0 {
-			// Work already underway is not offered as ready.
-			mark = "  [held by " + strings.Join(t.HeldBy, ",") + "]"
-		} else if t.Status == string(docs.StatusTodo) || t.Status == string(docs.StatusBlocked) {
-			if len(t.BlockedBy) > 0 {
-				mark = "  [blocked by " + strings.Join(t.BlockedBy, ",") + "]"
-			} else {
-				mark = "  [READY]"
-				ready = append(ready, t.ID)
-			}
+		mark, eligible := readiness(t)
+		if eligible {
+			ready = append(ready, t.ID)
+		}
+		if mark != "" {
+			mark = "  [" + mark + "]"
 		}
 		fmt.Fprintf(&b, "%s [%s] p%d  %s  (deps: %s)%s\n", t.ID, t.Status, t.Priority, t.Title, dep, mark)
 	}
@@ -405,9 +448,9 @@ func renderTaskList(out io.Writer, rows []taskRow, includeDone bool) {
 		return
 	}
 	if len(ready) > 0 {
-		fmt.Fprintf(&b, "\nReady to start (all deps done): %s\n", strings.Join(ready, ", "))
+		fmt.Fprintf(&b, "\nWork-loop eligible: %s\n", strings.Join(ready, ", "))
 	} else {
-		fmt.Fprintf(&b, "\n(no tasks are ready to start — open tasks are blocked, in progress, or in review)\n")
+		fmt.Fprintf(&b, "\n(no tasks are work-loop eligible — open tasks are blocked, deferred, held, or awaiting acceptance or review)\n")
 	}
 	if proposed > 0 {
 		fmt.Fprintf(&b, "(%d proposed task(s) — ideas awaiting acceptance; promote to 'todo' when confirmed)\n", proposed)
@@ -432,12 +475,8 @@ func renderTaskShow(out io.Writer, d taskDetailRow) {
 	if d.Updated != "" {
 		fmt.Fprintf(out, "updated:   %s\n", d.Updated)
 	}
-	if d.Status == string(docs.StatusTodo) || d.Status == string(docs.StatusBlocked) {
-		if len(d.BlockedBy) > 0 {
-			fmt.Fprintf(out, "readiness: blocked by %s\n", strings.Join(d.BlockedBy, ", "))
-		} else {
-			fmt.Fprintf(out, "readiness: READY\n")
-		}
+	if mark, _ := readiness(d.taskRow); mark != "" {
+		fmt.Fprintf(out, "readiness: %s\n", mark)
 	}
 	if d.Path != "" {
 		fmt.Fprintf(out, "path:      %s\n", d.Path)
