@@ -585,6 +585,32 @@ final class SessionListModelTests: XCTestCase {
         )
     }
 
+    /// The open session view reloads the list when its row says otherwise:
+    /// the sidebar glow kept saying "running" after the session finished.
+    func testRowDisagreesWithStreamWhenSessionFinishesOrResumes() {
+        let running = session(id: "s", status: "running", live: true)
+        let idle = session(id: "s", status: "idle", live: true)
+        XCTAssertTrue(SessionListModel.rowDisagrees(
+            running, live: true, phase: .idle, awaitingJobs: false, waiting: false))
+        XCTAssertFalse(SessionListModel.rowDisagrees(
+            idle, live: true, phase: .idle, awaitingJobs: false, waiting: false))
+        XCTAssertTrue(SessionListModel.rowDisagrees(
+            idle, live: true, phase: .running, awaitingJobs: false, waiting: false))
+        XCTAssertFalse(SessionListModel.rowDisagrees(
+            running, live: true, phase: .running, awaitingJobs: false, waiting: false))
+        // Idle on delegated work is active on both sides.
+        XCTAssertFalse(SessionListModel.rowDisagrees(
+            session(id: "s", status: "idle", live: true, awaitingJobs: true),
+            live: true, phase: .idle, awaitingJobs: true, waiting: false))
+        // A question asked or answered elsewhere.
+        XCTAssertTrue(SessionListModel.rowDisagrees(
+            running, live: true, phase: .running, awaitingJobs: false, waiting: true))
+        // A persisted transcript's last phase is not activity.
+        XCTAssertFalse(SessionListModel.rowDisagrees(
+            session(id: "s", status: "running"), live: false, phase: .running,
+            awaitingJobs: false, waiting: false))
+    }
+
     func testIdleAwaitingDelegatedWorkReadsAsActive() {
         let awaiting = session(id: "bg", status: "idle", live: true, awaitingJobs: true)
         XCTAssertEqual(SessionListModel.lifecycleLabel(for: awaiting), "background")

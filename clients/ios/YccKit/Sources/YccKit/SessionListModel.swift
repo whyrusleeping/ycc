@@ -420,6 +420,29 @@ public final class SessionListModel {
         return counts.active > 0 || counts.needsAnswer > 0
     }
 
+    /// Whether a loaded row's live state disagrees with what the open
+    /// session's own stream shows: it finished, started a turn, or asked or
+    /// had a question answered since the list loaded. The session view
+    /// reloads the list on a disagreement, since the two-pane sidebar shows
+    /// the row beside the transcript and nothing else reloads it there.
+    /// `live` is whether the view follows a live session (a persisted
+    /// transcript's last phase is history, not activity).
+    public nonisolated static func rowDisagrees(
+        _ row: Ycc_V1_SessionSummary, live: Bool,
+        phase: SessionProjection.Phase, awaitingJobs: Bool, waiting: Bool
+    ) -> Bool {
+        var counts = ProjectActivity()
+        accumulate(row, into: &counts)
+        let streamActive: Bool
+        switch phase {
+        case .running, .paused: streamActive = live
+        case .idle: streamActive = live && awaitingJobs
+        case .error, .stopped: streamActive = false
+        }
+        return (counts.active > 0) != streamActive
+            || (row.live && row.waitingInput) != (live && waiting)
+    }
+
     // MARK: - Unread agent activity
 
     /// Whether a row carries agent activity the user has not seen yet.

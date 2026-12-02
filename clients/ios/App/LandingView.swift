@@ -188,6 +188,12 @@ struct LandingView: View {
         twoPane ? (sidebarVisible && sidebarPath.isEmpty) : drawerOpen
     }
 
+    /// Rows or badges derived from the session list are on screen: the list
+    /// itself or the workspace list.
+    private var homeFeedVisible: Bool {
+        homeListVisible || workspacesVisible
+    }
+
     /// The sheets, dialogs, and alerts hung off the shell.
     private func presentations(_ content: some View) -> some View {
         content
@@ -395,6 +401,22 @@ struct LandingView: View {
                     return
                 }
                 await model?.refreshProjects()
+            }
+        }
+        // Sessions finish, start and ask while the list sits on screen (the
+        // two-pane sidebar beside an open session, above all, which no
+        // return-to-list refreshes): reload it every 30 s while it shows,
+        // like the web client's feed. Throttled and backed off as any
+        // passive refresh.
+        .task(id: homeFeedVisible && scenePhase == .active) {
+            guard homeFeedVisible, scenePhase == .active else { return }
+            while !Task.isCancelled {
+                do {
+                    try await Task<Never, Never>.sleep(nanoseconds: 30_000_000_000)
+                } catch {
+                    return
+                }
+                await model?.refreshIfStale()
             }
         }
         // Passive triggers are throttled: a refresh that succeeded within the

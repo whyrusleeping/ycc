@@ -53,7 +53,9 @@ RPC responses/events and refresh when the app returns to the foreground. The hom
 with one `ListHomeSessions` request whatever the project count (falling back to per-project
 `ListSessionHistory` + `GetWorkLoop` on older daemons). If it fails, the loaded rows stay with a quiet
 "Couldn’t refresh · updated …" note, and passive refreshes back off (5 s doubling to a minute) while
-pull-to-refresh always retries. Backlog task detail has an
+pull-to-refresh always retries. While the list or workspace list is on screen it also reloads every
+30 s, and an open session whose stream finishes, resumes, or asks while its list row says otherwise
+reloads it at once, so the two-pane sidebar beside the transcript stays current. Backlog task detail has an
 explicit editor for title, status, priority, dependencies, spec references, and Markdown body;
 `UpdateTask` saves the whole draft and the returned canonical detail replaces the projection.
 Cancellation leaves the loaded task untouched, while a failed save retains the draft for retry.

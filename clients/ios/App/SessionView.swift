@@ -574,6 +574,11 @@ struct SessionView: View {
             .onChange(of: listedLive) { _, live in
                 if live { model.probeListedLive() }
             }
+            // The list row (beside the transcript in the two-pane sidebar)
+            // follows what this session's stream shows: reload the list when
+            // the session finishes, resumes or asks and the row still says
+            // otherwise. Initial, so reopening a stale row corrects it too.
+            .onChange(of: listedRowState, initial: true) { reconcileListedRow() }
             .task(id: project) {
                 quickReplies = (try? await client.getQuickReplies(project: project)) ?? []
             }
@@ -1301,6 +1306,36 @@ struct SessionView: View {
     @MainActor
     private func noteAnswered() {
         app.noteQuestionAnswered(sessionID: sessionID)
+    }
+
+    /// The stream state the session list's row should agree with.
+    private struct ListedRowState: Equatable {
+        var replayed: Bool
+        var live: Bool
+        var phase: SessionProjection.Phase
+        var awaitingJobs: Bool
+        var waiting: Bool
+    }
+
+    private var listedRowState: ListedRowState {
+        ListedRowState(
+            replayed: model.hasCompletedInitialReplay, live: model.mode == .live,
+            phase: model.phase, awaitingJobs: model.chrome.awaitingJobs,
+            waiting: model.pendingQuestion != nil)
+    }
+
+    /// Reload the session list when its row for this session disagrees with
+    /// the stream (``SessionListModel/rowDisagrees(_:live:phase:awaitingJobs:waiting:)``).
+    /// Only a change in the stream's state calls this, so a disagreement the
+    /// reload does not settle is not retried in a loop.
+    private func reconcileListedRow() {
+        let state = listedRowState
+        guard state.replayed, let sessionList,
+              let row = sessionList.session(sessionID: sessionID),
+              SessionListModel.rowDisagrees(row, live: state.live, phase: state.phase,
+                  awaitingJobs: state.awaitingJobs, waiting: state.waiting)
+        else { return }
+        Task { await sessionList.refresh() }
     }
 
     private func transcript(proxy: ScrollViewProxy) -> some View {
