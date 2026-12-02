@@ -1720,9 +1720,18 @@ func (s *Server) ListBacklog(_ context.Context, req *connect.Request[v1.ListBack
 		out = append(out, &v1.BacklogTaskSummary{
 			Id: t.ID, Title: t.Title, Status: string(t.Status), Priority: int32(t.Priority),
 			DependsOn: t.DependsOn, Ready: len(blocking) == 0 && !t.DeferredAt(now), BlockedBy: blocking, HeldBy: held[t.ID],
+			NotBeforeUnix: notBeforeUnix(t),
 		})
 	}
 	return connect.NewResponse(&v1.ListBacklogResponse{Tasks: out}), nil
+}
+
+// notBeforeUnix is a task's not_before deferral in Unix seconds, 0 when unset.
+func notBeforeUnix(t *docs.Task) int64 {
+	if t.NotBefore.IsZero() {
+		return 0
+	}
+	return t.NotBefore.Unix()
 }
 
 // taskHolders maps the project's held tasks to their holding live session
@@ -1759,7 +1768,7 @@ func (s *Server) GetTask(_ context.Context, req *connect.Request[v1.GetTaskReque
 		Id: t.ID, Title: t.Title, Status: string(t.Status), Priority: int32(t.Priority),
 		DependsOn: t.DependsOn, SpecRefs: t.SpecRefs, Created: t.Created, Updated: t.Updated,
 		Body: t.Body, Ready: len(blocking) == 0 && !t.DeferredAt(time.Now()), BlockedBy: blocking, Path: t.Path,
-		HeldBy: s.taskHolders(req.Msg.Project)[t.ID],
+		HeldBy: s.taskHolders(req.Msg.Project)[t.ID], NotBeforeUnix: notBeforeUnix(t),
 	}}), nil
 }
 
@@ -1881,7 +1890,7 @@ func (s *Server) UpdateTask(_ context.Context, req *connect.Request[v1.UpdateTas
 		Id: t.ID, Title: t.Title, Status: string(t.Status), Priority: int32(t.Priority),
 		DependsOn: t.DependsOn, SpecRefs: t.SpecRefs, Created: t.Created, Updated: t.Updated,
 		Body: t.Body, Ready: len(blocking) == 0 && !t.DeferredAt(time.Now()), BlockedBy: blocking, Path: t.Path,
-		HeldBy: s.taskHolders(req.Msg.Project)[t.ID],
+		HeldBy: s.taskHolders(req.Msg.Project)[t.ID], NotBeforeUnix: notBeforeUnix(t),
 	}}), nil
 }
 

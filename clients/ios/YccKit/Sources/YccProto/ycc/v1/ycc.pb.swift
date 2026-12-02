@@ -3509,7 +3509,7 @@ public nonisolated struct Ycc_V1_BacklogTaskSummary: Sendable {
 
   public var dependsOn: [String] = []
 
-  /// true when no dependency is blocking
+  /// true when no dependency is blocking and no not_before deferral applies
   public var ready: Bool = false
 
   /// ids of not-yet-done dependencies
@@ -3525,6 +3525,10 @@ public nonisolated struct Ycc_V1_BacklogTaskSummary: Sendable {
   public var hasHeldBy: Bool {self._heldBy != nil}
   /// Clears the value of `heldBy`. Subsequent reads from it will return its default value.
   public mutating func clearHeldBy() {self._heldBy = nil}
+
+  /// The task's not_before (Unix seconds; 0 when unset). While it is in the
+  /// future it defers a todo or in_progress task, and ready is false.
+  public var notBeforeUnix: Int64 = 0
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -3618,6 +3622,9 @@ public nonisolated struct Ycc_V1_TaskDetail: Sendable {
   public var hasHeldBy: Bool {self._heldBy != nil}
   /// Clears the value of `heldBy`. Subsequent reads from it will return its default value.
   public mutating func clearHeldBy() {self._heldBy = nil}
+
+  /// as BacklogTaskSummary.not_before_unix
+  public var notBeforeUnix: Int64 = 0
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -13058,7 +13065,7 @@ nonisolated extension Ycc_V1_ListBacklogRequest: SwiftProtobuf.Message, SwiftPro
 
 nonisolated extension Ycc_V1_BacklogTaskSummary: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".BacklogTaskSummary"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}title\0\u{1}status\0\u{1}priority\0\u{3}depends_on\0\u{1}ready\0\u{3}blocked_by\0\u{3}held_by\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}title\0\u{1}status\0\u{1}priority\0\u{3}depends_on\0\u{1}ready\0\u{3}blocked_by\0\u{3}held_by\0\u{3}not_before_unix\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -13074,6 +13081,7 @@ nonisolated extension Ycc_V1_BacklogTaskSummary: SwiftProtobuf.Message, SwiftPro
       case 6: try { try decoder.decodeSingularBoolField(value: &self.ready) }()
       case 7: try { try decoder.decodeRepeatedStringField(value: &self.blockedBy) }()
       case 8: try { try decoder.decodeSingularMessageField(value: &self._heldBy) }()
+      case 9: try { try decoder.decodeSingularInt64Field(value: &self.notBeforeUnix) }()
       default: break
       }
     }
@@ -13108,6 +13116,9 @@ nonisolated extension Ycc_V1_BacklogTaskSummary: SwiftProtobuf.Message, SwiftPro
     try { if let v = self._heldBy {
       try visitor.visitSingularMessageField(value: v, fieldNumber: 8)
     } }()
+    if self.notBeforeUnix != 0 {
+      try visitor.visitSingularInt64Field(value: self.notBeforeUnix, fieldNumber: 9)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -13120,6 +13131,7 @@ nonisolated extension Ycc_V1_BacklogTaskSummary: SwiftProtobuf.Message, SwiftPro
     if lhs.ready != rhs.ready {return false}
     if lhs.blockedBy != rhs.blockedBy {return false}
     if lhs._heldBy != rhs._heldBy {return false}
+    if lhs.notBeforeUnix != rhs.notBeforeUnix {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -13232,7 +13244,7 @@ nonisolated extension Ycc_V1_GetTaskRequest: SwiftProtobuf.Message, SwiftProtobu
 
 nonisolated extension Ycc_V1_TaskDetail: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".TaskDetail"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}title\0\u{1}status\0\u{1}priority\0\u{3}depends_on\0\u{3}spec_refs\0\u{1}created\0\u{1}updated\0\u{1}body\0\u{1}ready\0\u{3}blocked_by\0\u{1}path\0\u{3}held_by\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}title\0\u{1}status\0\u{1}priority\0\u{3}depends_on\0\u{3}spec_refs\0\u{1}created\0\u{1}updated\0\u{1}body\0\u{1}ready\0\u{3}blocked_by\0\u{1}path\0\u{3}held_by\0\u{3}not_before_unix\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -13253,6 +13265,7 @@ nonisolated extension Ycc_V1_TaskDetail: SwiftProtobuf.Message, SwiftProtobuf._M
       case 11: try { try decoder.decodeRepeatedStringField(value: &self.blockedBy) }()
       case 12: try { try decoder.decodeSingularStringField(value: &self.path) }()
       case 13: try { try decoder.decodeSingularMessageField(value: &self._heldBy) }()
+      case 14: try { try decoder.decodeSingularInt64Field(value: &self.notBeforeUnix) }()
       default: break
       }
     }
@@ -13302,6 +13315,9 @@ nonisolated extension Ycc_V1_TaskDetail: SwiftProtobuf.Message, SwiftProtobuf._M
     try { if let v = self._heldBy {
       try visitor.visitSingularMessageField(value: v, fieldNumber: 13)
     } }()
+    if self.notBeforeUnix != 0 {
+      try visitor.visitSingularInt64Field(value: self.notBeforeUnix, fieldNumber: 14)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -13319,6 +13335,7 @@ nonisolated extension Ycc_V1_TaskDetail: SwiftProtobuf.Message, SwiftProtobuf._M
     if lhs.blockedBy != rhs.blockedBy {return false}
     if lhs.path != rhs.path {return false}
     if lhs._heldBy != rhs._heldBy {return false}
+    if lhs.notBeforeUnix != rhs.notBeforeUnix {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

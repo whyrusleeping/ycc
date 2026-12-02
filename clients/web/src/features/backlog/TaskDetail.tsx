@@ -23,12 +23,15 @@ import { track, useFlow } from "../../app/analytics";
 import { displayTitle, lifecycleLabel, lifecycleTone, taskIds } from "../sessions/feed";
 import {
   blockedLabel,
+  deferredTitle,
+  deferredUntil,
   isActionable,
   normalizeTaskId,
   splitWorkLog,
   statusLabel,
   TASK_STATUSES,
   taskIdFromPath,
+  untilText,
   type TaskStatus,
 } from "./model";
 import {
@@ -242,6 +245,7 @@ export function TaskDetailView({
   // an open pane notices a claim or release; the detail's covers a row not yet loaded.
   const holder = summary ? summary.heldBy : header.heldBy;
   const actionable = isActionable({ status: header.status, ready: header.ready, heldBy: holder });
+  const until = deferredUntil(header);
 
   return (
     <div className={`task-detail variant-${variant}`}>
@@ -298,7 +302,12 @@ export function TaskDetailView({
             actionable
           </span>
         )}
-        {status !== "done" && !header.ready && <span className="tag warn">blocked by deps</span>}
+        {blocked && <span className="tag warn">blocked by deps</span>}
+        {until !== null && (
+          <span className="tag" title={deferredTitle(until)}>
+            deferred · {untilText(until)}
+          </span>
+        )}
         <label className="status-select">
           <span className="sr-only">Status</span>
           <select
@@ -348,7 +357,7 @@ export function TaskDetailView({
         />
       ) : (
         <>
-          <TaskMeta project={project} task={task} header={header} blocked={blocked} inInspector={inInspector} />
+          <TaskMeta project={project} task={task} header={header} blocked={blocked} deferred={until} inInspector={inInspector} />
           <FocusedSessions project={project} id={id} />
           {task && status === "in_review" && (
             // In review means the agent handed the task back to a person; say
@@ -415,12 +424,14 @@ function TaskMeta({
   task,
   header,
   blocked,
+  deferred,
   inInspector,
 }: {
   project: string;
   task: TaskDetail | undefined;
   header: { dependsOn: string[]; blockedBy: string[] };
   blocked: string | null;
+  deferred: number | null;
   inInspector: boolean;
 }) {
   const backlog = useBacklog(project);
@@ -452,6 +463,14 @@ function TaskMeta({
         <>
           <dt>Readiness</dt>
           <dd className="warn">{blocked}</dd>
+        </>
+      )}
+      {deferred !== null && (
+        <>
+          <dt>Deferred until</dt>
+          <dd title={deferredTitle(deferred)}>
+            {new Date(deferred).toLocaleString()} ({untilText(deferred)})
+          </dd>
         </>
       )}
       {task && task.specRefs.length > 0 && (

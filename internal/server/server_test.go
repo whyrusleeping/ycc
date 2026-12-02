@@ -352,7 +352,8 @@ func TestBacklogRPCs(t *testing.T) {
 	if _, err := store.Complete(a.ID, "Finished first task.", "feat: first task"); err != nil {
 		t.Fatalf("Complete first: %v", err)
 	}
-	if _, err := store.CreateScheduled("observe", "", 1, nil, nil, docs.StatusTodo, time.Now().Add(time.Hour)); err != nil {
+	wake := time.Now().Add(time.Hour)
+	if _, err := store.CreateScheduled("observe", "", 1, nil, nil, docs.StatusTodo, wake); err != nil {
 		t.Fatal(err)
 	}
 
@@ -365,6 +366,12 @@ func TestBacklogRPCs(t *testing.T) {
 	}
 	if len(list.Msg.Tasks) != 3 || list.Msg.Tasks[2].Ready {
 		t.Fatalf("ListBacklog = %v, want 3 tasks with the last deferred", list.Msg.Tasks)
+	}
+	if got := list.Msg.Tasks[2].GetNotBeforeUnix(); got != wake.Unix() {
+		t.Fatalf("deferred task not_before_unix = %d, want %d", got, wake.Unix())
+	}
+	if got := list.Msg.Tasks[0].GetNotBeforeUnix(); got != 0 {
+		t.Fatalf("undeferred task not_before_unix = %d, want 0", got)
 	}
 	first := list.Msg.Tasks[0]
 	if first.GetId() != a.ID || !first.GetReady() || len(first.GetBlockedBy()) != 0 {

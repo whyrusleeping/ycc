@@ -17,6 +17,7 @@ import {
   boardColumns,
   moveBoardCursor,
   compareIds,
+  deferredUntil,
   filterTasks,
   groomFailed,
   groomLine,
@@ -30,7 +31,9 @@ import {
   sortTasks,
   splitWorkLog,
   taskIdFromPath,
+  todoGroup,
   toggleSort,
+  untilText,
   upsertSummary,
   withStatus,
 } from "../src/features/backlog/model";
@@ -213,6 +216,39 @@ describe("backlog model", () => {
     // In newest mode, todo stays newest-first regardless of blockers.
     const newest = boardColumns(sample, DEFAULT_FILTER, "newest", { decisionsTaskId: "0004" });
     expect(ids(newest[1].tasks)).toEqual(["0002", "0001"]);
+  });
+
+  it("tells deferred work from dependency-blocked work and groups it on the board", () => {
+    const now = Date.UTC(2026, 11, 1, 12, 0, 0);
+    const at = (hours: number) => BigInt(Math.floor(now / 1000) + hours * 3600);
+    const sample = [
+      t("0001", { status: "todo", priority: 1, ready: false, blockedBy: ["0099"] }),
+      t("0002", { status: "todo", priority: 4, ready: true }),
+      t("0003", { status: "todo", priority: 1, ready: false, notBeforeUnix: at(30) }),
+      t("0004", { status: "todo", priority: 5, ready: false, notBeforeUnix: at(3) }),
+      t("0005", { status: "todo", priority: 2, ready: false, blockedBy: ["0099"], notBeforeUnix: at(3) }),
+      t("0006", { status: "proposed", notBeforeUnix: at(3) }),
+    ];
+    const row = (id: string) => sample.find((x) => x.id === id)!;
+    expect(readiness(row("0004"), now)).toMatchObject({ kind: "deferred", label: "deferred · in 3h" });
+    expect(readiness(row("0003"), now)).toMatchObject({ kind: "deferred", label: "deferred · in 30h" });
+    // Dependencies stay the headline gate when both apply.
+    expect(readiness(row("0005"), now)).toMatchObject({ kind: "blocked", label: "blocked · deferred" });
+    expect(readiness(row("0005"), now).title).toMatch(/^Blocked by 0099; Deferred until /);
+    // not_before gates only todo and in-progress work, and only while ahead.
+    expect(deferredUntil(row("0006"), now)).toBeNull();
+    expect(deferredUntil(row("0004"), now + 4 * 3600_000)).toBeNull();
+    // A passed deferral the last refresh still reports as not ready is not a dependency block.
+    expect(readiness(row("0004"), now + 4 * 3600_000)).toMatchObject({ kind: "deferred", label: "deferred · due" });
+    // Ready, then deferred soonest first, then waiting on dependencies.
+    const cols = boardColumns(sample, DEFAULT_FILTER, "priority", { now });
+    expect(ids(cols[1].tasks)).toEqual(["0002", "0004", "0003", "0001", "0005"]);
+    expect(cols[1].groups).toEqual(["ready", "deferred", "deferred", "waiting", "waiting"]);
+    expect(todoGroup(row("0004"), now)).toBe("deferred");
+    expect(boardColumns(sample, DEFAULT_FILTER, "newest", { now })[1].groups).toBeNull();
+    expect(ids(filterTasks(sample, { ...DEFAULT_FILTER, text: "deferred" }, now))).toEqual(["0003", "0004", "0005"]);
+    expect(untilText(now + 40 * 60_000, now)).toBe("in 40m");
+    expect(untilText(now + 72 * 3600_000, now)).toBe("in 3d");
   });
 
   it("narrows board columns and cards by the filter", () => {

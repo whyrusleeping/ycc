@@ -9576,11 +9576,14 @@ type BacklogTaskSummary struct {
 	Status    string                 `protobuf:"bytes,3,opt,name=status,proto3" json:"status,omitempty"`
 	Priority  int32                  `protobuf:"varint,4,opt,name=priority,proto3" json:"priority,omitempty"`
 	DependsOn []string               `protobuf:"bytes,5,rep,name=depends_on,json=dependsOn,proto3" json:"depends_on,omitempty"`
-	Ready     bool                   `protobuf:"varint,6,opt,name=ready,proto3" json:"ready,omitempty"`                         // true when no dependency is blocking
+	Ready     bool                   `protobuf:"varint,6,opt,name=ready,proto3" json:"ready,omitempty"`                         // true when no dependency is blocking and no not_before deferral applies
 	BlockedBy []string               `protobuf:"bytes,7,rep,name=blocked_by,json=blockedBy,proto3" json:"blocked_by,omitempty"` // ids of not-yet-done dependencies
 	// The live session in the project's workspace holding the task (whatever
 	// session coordination is set to); the work loop skips it (spec §9.1).
-	HeldBy        *TaskHolder `protobuf:"bytes,8,opt,name=held_by,json=heldBy,proto3" json:"held_by,omitempty"`
+	HeldBy *TaskHolder `protobuf:"bytes,8,opt,name=held_by,json=heldBy,proto3" json:"held_by,omitempty"`
+	// The task's not_before (Unix seconds; 0 when unset). While it is in the
+	// future it defers a todo or in_progress task, and ready is false.
+	NotBeforeUnix int64 `protobuf:"varint,9,opt,name=not_before_unix,json=notBeforeUnix,proto3" json:"not_before_unix,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -9669,6 +9672,13 @@ func (x *BacklogTaskSummary) GetHeldBy() *TaskHolder {
 		return x.HeldBy
 	}
 	return nil
+}
+
+func (x *BacklogTaskSummary) GetNotBeforeUnix() int64 {
+	if x != nil {
+		return x.NotBeforeUnix
+	}
+	return 0
 }
 
 // A live session holding a backlog task.
@@ -9841,8 +9851,9 @@ type TaskDetail struct {
 	Body          string                 `protobuf:"bytes,9,opt,name=body,proto3" json:"body,omitempty"` // markdown: description, acceptance criteria, work log
 	Ready         bool                   `protobuf:"varint,10,opt,name=ready,proto3" json:"ready,omitempty"`
 	BlockedBy     []string               `protobuf:"bytes,11,rep,name=blocked_by,json=blockedBy,proto3" json:"blocked_by,omitempty"`
-	Path          string                 `protobuf:"bytes,12,opt,name=path,proto3" json:"path,omitempty"`                   // absolute task file path; lets a local client open it in $EDITOR
-	HeldBy        *TaskHolder            `protobuf:"bytes,13,opt,name=held_by,json=heldBy,proto3" json:"held_by,omitempty"` // as BacklogTaskSummary.held_by
+	Path          string                 `protobuf:"bytes,12,opt,name=path,proto3" json:"path,omitempty"`                                           // absolute task file path; lets a local client open it in $EDITOR
+	HeldBy        *TaskHolder            `protobuf:"bytes,13,opt,name=held_by,json=heldBy,proto3" json:"held_by,omitempty"`                         // as BacklogTaskSummary.held_by
+	NotBeforeUnix int64                  `protobuf:"varint,14,opt,name=not_before_unix,json=notBeforeUnix,proto3" json:"not_before_unix,omitempty"` // as BacklogTaskSummary.not_before_unix
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -9966,6 +9977,13 @@ func (x *TaskDetail) GetHeldBy() *TaskHolder {
 		return x.HeldBy
 	}
 	return nil
+}
+
+func (x *TaskDetail) GetNotBeforeUnix() int64 {
+	if x != nil {
+		return x.NotBeforeUnix
+	}
+	return 0
 }
 
 type GetTaskResponse struct {
@@ -19288,7 +19306,7 @@ const file_ycc_v1_ycc_proto_rawDesc = "" +
 	"\x04name\x18\x01 \x01(\tR\x04name\"\x1a\n" +
 	"\x18SetReviewDefaultResponse\".\n" +
 	"\x12ListBacklogRequest\x12\x18\n" +
-	"\aproject\x18\x01 \x01(\tR\aproject\"\xef\x01\n" +
+	"\aproject\x18\x01 \x01(\tR\aproject\"\x97\x02\n" +
 	"\x12BacklogTaskSummary\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x16\n" +
@@ -19299,7 +19317,8 @@ const file_ycc_v1_ycc_proto_rawDesc = "" +
 	"\x05ready\x18\x06 \x01(\bR\x05ready\x12\x1d\n" +
 	"\n" +
 	"blocked_by\x18\a \x03(\tR\tblockedBy\x12+\n" +
-	"\aheld_by\x18\b \x01(\v2\x12.ycc.v1.TaskHolderR\x06heldBy\"U\n" +
+	"\aheld_by\x18\b \x01(\v2\x12.ycc.v1.TaskHolderR\x06heldBy\x12&\n" +
+	"\x0fnot_before_unix\x18\t \x01(\x03R\rnotBeforeUnix\"U\n" +
 	"\n" +
 	"TaskHolder\x12\x1d\n" +
 	"\n" +
@@ -19310,7 +19329,7 @@ const file_ycc_v1_ycc_proto_rawDesc = "" +
 	"\x05tasks\x18\x01 \x03(\v2\x1a.ycc.v1.BacklogTaskSummaryR\x05tasks\":\n" +
 	"\x0eGetTaskRequest\x12\x18\n" +
 	"\aproject\x18\x01 \x01(\tR\aproject\x12\x0e\n" +
-	"\x02id\x18\x02 \x01(\tR\x02id\"\xe0\x02\n" +
+	"\x02id\x18\x02 \x01(\tR\x02id\"\x88\x03\n" +
 	"\n" +
 	"TaskDetail\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
@@ -19328,7 +19347,8 @@ const file_ycc_v1_ycc_proto_rawDesc = "" +
 	"\n" +
 	"blocked_by\x18\v \x03(\tR\tblockedBy\x12\x12\n" +
 	"\x04path\x18\f \x01(\tR\x04path\x12+\n" +
-	"\aheld_by\x18\r \x01(\v2\x12.ycc.v1.TaskHolderR\x06heldBy\"9\n" +
+	"\aheld_by\x18\r \x01(\v2\x12.ycc.v1.TaskHolderR\x06heldBy\x12&\n" +
+	"\x0fnot_before_unix\x18\x0e \x01(\x03R\rnotBeforeUnix\"9\n" +
 	"\x0fGetTaskResponse\x12&\n" +
 	"\x04task\x18\x01 \x01(\v2\x12.ycc.v1.TaskDetailR\x04task\"\xa7\x03\n" +
 	"\x11UpdateTaskRequest\x12\x18\n" +

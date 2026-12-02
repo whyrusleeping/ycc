@@ -1,6 +1,6 @@
 {
   "algorithm": "sha256-v1",
-  "inputs_hash": "bc5160be2fd77d33661afa9ed8e7177f6e6ccbf23ae6f4212aba68d62cc7bbe2",
+  "inputs_hash": "a4f86e530435f87544afe4bf276aa42718030439b295c3c56aaa53ae355291b3",
   "input_files": [
     ".nvmrc",
     "index.html",

@@ -4,15 +4,28 @@
 import { Fragment, useState, type DragEvent } from "react";
 import type { BacklogTaskSummary } from "../../gen/ycc/v1/ycc_pb";
 import { PriorityBadge, TaskLink, TaskPreviewLink } from "./parts";
-import { normalizeTaskId, statusLabel, type BoardColumn, type BoardSort } from "./model";
+import {
+  deferredTitle,
+  deferredUntil,
+  normalizeTaskId,
+  statusLabel,
+  untilText,
+  type BoardColumn,
+  type TodoGroup,
+} from "./model";
 import { HeldBadge, type HolderLiveness } from "../coordination/parts";
 
 const DRAG_TYPE = "application/x-ycc-task";
 
+const TODO_DIVIDERS: Record<TodoGroup, string> = {
+  ready: "",
+  deferred: "Deferred",
+  waiting: "Waiting on dependencies",
+};
+
 export function BacklogBoard({
   project,
   columns,
-  boardSort,
   decisionsTaskId,
   sessionLiveness,
   openId,
@@ -26,7 +39,6 @@ export function BacklogBoard({
 }: {
   project: string;
   columns: BoardColumn[];
-  boardSort: BoardSort;
   decisionsTaskId?: string | null;
   sessionLiveness?: ReadonlyMap<string, HolderLiveness>;
   openId: string | null;
@@ -41,6 +53,7 @@ export function BacklogBoard({
   const [dragging, setDragging] = useState<BacklogTaskSummary | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const decisionsId = decisionsTaskId ? normalizeTaskId(decisionsTaskId) : null;
+  const now = Date.now();
 
   const accepts = (e: DragEvent, status: string) =>
     dragging !== null && e.dataTransfer.types.includes(DRAG_TYPE) && dragging.status.toLowerCase() !== status;
@@ -91,9 +104,8 @@ export function BacklogBoard({
             </section>
           );
         }
-        const splitTodo = col.status === "todo" && boardSort === "priority";
-        const firstBlockedIdx = splitTodo ? col.tasks.findIndex((t) => !t.ready) : -1;
-        const showTodoDivider = firstBlockedIdx > 0;
+        // Label each later Todo group (ready, deferred, waiting) where it starts.
+        const groups = col.groups;
         return (
           <section key={col.status} className={`board-col st-col-${col.status}${target}`} aria-label={label} {...dropProps(col.status)}>
             <header className="board-col-head">
@@ -103,14 +115,15 @@ export function BacklogBoard({
             <ul className="board-cards">
               {col.tasks.map((t, idx) => (
                 <Fragment key={t.id}>
-                  {showTodoDivider && idx === firstBlockedIdx && (
+                  {groups && idx > 0 && groups[idx] !== groups[idx - 1] && (
                     <li className="board-divider" aria-hidden="true">
-                      Waiting on dependencies
+                      {TODO_DIVIDERS[groups[idx]]}
                     </li>
                   )}
                   <BoardCard
                     project={project}
                     task={t}
+                    now={now}
                     isDecisions={decisionsId !== null && col.status === "proposed" && t.id === decisionsId}
                     liveness={t.heldBy ? sessionLiveness?.get(t.heldBy.sessionId) : undefined}
                     selected={t.id === openId}
@@ -144,6 +157,7 @@ export function BacklogBoard({
 function BoardCard({
   project,
   task: t,
+  now,
   isDecisions,
   liveness,
   selected,
@@ -157,6 +171,7 @@ function BoardCard({
 }: {
   project: string;
   task: BacklogTaskSummary;
+  now: number;
   isDecisions: boolean;
   liveness?: HolderLiveness;
   selected: boolean;
@@ -171,11 +186,12 @@ function BoardCard({
   const status = t.status.toLowerCase();
   const blockers = status === "done" || t.ready ? [] : t.blockedBy.map(normalizeTaskId);
   const depBlocked = status === "todo" && blockers.length > 0;
+  const until = deferredUntil(t, now);
   const showPromote = status === "proposed" && !isDecisions;
   return (
     <li
       data-id={t.id}
-      className={`board-card${selected ? " selected" : ""}${cursor ? " cursor" : ""}${moving ? " moving" : ""}${depBlocked ? " is-dep-blocked" : ""}${isDecisions ? " is-decisions" : ""} st-card-${status}`}
+      className={`board-card${selected ? " selected" : ""}${cursor ? " cursor" : ""}${moving ? " moving" : ""}${depBlocked ? " is-dep-blocked" : ""}${until !== null ? " is-deferred" : ""}${isDecisions ? " is-decisions" : ""} st-card-${status}`}
       aria-current={selected ? "true" : undefined}
       draggable={!moving}
       onDragStart={onDragStart}
@@ -205,14 +221,21 @@ function BoardCard({
       <div className="board-card-title" title={t.title}>
         {t.title}
       </div>
-      {blockers.length > 0 && (
+      {(blockers.length > 0 || until !== null) && (
         <div className="board-card-foot">
-          <span className="card-blocked">
-            <span className="card-blocked-label">Blocked by</span>
-            {blockers.map((id) => (
-              <TaskLink key={id} project={project} id={id} className="dep-chip blocking" title={`Open task ${id} (not done yet)`} />
-            ))}
-          </span>
+          {until !== null && (
+            <span className="card-deferred" title={deferredTitle(until)}>
+              Deferred · {untilText(until, now)}
+            </span>
+          )}
+          {blockers.length > 0 && (
+            <span className="card-blocked">
+              <span className="card-blocked-label">Blocked by</span>
+              {blockers.map((id) => (
+                <TaskLink key={id} project={project} id={id} className="dep-chip blocking" title={`Open task ${id} (not done yet)`} />
+              ))}
+            </span>
+          )}
         </div>
       )}
     </li>

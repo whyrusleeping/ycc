@@ -3987,6 +3987,7 @@ kbd {
 }
 
 .flag.gated,
+.flag.deferred,
 .flag.held {
   color: var(--fg-muted);
 }
@@ -4481,11 +4482,13 @@ th[aria-sort="descending"] .sort-btn {
   color: var(--fg-muted);
 }
 
-.board-card.is-dep-blocked {
+.board-card.is-dep-blocked,
+.board-card.is-deferred {
   background: color-mix(in srgb, var(--surface) 75%, var(--bg-soft));
 }
 
-.board-card.is-dep-blocked .board-card-title {
+.board-card.is-dep-blocked .board-card-title,
+.board-card.is-deferred .board-card-title {
   color: var(--fg-muted);
 }
 
@@ -4566,6 +4569,12 @@ th[aria-sort="descending"] .sort-btn {
 
 .card-blocked-label {
   color: var(--fg-subtle);
+}
+
+.card-deferred {
+  font-size: var(--fs-2xs);
+  color: var(--fg-subtle);
+  white-space: nowrap;
 }
 
 .board-card .board-promote {

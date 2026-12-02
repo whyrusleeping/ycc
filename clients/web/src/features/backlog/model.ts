@@ -64,6 +64,34 @@ interface ReadinessFields {
   blockedBy: readonly string[];
   /** The live session holding the task; the work loop skips it (spec §9.1). */
   heldBy?: TaskHolder;
+  /** The not_before deferral in Unix seconds (0n when unset). */
+  notBeforeUnix?: bigint;
+}
+
+/**
+ * When a todo or in-progress task's not_before deferral still lies ahead
+ * (docs.DeferredAt), that instant in ms; otherwise null.
+ */
+export function deferredUntil(t: { status: string; notBeforeUnix?: bigint }, now: number = Date.now()): number | null {
+  const s = t.status.toLowerCase();
+  if (s !== "todo" && s !== "in_progress") return null;
+  const at = Number(t.notBeforeUnix ?? 0n) * 1000;
+  return at > now ? at : null;
+}
+
+/** "in 40m", "in 3h", "in 2d": how far off a future instant is. */
+export function untilText(at: number, now: number = Date.now()): string {
+  const m = Math.max(1, Math.round((at - now) / 60_000));
+  if (m < 60) return `in ${m}m`;
+  const h = Math.round(m / 60);
+  if (h < 48) return `in ${h}h`;
+  return `in ${Math.round(h / 24)}d`;
+}
+
+/** The hover/detail sentence for a deferred task. */
+export function deferredTitle(at: number): string {
+  const when = new Date(at).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  return `Deferred until ${when}: the work loop skips it until then`;
 }
 
 /** Accepted active work — todo or in progress — whose dependencies are all done. */
@@ -82,17 +110,17 @@ export function isActionable(t: { status: string; ready: boolean; heldBy?: TaskH
 }
 
 export interface Readiness {
-  kind: "actionable" | "held" | "blocked" | "gated" | "none";
+  kind: "actionable" | "held" | "blocked" | "deferred" | "gated" | "none";
   label: string;
   title: string;
 }
 
 /**
  * The Ready column: actionable work, work a live session holds,
- * dependency-blocked work, or the lifecycle gate that keeps a
+ * dependency-blocked or deferred work, or the lifecycle gate that keeps a
  * dependency-ready task from being picked.
  */
-export function readiness(t: ReadinessFields): Readiness {
+export function readiness(t: ReadinessFields, now: number = Date.now()): Readiness {
   const s = t.status.toLowerCase();
   if (s === "done") return { kind: "none", label: "", title: "" };
   if (eligible(t)) {
@@ -102,7 +130,16 @@ export function readiness(t: ReadinessFields): Readiness {
     return { kind: "actionable", label: "✓ actionable", title: "Accepted work whose dependencies are done: the work loop may pick it" };
   }
   if (!t.ready) {
-    return { kind: "blocked", label: "blocked", title: blockedLabel(t) ?? "Blocked by dependencies" };
+    const until = deferredUntil(t, now);
+    const deps = blockedLabel(t);
+    if (until !== null && !deps) return { kind: "deferred", label: `deferred · ${untilText(until, now)}`, title: deferredTitle(until) };
+    if (!deps && (t.notBeforeUnix ?? 0n) > 0n) {
+      // The deferral has passed; the row still says not ready until the next refresh.
+      return { kind: "deferred", label: "deferred · due", title: "Its deferral has passed: the work loop may pick it again" };
+    }
+    const title = deps ?? "Blocked by dependencies";
+    if (until === null) return { kind: "blocked", label: "blocked", title };
+    return { kind: "blocked", label: "blocked · deferred", title: `${title}; ${deferredTitle(until)}` };
   }
   switch (s) {
     case "proposed":
@@ -208,7 +245,7 @@ export function sortTasks(tasks: readonly BacklogTaskSummary[], sort: BacklogSor
 }
 
 export interface BacklogFilter {
-  /** Whitespace-separated terms; every term must match id, title, status, or a dependency. */
+  /** Whitespace-separated terms; every term must match id, title, status, a dependency, or "deferred". */
   text: string;
   /** Statuses to show; empty shows every status (done subject to showDone). */
   statuses: TaskStatus[];
@@ -224,9 +261,10 @@ export function isFiltered(f: BacklogFilter): boolean {
   return f.text.trim() !== "" || f.statuses.length > 0 || f.actionableOnly;
 }
 
-function matchesText(t: BacklogTaskSummary, terms: string[]): boolean {
+function matchesText(t: BacklogTaskSummary, terms: string[], now: number): boolean {
   if (!terms.length) return true;
-  const hay = [t.id, t.title, t.status, statusLabel(t.status), ...t.dependsOn].join("\n").toLowerCase();
+  const deferred = deferredUntil(t, now) !== null ? ["deferred"] : [];
+  const hay = [t.id, t.title, t.status, statusLabel(t.status), ...t.dependsOn, ...deferred].join("\n").toLowerCase();
   return terms.every((term) => {
     const bare = term.replace(/^#/, "");
     if (/^\d+$/.test(bare) && normalizeTaskId(bare) === t.id) return true;
@@ -234,7 +272,7 @@ function matchesText(t: BacklogTaskSummary, terms: string[]): boolean {
   });
 }
 
-export function filterTasks(tasks: readonly BacklogTaskSummary[], f: BacklogFilter): BacklogTaskSummary[] {
+export function filterTasks(tasks: readonly BacklogTaskSummary[], f: BacklogFilter, now: number = Date.now()): BacklogTaskSummary[] {
   const terms = f.text.toLowerCase().split(/\s+/).filter(Boolean);
   const statuses = new Set<string>(f.statuses);
   return tasks.filter((t) => {
@@ -242,7 +280,7 @@ export function filterTasks(tasks: readonly BacklogTaskSummary[], f: BacklogFilt
     if (statuses.size > 0 && !statuses.has(s)) return false;
     if (s === "done" && !f.showDone && !statuses.has("done")) return false;
     if (f.actionableOnly && !isActionable(t)) return false;
-    return matchesText(t, terms);
+    return matchesText(t, terms, now);
   });
 }
 
@@ -276,11 +314,26 @@ export interface BoardColumn {
   status: string;
   /** Matching cards in the board's BoardSort order. */
   tasks: BacklogTaskSummary[];
+  /** Each card's TodoGroup, for Todo under priority order (its dividers); null otherwise. */
+  groups: TodoGroup[] | null;
   /** Folded to a narrow strip (done while "Show done" is off); still a drop target. */
   collapsed: boolean;
 }
 
-function compareCards(a: BacklogTaskSummary, b: BacklogTaskSummary, order: BoardSort, decisionsTaskId?: string | null): number {
+/**
+ * Where a Todo card sits under priority order: ready work, then work deferred
+ * by not_before alone, then work waiting on dependencies.
+ */
+export type TodoGroup = "ready" | "deferred" | "waiting";
+
+export function todoGroup(t: BacklogTaskSummary, now: number = Date.now()): TodoGroup {
+  if (t.ready) return "ready";
+  return t.blockedBy.length === 0 && deferredUntil(t, now) !== null ? "deferred" : "waiting";
+}
+
+const TODO_GROUP_RANK: Record<TodoGroup, number> = { ready: 0, deferred: 1, waiting: 2 };
+
+function compareCards(a: BacklogTaskSummary, b: BacklogTaskSummary, order: BoardSort, now: number, decisionsTaskId?: string | null): number {
   const status = a.status.toLowerCase();
   // Pin the standing "Backlog groom: decisions needed" task to the top of Proposed.
   if (status === "proposed" && decisionsTaskId) {
@@ -288,10 +341,16 @@ function compareCards(a: BacklogTaskSummary, b: BacklogTaskSummary, order: Board
     const bDec = b.id === decisionsTaskId;
     if (aDec !== bDec) return aDec ? -1 : 1;
   }
-  // In Todo under priority order, ready (unblocked) work leads so actionable
-  // tasks are not buried behind dependency-blocked ones.
-  if (order === "priority" && status === "todo" && a.ready !== b.ready) {
-    return a.ready ? -1 : 1;
+  // In Todo under priority order, ready work leads so actionable tasks are not
+  // buried; deferred work follows, soonest first, then dependency-blocked work.
+  if (order === "priority" && status === "todo") {
+    const ga = todoGroup(a, now);
+    const gb = todoGroup(b, now);
+    if (ga !== gb) return TODO_GROUP_RANK[ga] - TODO_GROUP_RANK[gb];
+    if (ga === "deferred") {
+      const w = Number(a.notBeforeUnix - b.notBeforeUnix);
+      if (w !== 0) return w;
+    }
   }
   // Done is history: newest first. Otherwise priority first unless sorting by newest.
   if (order === "priority" && status !== "done") {
@@ -313,9 +372,10 @@ export function boardColumns(
   tasks: readonly BacklogTaskSummary[],
   f: BacklogFilter,
   order: BoardSort = "priority",
-  options?: { decisionsTaskId?: string | null },
+  options?: { decisionsTaskId?: string | null; now?: number },
 ): BoardColumn[] {
-  const cards = filterTasks(tasks, { ...f, showDone: true });
+  const now = options?.now ?? Date.now();
+  const cards = filterTasks(tasks, { ...f, showDone: true }, now);
   const groups = new Map<string, BacklogTaskSummary[]>();
   for (const t of cards) {
     const s = t.status.toLowerCase();
@@ -326,11 +386,15 @@ export function boardColumns(
   const statuses: string[] = f.statuses.length ? TASK_STATUSES.filter((s) => f.statuses.includes(s)) : [...TASK_STATUSES];
   for (const s of [...groups.keys()].sort()) if (!isTaskStatus(s) && !f.statuses.length) statuses.push(s);
   const decisionsId = options?.decisionsTaskId ? normalizeTaskId(options.decisionsTaskId) : null;
-  return statuses.map((status) => ({
-    status,
-    tasks: (groups.get(status) ?? []).sort((a, b) => compareCards(a, b, order, decisionsId)),
-    collapsed: status === "done" && !f.showDone && !f.statuses.includes("done"),
-  }));
+  return statuses.map((status) => {
+    const tasks = (groups.get(status) ?? []).sort((a, b) => compareCards(a, b, order, now, decisionsId));
+    return {
+      status,
+      tasks,
+      groups: status === "todo" && order === "priority" ? tasks.map((t) => todoGroup(t, now)) : null,
+      collapsed: status === "done" && !f.showDone && !f.statuses.includes("done"),
+    };
+  });
 }
 
 export type BoardDirection = "up" | "down" | "left" | "right";
@@ -445,6 +509,7 @@ export function summaryFromDetail(d: TaskDetail): BacklogTaskSummary {
     ready: d.ready,
     blockedBy: [...d.blockedBy],
     heldBy: d.heldBy,
+    notBeforeUnix: d.notBeforeUnix,
   });
 }
 

@@ -485,7 +485,6 @@ export function BacklogPage({ project, taskId }: { project: string; taskId: stri
             <BacklogBoard
               project={project}
               columns={columns}
-              boardSort={boardSort}
               decisionsTaskId={decisionsTaskId}
               sessionLiveness={sessionLiveness}
               openId={openId}
