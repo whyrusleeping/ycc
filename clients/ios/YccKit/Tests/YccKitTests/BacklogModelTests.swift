@@ -107,6 +107,40 @@ final class BacklogModelTests: XCTestCase {
         XCTAssertEqual(lanes.first(where: { $0.status == .done })?.tasks.map(\.id), ["0003"])
     }
 
+    func testDeferredTodoTrailsItsLaneSoonestFirst() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func deferred(_ id: String, hours: Double, status: String = "todo", blockedBy: [String] = []) -> Ycc_V1_BacklogTaskSummary {
+            var s = summary(id, status: status, ready: false, blockedBy: blockedBy)
+            s.notBeforeUnix = Int64(now.timeIntervalSince1970 + hours * 3600)
+            return s
+        }
+        let tasks = [
+            summary("0001", status: "todo"),
+            deferred("0002", hours: 30),
+            deferred("0003", hours: 3),
+            summary("0004", status: "todo", ready: false, blockedBy: ["0099"]),
+            deferred("0005", hours: 3, blockedBy: ["0099"]),
+            deferred("0006", hours: -1),
+            deferred("0007", hours: 3, status: "in_progress"),
+        ]
+        let todo = BacklogModel.board(from: tasks, now: now).first { $0.status == .todo }
+        // Newest first, then deferral-only work soonest first; dependency-blocked
+        // and elapsed deferrals keep their place.
+        XCTAssertEqual(todo?.tasks.map(\.id), ["0006", "0005", "0004", "0001", "0003", "0002"])
+        XCTAssertEqual(todo?.deferredFrom, 4)
+        XCTAssertEqual(BacklogModel.sections(from: tasks, now: now).first { $0.status == .todo }?.deferredFrom, 4)
+        XCTAssertNil(BacklogModel.board(from: tasks, now: now).first { $0.status == .inProgress }?.deferredFrom)
+        XCTAssertNotNil(BacklogModel.deferredUntil(tasks[6], now: now))
+        XCTAssertNil(BacklogModel.deferredUntil(tasks[5], now: now))
+        var proposed = deferred("0008", hours: 3)
+        proposed.status = "proposed"
+        XCTAssertNil(BacklogModel.deferredUntil(proposed, now: now))
+        XCTAssertEqual(BacklogModel.deferredLabel(until: now.addingTimeInterval(40 * 60), now: now), "Deferred · in 40m")
+        XCTAssertEqual(BacklogModel.deferredLabel(until: now.addingTimeInterval(3 * 3600), now: now), "Deferred · in 3h")
+        XCTAssertEqual(BacklogModel.deferredLabel(until: now.addingTimeInterval(72 * 3600), now: now), "Deferred · in 3d")
+        XCTAssertEqual(BacklogModel.deferredLabel(until: now.addingTimeInterval(47.8 * 3600), now: now), "Deferred · in 2d")
+    }
+
     // MARK: - Sectioning
 
     func testSectionsOrderedActiveFirstDoneLast() {

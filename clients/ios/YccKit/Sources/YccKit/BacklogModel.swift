@@ -133,6 +133,9 @@ public enum BacklogSort: String, Sendable, CaseIterable, Identifiable {
 public struct BacklogSection: Identifiable, Sendable {
     public let status: TaskStatus
     public let tasks: [Ycc_V1_BacklogTaskSummary]
+    /// In Todo, the index of the first card of the trailing deferred group
+    /// (``BacklogModel/isDeferredOnly(_:now:)``); nil when there is none.
+    public var deferredFrom: Int? = nil
     public var id: String { status.rawValue }
     public var title: String { status.title }
 }
@@ -376,6 +379,7 @@ public final class BacklogModel {
                 tasks[current].priority = detail.priority
                 tasks[current].ready = detail.ready
                 tasks[current].blockedBy = detail.blockedBy
+                tasks[current].notBeforeUnix = detail.notBeforeUnix
                 if detail.hasHeldBy { tasks[current].heldBy = detail.heldBy } else { tasks[current].clearHeldBy() }
                 storeCache()
             }
@@ -480,6 +484,7 @@ public final class BacklogModel {
         summary.dependsOn = detail.dependsOn
         summary.ready = detail.ready
         summary.blockedBy = detail.blockedBy
+        summary.notBeforeUnix = detail.notBeforeUnix
         if detail.hasHeldBy { summary.heldBy = detail.heldBy }
         return summary
     }
@@ -534,12 +539,13 @@ public final class BacklogModel {
     /// Group tasks by status into ordered sections (active work first, done
     /// trailing — see ``TaskStatus/sortOrder``). Within a section, tasks use the
     /// selected display order, newest-first by default, with the standing
-    /// grooming decisions task pinned first in Proposed. Empty statuses produce
-    /// no section.
+    /// grooming decisions task pinned first in Proposed and deferred work
+    /// trailing Todo (``todoSection(_:now:)``). Empty statuses produce no section.
     public static func sections(
         from tasks: [Ycc_V1_BacklogTaskSummary],
         sort: BacklogSort = .newestFirst,
-        decisionsTaskID: String? = nil
+        decisionsTaskID: String? = nil,
+        now: Date = Date()
     ) -> [BacklogSection] {
         var byStatus: [TaskStatus: [Ycc_V1_BacklogTaskSummary]] = [:]
         var order: [TaskStatus] = []
@@ -553,20 +559,21 @@ public final class BacklogModel {
         }
         return order
             .sorted { $0.sortOrder < $1.sortOrder }
-            .map { BacklogSection(status: $0, tasks: byStatus[$0] ?? []) }
+            .map { section($0, byStatus[$0] ?? [], now: now) }
     }
 
     /// Group tasks into board lanes in workflow order (see
     /// ``TaskStatus/boardOrder``), ordering cards within each lane newest-first by
     /// default, with the standing grooming decisions task pinned first in
-    /// Proposed. Unlike ``sections(from:)`` this keeps **empty lanes** — a board
+    /// Proposed and deferred work trailing Todo. Unlike ``sections(from:)`` this keeps **empty lanes** — a board
     /// with a missing "In review" column stops being a board, and an empty lane is
     /// also the target you want to move a card into. A lane for ``unknown`` is
     /// appended only when some task actually has one.
     public static func board(
         from tasks: [Ycc_V1_BacklogTaskSummary],
         sort: BacklogSort = .newestFirst,
-        decisionsTaskID: String? = nil
+        decisionsTaskID: String? = nil,
+        now: Date = Date()
     ) -> [BacklogSection] {
         var byStatus: [TaskStatus: [Ycc_V1_BacklogTaskSummary]] = [:]
         for task in sorted(tasks, by: sort) {
@@ -576,12 +583,61 @@ public final class BacklogModel {
             byStatus[.proposed] = pinDecisionsTask(proposed, decisionsTaskID: decisionsTaskID)
         }
         var lanes = TaskStatus.boardColumns.map {
-            BacklogSection(status: $0, tasks: byStatus[$0] ?? [])
+            section($0, byStatus[$0] ?? [], now: now)
         }
         if let strays = byStatus[.unknown], !strays.isEmpty {
             lanes.append(BacklogSection(status: .unknown, tasks: strays))
         }
         return lanes
+    }
+
+    /// A section of already-ordered tasks. In Todo, work deferred by
+    /// `not_before` alone moves after the rest, soonest first, so the queue
+    /// leads with what the work loop can pick; other sections keep their order.
+    private static func section(
+        _ status: TaskStatus, _ tasks: [Ycc_V1_BacklogTaskSummary], now: Date
+    ) -> BacklogSection {
+        guard status == .todo else { return BacklogSection(status: status, tasks: tasks) }
+        let deferred = tasks.enumerated()
+            .filter { isDeferredOnly($0.element, now: now) }
+            .sorted { ($0.element.notBeforeUnix, $0.offset) < ($1.element.notBeforeUnix, $1.offset) }
+            .map(\.element)
+        guard !deferred.isEmpty else { return BacklogSection(status: status, tasks: tasks) }
+        let rest = tasks.filter { !isDeferredOnly($0, now: now) }
+        return BacklogSection(status: status, tasks: rest + deferred, deferredFrom: rest.count)
+    }
+
+    /// When a todo or in-progress task's `not_before` deferral still lies
+    /// ahead (`docs.DeferredAt`), that instant; otherwise nil.
+    public static func deferredUntil(status: String, notBeforeUnix: Int64, now: Date = Date()) -> Date? {
+        let state = TaskStatus(status: status)
+        guard state == .todo || state == .inProgress, notBeforeUnix > 0 else { return nil }
+        let at = Date(timeIntervalSince1970: TimeInterval(notBeforeUnix))
+        return at > now ? at : nil
+    }
+
+    public static func deferredUntil(_ task: Ycc_V1_BacklogTaskSummary, now: Date = Date()) -> Date? {
+        deferredUntil(status: task.status, notBeforeUnix: task.notBeforeUnix, now: now)
+    }
+
+    /// Deferred with no open dependency: the deferral alone keeps it from the work loop.
+    public static func isDeferredOnly(_ task: Ycc_V1_BacklogTaskSummary, now: Date = Date()) -> Bool {
+        task.blockedBy.isEmpty && deferredUntil(task, now: now) != nil
+    }
+
+    /// "Deferred · in 3h": a short label for a deferral ending at `date`.
+    public static func deferredLabel(until date: Date, now: Date = Date()) -> String {
+        let minutes = max(1, Int((date.timeIntervalSince(now) / 60).rounded()))
+        let hours = Int((Double(minutes) / 60).rounded())
+        let span: String
+        if minutes < 60 {
+            span = "\(minutes)m"
+        } else if hours < 48 {
+            span = "\(hours)h"
+        } else {
+            span = "\(Int((Double(hours) / 24).rounded()))d"
+        }
+        return "Deferred · in \(span)"
     }
 
     /// Ascending total id comparison: numeric ids first, then non-numeric ids.

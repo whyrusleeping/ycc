@@ -122,6 +122,7 @@ public final class TaskDetailModel {
         detail.priority = summary.priority
         detail.ready = summary.ready
         detail.blockedBy = summary.blockedBy
+        detail.notBeforeUnix = summary.notBeforeUnix
         if summary.hasHeldBy { detail.heldBy = summary.heldBy } else { detail.clearHeldBy() }
     }
 

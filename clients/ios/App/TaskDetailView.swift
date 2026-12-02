@@ -247,6 +247,15 @@ struct TaskDetailView: View {
             Spacer(minLength: 0)
         }
         .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
+        if let until = BacklogModel.deferredUntil(status: model.status.rawValue, notBeforeUnix: task.notBeforeUnix) {
+            HStack(spacing: 3) {
+                Image(systemName: "clock")
+                Text("\(BacklogModel.deferredLabel(until: until)) (\(until.formatted(date: .abbreviated, time: .shortened)))")
+            }
+            .font(.caption)
+            .foregroundStyle(Color.secondary)
+            .accessibilityElement(children: .combine)
+        }
         if !task.blockedBy.isEmpty, model.status != .done {
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(task.blockedBy, id: \.self) { blockerID in

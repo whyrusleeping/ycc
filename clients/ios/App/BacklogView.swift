@@ -825,7 +825,11 @@ struct BacklogView: View {
         List {
             ForEach(model.sections) { section in
                 Section(section.title) {
-                    ForEach(section.tasks, id: \.id) { task in
+                    ForEach(Array(section.tasks.enumerated()), id: \.element.id) { index, task in
+                        if index > 0, index == section.deferredFrom {
+                            DeferredDivider()
+                                .listRowSeparator(.hidden)
+                        }
                         NavigationLink(value: HomeDestination.taskDetail(
                             project: model.selectedProject,
                             taskID: task.id,
@@ -1233,7 +1237,10 @@ private struct BacklogLane: View {
                 ScrollViewReader { proxy in
                     ScrollView(.vertical, showsIndicators: false) {
                         LazyVStack(spacing: 8) {
-                            ForEach(lane.tasks, id: \.id) { task in
+                            ForEach(Array(lane.tasks.enumerated()), id: \.element.id) { index, task in
+                                if index > 0, index == lane.deferredFrom {
+                                    DeferredDivider()
+                                }
                                 card(task)
                                     .overlay { KeyCursorOutline(isShown: cursor?.task == task.id) }
                             }
@@ -1304,6 +1311,7 @@ private struct BacklogCard: View {
 
     private var status: TaskStatus { TaskStatus(status: task.status) }
     private var holder: Ycc_V1_TaskHolder? { task.hasHeldBy ? task.heldBy : nil }
+    private var deferredUntil: Date? { BacklogModel.deferredUntil(task) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -1322,7 +1330,7 @@ private struct BacklogCard: View {
             }
             Text(task.title.isEmpty ? "(untitled)" : task.title)
                 .font(.subheadline.weight(.medium))
-                .foregroundStyle(.primary)
+                .foregroundStyle(deferredUntil == nil ? Color.primary : Color.secondary)
                 .multilineTextAlignment(.leading)
                 .lineLimit(4)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -1332,6 +1340,11 @@ private struct BacklogCard: View {
                     Label(annotation, systemImage: "lock.fill")
                         .font(.caption2)
                         .foregroundStyle(Theme.attention)
+                        .lineLimit(1)
+                } else if let deferredUntil {
+                    Label(BacklogModel.deferredLabel(until: deferredUntil), systemImage: "clock")
+                        .font(.caption2)
+                        .foregroundStyle(Color.secondary)
                         .lineLimit(1)
                 } else if task.ready, status == .todo, holder == nil {
                     // `ready` only means "dependencies done"; a proposed,
@@ -1433,14 +1446,23 @@ private struct BacklogRow: View {
             // The Held badge names its session, so it shares the second line
             // (instead of squeezing the title) and replaces Ready.
             let annotation = BacklogModel.blockedAnnotation(for: task)
+            let deferredUntil = BacklogModel.deferredUntil(task)
             let ready = annotation == nil && task.ready
                 && TaskStatus(status: task.status) == .todo && holder == nil
-            if annotation != nil || ready || holder != nil {
+            if annotation != nil || deferredUntil != nil || ready || holder != nil {
                 HStack(spacing: 6) {
                     if let annotation {
                         Label(annotation, systemImage: "lock.fill")
                             .font(.caption)
                             .foregroundStyle(Theme.attention)
+                    } else if let deferredUntil {
+                        HStack(spacing: 3) {
+                            Image(systemName: "clock")
+                            Text(BacklogModel.deferredLabel(until: deferredUntil))
+                        }
+                        .font(.caption)
+                        .foregroundStyle(Color.secondary)
+                        .accessibilityElement(children: .combine)
                     } else if ready {
                         // An HStack, not a Label: list rows give a Label's icon its
                         // own wide leading column.
@@ -1457,6 +1479,23 @@ private struct BacklogRow: View {
             }
         }
         .padding(.vertical, 2)
+    }
+}
+
+/// Marks where a Todo lane or section's deferred work (``BacklogSection/deferredFrom``) begins.
+private struct DeferredDivider: View {
+    var body: some View {
+        HStack(spacing: 6) {
+            Rectangle().fill(Color(.separator)).frame(height: 1)
+            Text("DEFERRED")
+                .font(.caption2.monospaced())
+                .foregroundStyle(Color.secondary)
+                .fixedSize()
+            Rectangle().fill(Color(.separator)).frame(height: 1)
+        }
+        .padding(.vertical, 2)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Deferred tasks")
     }
 }
 
