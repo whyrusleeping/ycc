@@ -19,10 +19,14 @@ import SwiftUI
 ///
 /// While the sidebar is hidden and `onEdgeSwipeOpen` is set, a rightward
 /// swipe from the leading edge drags the sidebar out over the detail; a
-/// committed swipe calls `onEdgeSwipeOpen`, which shows it for good.
+/// committed swipe calls `onEdgeSwipeOpen`, which shows it for good. While
+/// it is shown and `onEdgeSwipeClose` is set, a leftward swipe from the
+/// trailing edge (the detail's far side) calls `onEdgeSwipeClose`, like the
+/// detail bar's sidebar button.
 struct TwoPaneLayout<Sidebar: View, Detail: View>: View {
     var showsSidebar: Bool
     var onEdgeSwipeOpen: (() -> Void)? = nil
+    var onEdgeSwipeClose: (() -> Void)? = nil
     @ViewBuilder var sidebar: Sidebar
     @ViewBuilder var detail: Detail
 
@@ -31,7 +35,8 @@ struct TwoPaneLayout<Sidebar: View, Detail: View>: View {
     /// Live translation of an in-flight edge swipe opening the sidebar.
     @State private var dragX: CGFloat = 0
 
-    /// How far in from the leading edge a swipe may start and still open.
+    /// How far in from the leading edge a swipe may start and still open,
+    /// and from the trailing edge to close.
     private static var edgeGrabWidth: CGFloat { 24 }
     /// The x of the fold's centre, while the device is partly folded with the
     /// fold running top to bottom (a book); nil when flat or in portrait.
@@ -61,6 +66,10 @@ struct TwoPaneLayout<Sidebar: View, Detail: View>: View {
 
     private var edgeSwipeEnabled: Bool {
         !showsSidebar && onEdgeSwipeOpen != nil
+    }
+
+    private var edgeSwipeCloseEnabled: Bool {
+        showsSidebar && onEdgeSwipeClose != nil
     }
 
     var body: some View {
@@ -97,6 +106,8 @@ struct TwoPaneLayout<Sidebar: View, Detail: View>: View {
         // strip would swallow taps along the detail's leading edge.
         .simultaneousGesture(edgeOpenDrag(extent: sidebarExtent),
                              including: edgeSwipeEnabled ? .all : .subviews)
+        .simultaneousGesture(edgeCloseDrag,
+                             including: edgeSwipeCloseEnabled ? .all : .subviews)
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
         .modifier(BookFoldReader(fold: $bookFold, enabled: showsSidebar))
         .animation(.snappy, value: bookFold)
@@ -123,6 +134,23 @@ struct TwoPaneLayout<Sidebar: View, Detail: View>: View {
                     dragX = 0
                     if committed { onEdgeSwipeOpen?() }
                 }
+            }
+    }
+
+    /// A mostly horizontal leftward swipe that starts within
+    /// ``edgeGrabWidth`` of the trailing edge hides the shown sidebar once
+    /// lifted far enough (or flung). The detail's width changes in one step,
+    /// as with the button, so the sidebar does not follow the finger.
+    private var edgeCloseDrag: some Gesture {
+        DragGesture(minimumDistance: 12, coordinateSpace: .local)
+            .onEnded { value in
+                guard edgeSwipeCloseEnabled,
+                      value.startLocation.x >= size.width - Self.edgeGrabWidth,
+                      abs(value.translation.width) > abs(value.translation.height),
+                      value.translation.width < -60
+                        || value.predictedEndTranslation.width < -160
+                else { return }
+                withAnimation(.snappy) { onEdgeSwipeClose?() }
             }
     }
 }

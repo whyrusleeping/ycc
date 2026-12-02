@@ -134,6 +134,15 @@ struct LandingView: View {
                 onEdgeSwipeOpen: twoPane && router.path.count <= 1 ? {
                     Analytics.action("sidebar.show", via: .swipe)
                     sidebarVisible = true
+                } : nil,
+                // The trailing edge pushes it away again wherever the detail
+                // bar carries the sidebar button.
+                onEdgeSwipeClose: twoPane && !router.path.isEmpty ? {
+                    Analytics.action("sidebar.hide", via: .swipe)
+                    sidebarVisible = false
+                    if KeyboardHub.shared.focus == .list {
+                        setKeyboardFocus(detailRegion)
+                    }
                 } : nil
             ) {
                 sidebar
