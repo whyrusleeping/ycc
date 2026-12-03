@@ -404,11 +404,11 @@ public final class SessionListModel {
     }
 
     /// Whether a row belongs in the session lists and drawer badges. Watch
-    /// runs live on their watch's report timeline (docs/design/watches.md):
-    /// only a pending question or a follow-up flag lists one, so a run drops
-    /// back out once answered.
+    /// runs live on their watch's report timeline (docs/design/watches.md)
+    /// until the user engages: a pending question or a follow-up flag lists
+    /// one, and once answered or messaged it stays listed as the user's own.
     public nonisolated static func isListed(_ session: Ycc_V1_SessionSummary) -> Bool {
-        session.origin != "watch" || session.waitingInput || session.followUp
+        session.origin != "watch" || session.waitingInput || session.followUp || session.humanParticipated
     }
 
     /// Whether a row belongs in the live view: a live session blocked on a
@@ -631,19 +631,23 @@ public final class SessionListModel {
     /// explicit refresh — so after answering a question the inbox and the
     /// drawer badges kept nagging about a question that was already answered.
     /// This applies the correction the client already knows about; the next
-    /// refresh overwrites it with the server's view either way.
+    /// refresh overwrites it with the server's view either way. The user's
+    /// answer is human participation, so an answered watch run stays listed.
     public func markAnswered(sessionID: String) {
         guard let index = allSessions.firstIndex(where: { $0.sessionID == sessionID }),
               allSessions[index].waitingInput
         else { return }
         allSessions[index].waitingInput = false
+        allSessions[index].humanParticipated = true
         dataRevision &+= 1
         for project in historyLoads.keys {
             if let i = historyLoads[project]?.sessions.firstIndex(where: { $0.sessionID == sessionID }) {
                 historyLoads[project]?.sessions[i].waitingInput = false
+                historyLoads[project]?.sessions[i].humanParticipated = true
             }
             if let i = historyLoads[project]?.pinned.firstIndex(where: { $0.sessionID == sessionID }) {
                 historyLoads[project]?.pinned[i].waitingInput = false
+                historyLoads[project]?.pinned[i].humanParticipated = true
             }
         }
     }

@@ -18,13 +18,14 @@ export const SESSION_FILTERS: readonly { value: SessionFilter; label: string }[]
 
 /**
  * Unknown legacy origin stays visible; current-loop membership is positive
- * evidence. Watch runs live on their watch's timeline: only a pending question
- * or a follow-up flag brings one into the inbox, not having been answered.
+ * evidence. Watch runs live on their watch's timeline until the user engages:
+ * a pending question or a follow-up flag brings one into the inbox, and once
+ * answered or messaged it stays there as the user's own session.
  */
 export function isInboxSession(s: SessionSummary, loopOwned = false): boolean {
   if (s.waitingInput || s.followUp) return true;
-  if (s.origin === "watch") return false;
   if (s.humanParticipated || s.origin === "user") return true;
+  if (s.origin === "watch") return false;
   if (["work_loop", "memory_groom", "automation"].includes(s.origin ?? "")) return false;
   return !loopOwned;
 }
@@ -32,11 +33,11 @@ export function isInboxSession(s: SessionSummary, loopOwned = false): boolean {
 /**
  * Whether a row belongs in the default session list, like iOS's Recent: every
  * session, automatic work included (it is tagged, not hidden), except watch
- * runs, which live on their watch unless they ask or are flagged. Unread marks
- * and notifications still follow isInboxSession.
+ * runs the user has not engaged with, which live on their watch unless they
+ * ask or are flagged. Unread marks and notifications still follow isInboxSession.
  */
 export function isListedSession(s: SessionSummary): boolean {
-  return s.origin !== "watch" || s.waitingInput || s.followUp;
+  return s.origin !== "watch" || s.waitingInput || s.followUp || s.humanParticipated;
 }
 
 /** Pending questions stay visible within the selected session scope, even during search. */
@@ -55,7 +56,8 @@ export function filterSessions(
     switch (filter) {
       case "inbox": include = isListedSession(s); break;
       case "manual":
-        include = (s.mode === "chat" && s.origin === "user") || (s.mode === "work" && s.humanFollowUp);
+        include = (s.mode === "chat" && s.origin === "user") || (s.mode === "work" && s.humanFollowUp)
+          || (s.origin === "watch" && s.humanParticipated); // A watch run the user answered is theirs.
         if (!include) return false; // Neither an open row nor a pending question makes the session manual.
         break;
       case "unread": include = isInboxSession(s, loopIds.has(s.sessionId)) && unread(row); break;

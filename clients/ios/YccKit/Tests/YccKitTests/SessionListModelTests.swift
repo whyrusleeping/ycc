@@ -1303,10 +1303,11 @@ final class SessionListModelTests: XCTestCase {
         XCTAssertFalse(model.totalActivity.isEmpty)
     }
 
-    /// Watch runs live on their watch's timeline: only a pending question or
-    /// a follow-up flag lists one, in either scope; listed rows feed the
-    /// drawer badges, and a running unlisted run adds only live work.
-    func testWatchRunsAreListedOnlyWhileAskingOrFlagged() async {
+    /// Watch runs live on their watch's timeline until the user engages: a
+    /// pending question, a follow-up flag, or an answer lists one, in either
+    /// scope; listed rows feed the drawer badges, and a running unlisted run
+    /// adds only live work.
+    func testWatchRunsAreListedOnlyWhileAskingFlaggedOrAnswered() async {
         func watchRun(_ id: String, live: Bool = false, waiting: Bool = false, flagged: Bool = false,
                       answered: Bool = false) -> Ycc_V1_SessionSummary {
             var row = session(id: id, status: live ? "running" : "idle", live: live, waitingInput: waiting)
@@ -1327,16 +1328,17 @@ final class SessionListModelTests: XCTestCase {
         let model = SessionListModel(source: source)
         await model.refresh()
 
-        XCTAssertEqual(Set(model.sessions.map(\.sessionID)), ["chat", "parked", "flagged"])
+        XCTAssertEqual(Set(model.sessions.map(\.sessionID)), ["chat", "answered", "parked", "flagged"])
         model.selectedProject = "one"
-        XCTAssertEqual(Set(model.sessions.map(\.sessionID)), ["chat", "parked", "flagged"])
+        XCTAssertEqual(Set(model.sessions.map(\.sessionID)), ["chat", "answered", "parked", "flagged"])
         // The parked run asks; the running unlisted run still counts as live work.
         XCTAssertEqual(model.activity(forProject: "one"), ProjectActivity(active: 2, needsAnswer: 1))
         // Still reachable by id (from its watch).
         XCTAssertNotNil(model.session(sessionID: "run"))
 
+        // Answering makes the run the user's own: it stays listed.
         model.markAnswered(sessionID: "parked")
-        XCTAssertEqual(Set(model.sessions.map(\.sessionID)), ["chat", "flagged"])
+        XCTAssertEqual(Set(model.sessions.map(\.sessionID)), ["chat", "answered", "parked", "flagged"])
     }
 
     /// The live view lists exactly the in-flight sessions in the scope —

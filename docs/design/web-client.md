@@ -34,7 +34,8 @@ regions:
   by its short id) and linking to it; a held task reads as held, not actionable, and "Actionable
   only" leaves it out.
   Watch runs stay
-  out of the inbox unless they ask a question or are flagged; they are listed on their watch. History
+  out of the inbox unless they ask a question or are flagged; they are listed on their watch. A run
+  the user answered or messaged is theirs: inbox, Manual filter and unread marks. History
   pages a branch's commits (branch picker, including workstream branches) with session and task
   badges, and opens a commit's diff in the inspector;
 - a main pane showing the selected surface, typically a session transcript with its composer;
@@ -116,7 +117,8 @@ uses the daemon's shared per-session read marks (spec §18.6), so it agrees with
 change of browser or origin. Browser storage keeps only an optimistic copy that is re-pushed until
 the daemon reflects it.
 
-The default session inbox matches the iOS Recent list: every session except watch runs, with
+The default session inbox matches the iOS Recent list: every session except watch runs the user
+has not answered or messaged, with
 work-loop and other automatic sessions tagged rather than hidden. Only user-launched conversations,
 automatic sessions a human subsequently engaged with, and manually flagged follow-ups are personal:
 routine automatic memory grooming and work-loop sessions carry no personal unread markers, inbox

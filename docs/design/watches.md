@@ -97,7 +97,10 @@ were removed on 2026-11-26: the owner judged agent-managed watches not useful en
 now, while manual setup through the clients and daemon stays. Clients list each project's watches
 with latest status and next due time, link an active run to its live session, show the report
 timeline, and keep watch run sessions out of the main recent-session list (a running run still
-counts as live work and appears, marked as a watch run, in the clients' live/Active views).
+counts as live work and appears, marked as a watch run, in the clients' live/Active views). A run
+that asks or is flagged is listed while that lasts; once the user answers or messages it, it is
+treated as the user's own session and stays listed with their hand-started ones (owner decision,
+2026-12-01).
 
 A watch is independent monitoring, not a continuation of the session that created it. When work
 needs follow-up in that session, a tracked background job and `wait` keep completion and subsequent

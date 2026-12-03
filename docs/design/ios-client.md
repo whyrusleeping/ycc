@@ -136,7 +136,8 @@ their session so Back returns to the watch. A sheet like the web editor creates 
 list's + or empty state, then its screen opens) or edits its definition (the watch's Edit, or a
 row's context menu), with the name fixed once created. Watch runs stay out of the session lists
 and drawer badges unless they ask a
-question or are flagged, so a run drops back out once answered; a running one still counts as a
+question or are flagged; once the user answers or messages one it stays listed as their own
+session. A running unlisted run still counts as a
 live square and shows in the live view.
 
 A project's overflow menu also opens **History** (`ListCommits`): one local branch's commits,
