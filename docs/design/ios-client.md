@@ -322,9 +322,12 @@ empty placeholder restores the sidebar automatically. The sidebar marks the row 
 even after drilling into a session from another detail screen.
 
 In landscape the inner display's toolbar buttons and status items form a rail down the trailing
-edge. New chat moves there from the sidebar's toolbar, as the rail's bottom-bar item in its lower
-corner, so it is under the right hand and stays available while the sidebar is hidden; in portrait
-it stays in the sidebar's toolbar. A session's input bar keeps to the content width, beside it.
+edge. New chat moves there from the sidebar's toolbar, as its own button just below the open
+screen's (`.primaryAction` after a fixed spacer, which sorts after their `.topBarTrailing` items),
+so it is under the right hand and stays available while the sidebar is hidden; in portrait it stays
+in the sidebar's toolbar. A window wider than tall without the rail (the inner display upright,
+shared with another app above) gets the same button just right of the open screen's. A session's
+input bar keeps to the content width, beside the rail.
 
 The detail column is the same navigation stack in both layouts, and the sidebar is added beside it,
 so folding and unfolding keep the open screen with its scroll position and composer draft. Opened

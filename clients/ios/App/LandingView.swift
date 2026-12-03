@@ -168,10 +168,11 @@ struct LandingView: View {
         twoPane && sidebarVisible
     }
 
-    /// In the two-pane layout in landscape, New chat sits at the bottom of the
-    /// detail column's trailing rail: within the right hand's reach, and on
-    /// screen while the sidebar is hidden. In portrait the detail bar is the
-    /// title's, so New chat stays in the sidebar's bar.
+    /// In a two-pane layout wider than tall, New chat sits in the detail
+    /// column's bar after the open screen's buttons (the trailing rail in
+    /// landscape): within the right hand's reach, and on screen while the
+    /// sidebar is hidden. In portrait the detail bar is the title's, so New
+    /// chat stays in the sidebar's bar.
     private var newChatInRail: Bool {
         twoPane && !isPortrait
     }
@@ -645,12 +646,18 @@ struct LandingView: View {
         .environment(\.fileNavigator, FileNavigator { router.path.append(.file($0)) })
     }
 
-    /// New chat at the foot of the trailing rail (see ``newChatInRail``), the
-    /// bottom bar's place there, apart from the open screen's buttons at the top.
+    /// New chat at the end of the detail bar's trailing buttons (see
+    /// ``newChatInRail``), a fixed gap after the open screen's: under them in
+    /// the landscape rail, beside them in a horizontal bar. `.primaryAction`,
+    /// not `.topBarTrailing`: this outer toolbar's trailing items would come
+    /// before the screen's own.
     @ToolbarContentBuilder
     private var railNewChat: some ToolbarContent {
         if newChatInRail {
-            ToolbarItem(placement: .bottomBar) {
+            if #available(iOS 26.0, *) {
+                ToolbarSpacer(.fixed, placement: .primaryAction)
+            }
+            ToolbarItem(placement: .primaryAction) {
                 Button { beginNewSession() } label: {
                     Label("New chat", systemImage: "square.and.pencil")
                 }
