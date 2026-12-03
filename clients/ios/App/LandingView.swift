@@ -151,7 +151,7 @@ struct LandingView: View {
             }
         }
         .environment(router)
-        .onGeometryChange(for: Bool.self) { $0.size.height > $0.size.width } action: { isPortrait = $0 }
+        .onGeometryChange(for: Bool.self) { $0.isPortrait } action: { isPortrait = $0 }
         .keyActions(.shell, keyboardActions)
     }
 

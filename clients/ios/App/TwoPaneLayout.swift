@@ -32,6 +32,8 @@ struct TwoPaneLayout<Sidebar: View, Detail: View>: View {
 
     @Environment(\.displayScale) private var displayScale
     @State private var size: CGSize = .zero
+    /// Keyboard-independent; see `GeometryProxy.isPortrait`.
+    @State private var isPortrait = false
     /// Live translation of an in-flight edge swipe opening the sidebar.
     @State private var dragX: CGFloat = 0
 
@@ -61,7 +63,7 @@ struct TwoPaneLayout<Sidebar: View, Detail: View>: View {
     /// column has no side rail and shares its narrow top bar with the system
     /// status items, so secondary detail toolbar items fold into overflow.
     private var compactDetailBar: Bool {
-        showsSidebar && size.height > size.width
+        showsSidebar && isPortrait
     }
 
     private var edgeSwipeEnabled: Bool {
@@ -109,6 +111,7 @@ struct TwoPaneLayout<Sidebar: View, Detail: View>: View {
         .simultaneousGesture(edgeCloseDrag,
                              including: edgeSwipeCloseEnabled ? .all : .subviews)
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+        .onGeometryChange(for: Bool.self) { $0.isPortrait } action: { isPortrait = $0 }
         .modifier(BookFoldReader(fold: $bookFold, enabled: showsSidebar))
         .animation(.snappy, value: bookFold)
     }
@@ -176,6 +179,17 @@ extension EnvironmentValues {
     var isCompactDetailBar: Bool {
         get { self[CompactDetailBarKey.self] }
         set { self[CompactDetailBarKey.self] = newValue }
+    }
+}
+
+extension GeometryProxy {
+    /// Whether the view's full extent, safe-area insets included, is taller
+    /// than wide. The insets count because a raised keyboard shrinks the
+    /// laid-out height: the Duo's inner display in portrait (669 x 951 pt)
+    /// would read as landscape while typing.
+    var isPortrait: Bool {
+        let insets = safeAreaInsets
+        return size.height + insets.top + insets.bottom > size.width + insets.leading + insets.trailing
     }
 }
 
