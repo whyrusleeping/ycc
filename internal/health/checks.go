@@ -114,26 +114,8 @@ func subscriptionTargets(reg *config.Registry) []Target {
 }
 
 func subscriptionCheck(reg *config.Registry, id string) Check {
-	login := "Run `ycc login anthropic --account " + id + "` on the daemon host, or reconnect it in Settings."
-	if id == anthropicauth.DefaultAccountID {
-		login = "Run `ycc login anthropic` on the daemon host, or reconnect it in Settings."
-	}
-	acct, ok := reg.GetSubscriptionAccount("anthropic", id)
-	switch {
-	case !ok:
-		return Check{Status: StatusPending}
-	case acct.Disabled:
-		return Check{Status: StatusOff, Detail: "Disabled; sessions do not use it."}
-	case !acct.HasCreds:
-		return Check{Status: StatusFail, Detail: "Not logged in.", Remedy: login}
-	}
-	if creds, ok := anthropicauth.LoadAccount(id); ok {
-		switch {
-		case creds.FlowVersion < anthropicauth.FlowVersion:
-			return Check{Status: StatusFail, Detail: "The stored login predates Anthropic's current subscription sign-in.", Remedy: login}
-		case creds.Expired(time.Now()) && creds.RefreshToken == "":
-			return Check{Status: StatusFail, Detail: "The access token expired and no refresh token is stored.", Remedy: login}
-		}
+	if c, bad := subscriptionLoginCheck(reg, id); bad {
+		return c
 	}
 	usage := ""
 	if svc := reg.SubscriptionUsage(); svc != nil {
@@ -148,17 +130,73 @@ func subscriptionCheck(reg *config.Registry, id string) Check {
 		}
 	}
 	st := reg.SubscriptionAccountStatus("anthropic", id)
+	// A limited account is routine while another account takes its sessions;
+	// it needs attention only once none can.
+	limited := func(why string) Check {
+		if otherSubscriptionAvailable(reg, id) {
+			return Check{Status: StatusOK, Detail: why + "; sessions use other accounts." + usage}
+		}
+		return Check{Status: StatusWarn, Detail: why + "; no other account is available." + usage}
+	}
 	switch st.State {
 	case subpool.StateAuthFailed:
-		return Check{Status: StatusFail, Detail: "Authentication failed; sessions use other accounts.", Remedy: login}
+		return Check{Status: StatusFail, Detail: "Authentication failed; sessions use other accounts.", Remedy: subscriptionLoginRemedy(id)}
 	case subpool.StateCooldown:
-		return Check{Status: StatusWarn, Detail: "Rate limited until " + st.CooldownUntil.Local().Format("Jan 2 15:04") + "; sessions use other accounts." + usage}
+		return limited("Rate limited until " + st.CooldownUntil.Local().Format("Jan 2 15:04"))
 	case subpool.StateHardLimit:
-		return Check{Status: StatusWarn, Detail: "At its hard usage limit; sessions use other accounts." + usage}
+		return limited("At its hard usage limit")
 	case subpool.StateSoftLimit:
 		return Check{Status: StatusOK, Detail: "At its soft usage limit; new sessions use other accounts." + usage}
 	}
 	return Check{Status: StatusOK, Detail: fmt.Sprintf("Available; in use by %d agent(s).%s", st.ActiveLeases, usage)}
+}
+
+func subscriptionLoginRemedy(id string) string {
+	if id == anthropicauth.DefaultAccountID {
+		return "Run `ycc login anthropic` on the daemon host, or reconnect it in Settings."
+	}
+	return "Run `ycc login anthropic --account " + id + "` on the daemon host, or reconnect it in Settings."
+}
+
+// subscriptionLoginCheck reports why account id cannot be used at all
+// (unknown, disabled, or without a usable login), if it cannot.
+func subscriptionLoginCheck(reg *config.Registry, id string) (Check, bool) {
+	acct, ok := reg.GetSubscriptionAccount("anthropic", id)
+	switch {
+	case !ok:
+		return Check{Status: StatusPending}, true
+	case acct.Disabled:
+		return Check{Status: StatusOff, Detail: "Disabled; sessions do not use it."}, true
+	case !acct.HasCreds:
+		return Check{Status: StatusFail, Detail: "Not logged in.", Remedy: subscriptionLoginRemedy(id)}, true
+	}
+	if creds, ok := anthropicauth.LoadAccount(id); ok {
+		switch {
+		case creds.FlowVersion < anthropicauth.FlowVersion:
+			return Check{Status: StatusFail, Detail: "The stored login predates Anthropic's current subscription sign-in.", Remedy: subscriptionLoginRemedy(id)}, true
+		case creds.Expired(time.Now()) && creds.RefreshToken == "":
+			return Check{Status: StatusFail, Detail: "The access token expired and no refresh token is stored.", Remedy: subscriptionLoginRemedy(id)}, true
+		}
+	}
+	return Check{}, false
+}
+
+// otherSubscriptionAvailable reports whether a Claude subscription account
+// other than id can take new sessions.
+func otherSubscriptionAvailable(reg *config.Registry, id string) bool {
+	for _, a := range reg.SubscriptionAccounts("anthropic") {
+		if a.ID == id {
+			continue
+		}
+		if _, bad := subscriptionLoginCheck(reg, a.ID); bad {
+			continue
+		}
+		switch reg.SubscriptionAccountStatus("anthropic", a.ID).State {
+		case subpool.StateActive, subpool.StateSoftLimit:
+			return true
+		}
+	}
+	return false
 }
 
 // oauthLoginProvider maps a model backend to the name accepted by ycc login.

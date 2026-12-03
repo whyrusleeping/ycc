@@ -73,7 +73,7 @@ func TestSubscriptionAccountChecks(t *testing.T) {
 	login("b", 0)
 	login("c", anthropicauth.FlowVersion)
 	reg.SubscriptionPool().RecordRateLimit("anthropic", "c", time.Now().Add(time.Hour))
-	want := map[string]Status{"sub:anthropic:a": StatusOK, "sub:anthropic:b": StatusFail, "sub:anthropic:c": StatusWarn}
+	want := map[string]Status{"sub:anthropic:a": StatusOK, "sub:anthropic:b": StatusFail, "sub:anthropic:c": StatusOK}
 	targets := subscriptionTargets(reg)
 	if len(targets) != len(want) {
 		t.Fatalf("targets = %+v", targets)
@@ -82,6 +82,11 @@ func TestSubscriptionAccountChecks(t *testing.T) {
 		if c := target.Run(context.Background()); c.Status != want[target.ID] {
 			t.Errorf("%s: %+v, want %s", target.ID, c, want[target.ID])
 		}
+	}
+	// A limited account alerts only once no other account can take sessions.
+	reg.SubscriptionPool().RecordRateLimit("anthropic", "a", time.Now().Add(time.Hour))
+	if c := subscriptionCheck(reg, "c"); c.Status != StatusWarn || !strings.Contains(c.Detail, "no other account") {
+		t.Errorf("all limited: %+v", c)
 	}
 }
 

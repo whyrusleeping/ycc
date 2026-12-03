@@ -1667,6 +1667,9 @@ Checks are:
   or local. A model billed per request is probed only when a role, preset, or review tier uses it.
   A model whose credential is absent on the daemon host (no API key, or no stored subscription
   login) fails as "not set up" without a probe.
+- **Claude subscription accounts**, every minute, when there are several or one is unhealthy: login
+  and routing state, with no provider request. A broken login fails. A rate-limited or hard-limited
+  account is `ok` while another account can take its sessions, and warns only once none can.
 - **Exa**, every six hours: one minimal contents request (the cheapest endpoint). A missing key is
   reported as `off`, not as an alert.
 - **Disk**, every five minutes: free space on each filesystem holding daemon state or a registered
