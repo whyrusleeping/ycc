@@ -96,7 +96,8 @@ struct GlobalSettingsView: View {
                 ModelEditorView(
                     settings: model,
                     sourceName: target.sourceName,
-                    duplicatesSource: target.duplicate)
+                    duplicatesSource: target.duplicate,
+                    isModal: true)
             }
             .trackedView("model_editor")
         }
@@ -334,8 +335,14 @@ private struct ModelEditorView: View {
     let settings: GlobalSettingsModel
     let sourceName: String?
     let duplicatesSource: Bool
+    /// Presented as a sheet: it shows Cancel. Pushed, the back button leaves,
+    /// and Cancel only replaces it to confirm discarding unsaved edits.
+    let isModal: Bool
 
     @State private var isLoading = false
+    /// The draft as loaded from the daemon; nil until a source model loads.
+    @State private var loadedDraft: ModelEditorDraft?
+    @State private var confirmDiscard = false
     @State private var name = ""
     @State private var isEnabled = true
     @State private var backend = "anthropic"
@@ -358,10 +365,14 @@ private struct ModelEditorView: View {
     @State private var discovery: Ycc_V1_DiscoverModelsResponse?
     @State private var modelTestTask: Task<Void, Never>?
 
-    init(settings: GlobalSettingsModel, sourceName: String? = nil, duplicatesSource: Bool = false) {
+    init(
+        settings: GlobalSettingsModel, sourceName: String? = nil,
+        duplicatesSource: Bool = false, isModal: Bool = false
+    ) {
         self.settings = settings
         self.sourceName = sourceName
         self.duplicatesSource = duplicatesSource
+        self.isModal = isModal
     }
 
     var body: some View {
@@ -513,14 +524,27 @@ private struct ModelEditorView: View {
         }
         .navigationTitle(editorTitle)
         .navigationBarTitleDisplayMode(.inline)
+        // Pushed with unsaved edits, leaving asks first; hiding the back
+        // button also turns off the swipe-back gesture.
+        .navigationBarBackButtonHidden(!isModal && isDirty)
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            if isModal {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            } else if isDirty {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { confirmDiscard = true }
+                }
+            }
             ToolbarItem(placement: .confirmationAction) {
                 Button("Save") { Task { await save() } }
                     .disabled(!canSubmit || settings.isApplying || settings.isTestingModel || isLoading)
             }
         }
         .overlay { if isLoading { ProgressView() } }
+        .confirmationDialog("Discard unsaved changes?", isPresented: $confirmDiscard, titleVisibility: .visible) {
+            Button("Discard Changes", role: .destructive) { dismiss() }
+            Button("Keep Editing", role: .cancel) {}
+        }
         .task {
             settings.clearModelTestResult()
             await loadSource()
@@ -597,6 +621,7 @@ private struct ModelEditorView: View {
     }
 
     private var canSubmit: Bool { draft.canSubmit }
+    private var isDirty: Bool { loadedDraft.map { $0 != draft } ?? false }
     private var probeFingerprint: String { draft.probeFingerprint }
 
     private var editorTitle: String {
@@ -635,6 +660,7 @@ private struct ModelEditorView: View {
         if config.hasPriceOutput { priceOutput = String(config.priceOutput) }
         if config.hasPriceCacheRead { priceCacheRead = String(config.priceCacheRead) }
         if config.hasPriceCacheWrite { priceCacheWrite = String(config.priceCacheWrite) }
+        loadedDraft = draft
     }
 
     private func draftConfig() -> Ycc_V1_ModelConfig {
