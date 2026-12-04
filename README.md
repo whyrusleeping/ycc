@@ -144,6 +144,8 @@ cd clients/ios && xcodegen generate
 
 Open `Ycc.xcodeproj` in Xcode, pick your signing team, and install it on your phone. On first launch, enter your daemon URL and `YCC_TOKEN` (stored in Keychain).
 
+To ship builds to your phone through TestFlight instead, run `clients/ios/testflight.sh` from any machine that can `ssh` to a Mac with Xcode and XcodeGen. It copies the committed `clients/ios` (HEAD) to the Mac, archives it with automatic signing through an App Store Connect API key (Admin role), and uploads it; Xcode raises the build number past the last upload. The script header lists its settings (team ID, API key ID and issuer ID, build host), which it reads from the environment or `~/.config/ycc/testflight.env`. Before the first upload, create the app in App Store Connect for the bundle ID in `clients/ios/project.yml`, and add yourself as an internal tester. Raise `MARKETING_VERSION` there for a new version.
+
 ## Configuration
 
 `ycc` loads the first config file it finds: `./ycc.toml` in the workspace, `~/.config/ycc/ycc.toml`, or `--config <path>`. `ycc login` writes model entries automatically, and most settings can also be edited from the web or iOS **Settings** screen.

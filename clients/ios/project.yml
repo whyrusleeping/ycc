@@ -28,7 +28,14 @@ targets:
     platform: iOS
     deploymentTarget: "17.0"
     sources:
-      - App
+      - path: App
+        excludes:
+          - PrivacyInfo.xcprivacy
+      # Listed on its own so it is a resource whatever XcodeGen's default for
+      # .xcprivacy. App Store Connect requires the required-reason API
+      # declarations in it (UserDefaults, systemUptime).
+      - path: App/PrivacyInfo.xcprivacy
+        buildPhase: resources
     dependencies:
       - package: YccKit
         product: YccKit
@@ -49,16 +56,24 @@ targets:
         # errSecMissingEntitlement (-34018) — the "KeychainError error 0" bug.
         # Ad-hoc "Sign to Run Locally" (identity "-") needs no team/account, so
         # CI/agent simulator builds stay simple while getting a keychain-capable
-        # app.
+        # app. Device builds (Xcode, testflight.sh) keep the default Apple
+        # Development identity and sign with a real team.
         CODE_SIGNING_ALLOWED: YES
-        CODE_SIGN_IDENTITY: "-"
+        "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
         CODE_SIGN_STYLE: Automatic
+        # Raise MARKETING_VERSION for a new TestFlight version; the upload sets
+        # the build number past the last uploaded one (testflight.sh).
         MARKETING_VERSION: "0.1.0"
         CURRENT_PROJECT_VERSION: "1"
     info:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: ycc
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # Only standard HTTPS/TLS (URLSession), which is exempt; without this
+        # key every TestFlight build waits on the export-compliance question.
+        ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
         # Custom URL scheme for deep links (task 0186): ycc://session/<id> and
         # ycc://project/<name>. ntfy notifications set a Click header of
@@ -92,7 +107,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: dev.ycc.YccAppTests
         GENERATE_INFOPLIST_FILE: YES
         CODE_SIGNING_ALLOWED: YES
-        CODE_SIGN_IDENTITY: "-"
+        "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
         CODE_SIGN_STYLE: Automatic
 
 schemes:
