@@ -46,14 +46,20 @@ YCC_TOKEN=<token> ycc daemon --web --addr 127.0.0.1:8791
 2. The sidebar shows the Recent feed across all projects: a "Needs answer" section first when a
    session is waiting, then most recent first, each row with project and task ids, the age (or a
    running, background, paused, or error state) right-aligned, and a two-line title; a waiting row
-   has a bell and an unread row a dot in its gutter. "Load older sessions" pages
-   further back. The scope chips (All, then each project with its live squares and waiting or
-   unread count) scope the list to one project and back; clicking the selected chip again lists
-   only its active sessions, and once more restores the list. A project with no sessions offers
+   has a bell and an unread row an accent square in its gutter. "Load older sessions" pages
+   further back. The Sessions page (`/`) and a project's page (`/p/<project>`) list the same rows
+   under the same lowercase section headings, adding a mode other than chat to the mono line. The
+   scope chips (All, then each project with its live squares and waiting or unread count) scope the
+   list to one project and back; clicking the selected chip again lists only its active sessions,
+   and once more restores the list. With a project chip selected, opening another project's session
+   selects that project's chip; choosing a chip while the session is open keeps the session and the
+   chosen chip; with All selected, opening a session keeps All. A project with no sessions offers
    "Start a session".
-3. Open the live session. User and model turns are prominent; tool, reasoning, review, and
-   system detail fold; a question and its answer render as one exchange. Model or tool text that
-   contains markup (for example `<b>x</b>` or `<script>`) displays literally.
+3. Open the live session. User and model turns are prominent: a user turn is a right-aligned
+   bubble with its time and delivery state (Delivered, or Queued for a steer) in a caption under
+   it, and Fork from here appears there on hover. Tool, Thinking, review, and system detail fold;
+   a question and its answer render as one exchange. Model or tool text that contains markup
+   (for example `<b>x</b>` or `<script>`) displays literally.
 4. While output streams, the live tail updates in place and is replaced by the durable turn.
    Scroll up: new output does not move the viewport and a "Jump to latest" pill appears; it
    returns to the live edge. Scroll to the top of a long session: earlier rows load without the
@@ -61,8 +67,9 @@ YCC_TOKEN=<token> ycc daemon --web --addr 127.0.0.1:8791
 5. Expand an abbreviated row ("Show full text" or a folded tool row) and open a row in the
    inspector; the inspector resizes by dragging its edge and closes with ×. Open Working changes
    and, on a review row, View working changes.
-6. Send a multiline message (Shift+Enter for a newline, Enter to send). It shows as sending/sent,
-   then as the durable turn (queued until delivered while the agent is mid-turn).
+6. Send a multiline message (Shift+Enter for a newline, Enter to send). Its bubble's caption reads
+   Sending… then Sent, then the durable turn's Delivered (Queued until delivered while the agent is
+   mid-turn).
 7. Answer a single question with an option, and a batch question with a mix of options and free
    text; the panel dismisses only when the session reports the question closed. Ask another
    question and answer it from the second client; the browser panel dismisses.
@@ -76,9 +83,12 @@ YCC_TOKEN=<token> ycc daemon --web --addr 127.0.0.1:8791
     it in place (history stays, a "Session reopened" row appears, controls return, and the reply
     streams) with no separate resume step.
 11. From the unscoped Recent feed, New session asks "Which project?" with the last-viewed project
-    first; from a scoped project it preselects that project. Mode cards show descriptions; a
-    suggestion card adopts its mode and seeds the prompt (changing the mode drops the preset). Work
-    mode starts with an empty prompt; other modes need text or a picture. Pick a non-default model,
+    first; from a scoped project it preselects that project. Chips above the prompt show the
+    project, Workstream, Plan only (chat only), the model and thinking level, and a more-options
+    chip; toggles read as pressed when on. The more-options panel shows mode cards with
+    descriptions and subagent models, and the chip names a mode other than chat. A suggestion card
+    adopts its mode and seeds the prompt (changing the mode drops the preset). Work mode starts with
+    an empty prompt; other modes need text or a picture. Pick a non-default model in its chip,
     attach a picture by paperclip, paste, and drag-and-drop (thumbnails, sizes, ×), and start with
     Enter: the browser opens the live session, the picture shows as a transcript thumbnail that
     opens full size in the inspector, the header shows the chosen model, and the session is already
@@ -86,7 +96,7 @@ YCC_TOKEN=<token> ycc daemon --web --addr 127.0.0.1:8791
     GIF shows the daemon's error without creating a session; an oversized PNG/JPEG is downscaled
     before sending.
 12. In a live session, paste or drop a picture into the composer and send it. Open Settings: change
-    the reasoning level (a "Thinking … → level" row appears and the level stays selected), switch the
+    the thinking level (a "Thinking … → level" row appears and the level stays selected), switch the
     coordinator model (a "Roles: …" row appears and the header model changes), and check the context
     tokens, Roll over context, and the per-model usage table. Settings on a non-live session are
     read-only.
@@ -130,8 +140,9 @@ YCC_TOKEN=<token> ycc daemon --web --addr 127.0.0.1:8791
 20. Task detail. The pane shows status, priority, actionable/blocked state, dependencies as links
     (with their titles and statuses), spec refs, dates, the file path (Copy), sessions focused on
     the task, the markdown body with raw HTML shown literally, and the work log as its own
-    section. Dependency links and a relative link to a sibling task file open that task. Reload on
-    a task URL returns to it.
+    section. "Start work on this task" ("Continue work on this task" in review) is a full-width
+    primary button between the metadata and the body. Dependency links and a relative link to a
+    sibling task file open that task. Reload on a task URL returns to it.
 21. Status changes. Promote a proposed task from its table row and another from the detail pane
     ("Promote to todo"), and change a status with the status menu while a session in the same
     project is running: nothing waits on the session, and `ycc task show <id> --project <p>` shows
@@ -229,7 +240,7 @@ YCC_TOKEN=<token> ycc daemon --web --addr 127.0.0.1:8791
     account's unavailable/stale state), and the spend-guard caps. The projects page, the
     scope chips, and a session's Settings panel ("Full usage →") lead here.
 35. Settings (`/settings`). Default roles (coordinator, implementer, reviewers — the last reviewer
-    can't be unchecked), default reasoning per role, and the work implementation apply at once
+    can't be unchecked), default thinking per role, and the work implementation apply at once
     (`ListModels` reflects them). Models: add one (a key_env that looks like a key, or isn't a
     variable name, is refused — the form has no secret field), Discover models against the
     provider and pick one, Test connection on the unsaved draft (success, and a clear failure for
@@ -267,10 +278,10 @@ YCC_TOKEN=<token> ycc daemon --web --addr 127.0.0.1:8791
     N, L, Tab) are untouched. A toast raised repeatedly shows once with a "×N" count.
 39. Unread. A fresh browser profile shows the daemon's shared unread state, not an all-read
     baseline. Send input to a
-    session from the CLI or iOS: once it finishes, its row gets a blue dot and bold title, the
+    session from the CLI or iOS: once it finishes, its row gets an accent square and bold title, the
     project switcher option counts it ("alpha · 1 waiting · 1 unread"), and the sidebar and Recent
     page offer Mark read / Mark all read. A running session never shows unread. Reload: still
-    unread. Clicking the dot marks it read without opening it; opening a session marks it read up
+    unread. Clicking the square marks it read without opening it; opening a session marks it read up
     to what was shown (and keeps it read while it is open and the tab is visible). Cross-client:
     open the unread session on iOS (or mark it read there). After the next sidebar refresh it is
     read here too, and the reverse also holds.

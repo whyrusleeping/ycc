@@ -21,12 +21,10 @@ import {
   displayProject,
   displayTitle,
   formatSessionDuration,
-  lifecycleLabel,
   lifecycleTone,
   metadataItems,
   needsAnswer,
   onlyFollowUp,
-  relativeTime,
   sections,
   sessionDurationMs,
   taskChipLabels,
@@ -42,108 +40,6 @@ function useNow(intervalMs = 30_000): number {
     return () => clearInterval(t);
   }, [intervalMs]);
   return now;
-}
-
-export function SessionRowView({
-  row,
-  showProject,
-  active,
-  now,
-  variant,
-  loopOwned = false,
-  unread = false,
-  onMarkRead,
-  onToggleFollowUp,
-  followUpPending = false,
-}: {
-  row: FeedRow;
-  showProject: boolean;
-  active: boolean;
-  now: number;
-  variant: "sidebar" | "page";
-  /** Started by a work loop (marked like iOS's "via loop"). */
-  loopOwned?: boolean;
-  /** Agent activity this browser hasn't shown yet. */
-  unread?: boolean;
-  onMarkRead?: () => void;
-  onToggleFollowUp: () => void;
-  followUpPending?: boolean;
-}) {
-  const s = row.session;
-  if (variant === "sidebar") {
-    return (
-      <SidebarRow
-        row={row}
-        showProject={showProject}
-        active={active}
-        now={now}
-        loopOwned={loopOwned}
-        unread={unread}
-        onMarkRead={onMarkRead}
-        onToggleFollowUp={onToggleFollowUp}
-        followUpPending={followUpPending}
-      />
-    );
-  }
-  const lifecycle = lifecycleLabel(s);
-  const project = displayProject(row);
-  const chips = taskChipLabels(s);
-  const when = relativeTime(s.lastActivity || s.startedAt, now);
-  const ids = taskIds(s);
-  // The row is one stretched link (its ::after covers the row) so the focus
-  // task chips can be links of their own without nesting anchors.
-  return (
-    <div className={`session-row variant-${variant}${active ? " active" : ""}${needsAnswer(s) ? " needs" : ""}${unread ? " unread" : ""}${lifecycleTone(s) === "running" ? " running" : ""}`}>
-      <div className="session-row-title">
-        {unread && (
-          <button
-            type="button"
-            className="unread-dot"
-            title="New agent activity — click to mark read"
-            aria-label={`Unread: mark ${displayTitle(s)} read`}
-            data-track="sessions.mark_read"
-            onClick={onMarkRead}
-          />
-        )}
-        <FollowUpFlag s={s} pending={followUpPending} onToggle={onToggleFollowUp} />
-        <Link
-          to={paths.session(row.project, s.sessionId)}
-          className="session-row-link title-text"
-          title={displayTitle(s)}
-          data-track="sessions.open"
-          aria-current={active ? "page" : undefined}
-        >
-          {displayTitle(s)}
-        </Link>
-      </div>
-      <div className="session-row-meta">
-        {lifecycle && <span className={`badge badge-${lifecycleTone(s)}`}>{lifecycle}</span>}
-        {loopOwned && (
-          <span className="tag loop-tag" title="Started by the work loop">
-            loop
-          </span>
-        )}
-        {s.origin === "watch" && (
-          <span className="tag loop-tag" title="A watch run (listed while it works or asks)">
-            watch
-          </span>
-        )}
-        <WorkstreamMark row={row} className="row-ws" />
-        {showProject && project && <span className="project">{project}</span>}
-        {chips.map((c) =>
-          ids.includes(c) ? (
-            <TaskPreviewLink key={c} project={row.project} id={c} className="chip task-chip" title={`Open task ${c}`} data-track="sessions.task_chip" />
-          ) : (
-            <span key={c} className="chip" title={ids.slice(2).join(", ")}>
-              {c}
-            </span>
-          ),
-        )}
-        {variant === "page" && metadataItems(s).map((m) => <span key={m}>{m}</span>)}
-        {isWorking(s) ? <RunTime s={s} now={now} /> : when && <span className="when">{when}</span>}
-      </div>
-    </div>
-  );
 }
 
 /** Work in flight, whose row shows how long it has run rather than "now". */
@@ -198,37 +94,43 @@ function FollowUpFlag({ s, pending, onToggle }: { s: SessionSummary; pending: bo
 }
 
 /**
- * A sidebar row, laid out like the iOS inbox so a column of them scans:
+ * A session row (sidebar and page lists alike), laid out like the iOS inbox
+ * so a column of them scans:
  *
  *     ▪ project · 0431 0432              ⚑ 13m
  *       Title of the session, wrapping to at
  *       most two lines
  *
  * The gutter holds the one attention mark (needs-answer bell, else the unread
- * dot), the where/when line is quiet mono with the age (or a running/error
+ * square), the where/when line is quiet mono with the age (or a running/error
  * state) right-aligned, and a row with nothing to say about where moves its
- * age onto the title line.
+ * age onto the title line. The page list adds the session's mode to the
+ * where line.
  */
-function SidebarRow({
+export function SessionRowView({
   row,
   showProject,
   active,
   now,
-  loopOwned,
-  unread,
+  variant,
+  loopOwned = false,
+  unread = false,
   onMarkRead,
   onToggleFollowUp,
-  followUpPending,
+  followUpPending = false,
 }: {
   row: FeedRow;
   showProject: boolean;
   active: boolean;
   now: number;
-  loopOwned: boolean;
-  unread: boolean;
+  variant: "sidebar" | "page";
+  /** Started by a work loop (marked like iOS's "via loop"). */
+  loopOwned?: boolean;
+  /** Agent activity this browser hasn't shown yet. */
+  unread?: boolean;
   onMarkRead?: () => void;
   onToggleFollowUp: () => void;
-  followUpPending: boolean;
+  followUpPending?: boolean;
 }) {
   const s = row.session;
   const project = showProject ? displayProject(row) : "";
@@ -238,7 +140,8 @@ function SidebarRow({
   const age = compactAge(s.lastActivity || s.startedAt, now);
   const asks = needsAnswer(s);
   const watchRun = s.origin === "watch";
-  const hasLead = !!project || chips.length > 0 || loopOwned || watchRun || !!s.workstreamId || !!s.forkedFrom;
+  const modes = variant === "page" ? metadataItems(s) : [];
+  const hasLead = !!project || chips.length > 0 || modes.length > 0 || loopOwned || watchRun || !!s.workstreamId || !!s.forkedFrom;
   const trail = (
     <span className="row-trail">
       <FollowUpFlag s={s} pending={followUpPending} onToggle={onToggleFollowUp} />
@@ -254,7 +157,7 @@ function SidebarRow({
   );
   return (
     <div
-      className={`session-row variant-sidebar${active ? " active" : ""}${asks ? " needs" : ""}${unread ? " unread" : ""}${state?.tone === "running" ? " running" : ""}`}
+      className={`session-row variant-${variant}${active ? " active" : ""}${asks ? " needs" : ""}${unread ? " unread" : ""}${state?.tone === "running" ? " running" : ""}`}
     >
       <span className="row-gutter">
         {asks ? (
@@ -289,6 +192,11 @@ function SidebarRow({
                   </span>
                 ),
               )}
+              {modes.map((m) => (
+                <span key={m} className="row-loop">
+                  {m}
+                </span>
+              ))}
               {loopOwned && <span className="row-loop" title="Started by the work loop">loop</span>}
               {watchRun && <span className="row-loop" title="A watch run (listed while it works or asks)">watch</span>}
               {s.forkedFrom && (
@@ -356,7 +264,10 @@ function MessageResults({ scope, query, now }: { scope: string | null; query: st
   const hits = resp?.hits.filter((h) => h.session) ?? [];
   return (
     <section className="session-section message-results" aria-busy={search.pending}>
-      <h3 className="section-title">{project ? `Messages in ${project}` : "Messages"}</h3>
+      <h3 className="section-title">
+        <span className="row-gutter" aria-hidden="true" />
+        {project ? `Messages in ${project}` : "Messages"}
+      </h3>
       {project === null ? (
         <p className="muted pad small">Open a project to search its messages.</p>
       ) : (
@@ -384,21 +295,33 @@ function MessageResults({ scope, query, now }: { scope: string | null; query: st
 
 function MessageHitRow({ project, hit, now }: { project: string; hit: SessionSearchHit; now: number }) {
   const s = hit.session!;
-  const when = relativeTime(hit.timestamp || s.lastActivity || s.startedAt, now);
+  const at = hit.timestamp || s.lastActivity || s.startedAt;
+  const age = compactAge(at, now);
   return (
     <div className="session-row variant-page message-hit">
-      <div className="session-row-title">
-        <Link to={hitPath(project, hit)} className="session-row-link title-text" title={displayTitle(s)} data-track="sessions.search_hit">
-          {displayTitle(s)}
-        </Link>
-      </div>
-      <div className="message-hit-snippet">
-        <span className="hit-kind">{hitKindLabel(hit.kind)}</span>
-        <Snippet spans={hit.snippet} />
-      </div>
-      <div className="session-row-meta">
-        {hit.matchCount > 1 && <span>{hit.matchCount} matching messages</span>}
-        {when && <span className="when">{when}</span>}
+      <span className="row-gutter" />
+      <div className="row-main">
+        <div className="row-head">
+          <span className="row-where">
+            <span>{hitKindLabel(hit.kind).toLowerCase()}</span>
+            {hit.matchCount > 1 && <span>{hit.matchCount} matching messages</span>}
+          </span>
+          {age && (
+            <span className="row-trail">
+              <span className="when" title={new Date(at).toLocaleString()}>
+                {age}
+              </span>
+            </span>
+          )}
+        </div>
+        <div className="row-title">
+          <Link to={hitPath(project, hit)} className="session-row-link title-text" title={displayTitle(s)} data-track="sessions.search_hit">
+            {displayTitle(s)}
+          </Link>
+        </div>
+        <div className="message-hit-snippet">
+          <Snippet spans={hit.snippet} />
+        </div>
       </div>
     </div>
   );
@@ -435,7 +358,7 @@ export function SessionList({
   const visibleRows = filterSessions(feed.rows, filter, query, isUnread, loopIds, activeSessionId);
   // While searching, message hits come first; label the title matches below them.
   const searching = variant === "page" && searchableQuery(query) !== "";
-  const groups = sections(visibleRows).map((g) => (searching && !g.title ? { ...g, title: "Sessions" } : g));
+  const groups = sections(visibleRows);
   const unreadRows = visibleRows.filter(isUnread);
   return (
     <div className={`session-list variant-${variant}`}>
@@ -485,15 +408,13 @@ export function SessionList({
       )}
       {groups.map((g) => (
         <section key={g.kind} className={`session-section ${g.kind}`}>
-          {g.title && (
+          {(g.title || searching) && (
             <h3 className="section-title">
               {/* Like iOS's section labels: the mark sits in the rows' attention gutter. */}
-              {variant === "sidebar" && (
-                <span className="row-gutter" aria-hidden="true">
-                  {g.kind === "needsAnswer" ? <Icon name="bell" size={12} /> : g.kind === "followUp" ? "⚑" : null}
-                </span>
-              )}
-              {g.title}
+              <span className="row-gutter" aria-hidden="true">
+                {!g.title ? null : g.kind === "needsAnswer" ? <Icon name="bell" size={12} /> : g.kind === "followUp" ? "⚑" : null}
+              </span>
+              {g.title ?? "Sessions"}
             </h3>
           )}
           {g.rows.map((row) => (

@@ -392,7 +392,7 @@ function EditorForm({
           </select>
         </label>
         <label className="field-label grow">
-          Reasoning display
+          Thinking display
           <select value={d.thinkingDisplay} onChange={(e) => set("thinkingDisplay", e.target.value)}>
             {THINKING_DISPLAYS.map((o) => (
               <option key={o.value} value={o.value}>

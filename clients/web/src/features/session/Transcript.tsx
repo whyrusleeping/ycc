@@ -276,28 +276,30 @@ export function Transcript({
           {items}
           {snap.pendingMessages.map((m) => (
             <div key={m.id} className={`row turn user pending ${m.status}`}>
-              <div className="turn-head">
-                <span className="who">You</span>
-                <span className={m.status === "failed" ? "tag error" : "tag"}>
-                  {m.status === "sending" ? "sending…" : m.status === "sent" ? "sent" : "not sent"}
+              <span className="sr-only">You:</span>
+              <div className="bubble">
+                {m.text && <div className="text">{taskReferences(m.text, controller.project)}</div>}
+                {m.pictures.length > 0 && (
+                  <div className="pictures">
+                    {m.pictures.map((p) =>
+                      p.previewUrl ? (
+                        <span key={p.id} className="picture-thumb static">
+                          <img src={p.previewUrl} alt={p.filename} />
+                        </span>
+                      ) : (
+                        <span key={p.id} className="tag picture-meta">
+                          🖼 {p.filename}
+                        </span>
+                      ),
+                    )}
+                  </div>
+                )}
+              </div>
+              <div className="bubble-meta">
+                <span className={m.status === "failed" ? "delivery error" : "delivery"}>
+                  {m.status === "sending" ? "Sending…" : m.status === "sent" ? "✓ Sent" : "Not sent"}
                 </span>
               </div>
-              {m.text && <div className="text">{taskReferences(m.text, controller.project)}</div>}
-              {m.pictures.length > 0 && (
-                <div className="pictures">
-                  {m.pictures.map((p) =>
-                    p.previewUrl ? (
-                      <span key={p.id} className="picture-thumb static">
-                        <img src={p.previewUrl} alt={p.filename} />
-                      </span>
-                    ) : (
-                      <span key={p.id} className="tag picture-meta">
-                        🖼 {p.filename}
-                      </span>
-                    ),
-                  )}
-                </div>
-              )}
               {m.status === "failed" && (
                 <div className="row-actions">
                   {m.error && <span className="error">{m.error}</span>}
@@ -380,7 +382,7 @@ export function ActivityHead({
           )}
           {summary.reasoning > 0 && (
             <span className="activity-count">
-              reasoning <b>{summary.reasoning}</b>
+              thinking <b>{summary.reasoning}</b>
             </span>
           )}
         </span>

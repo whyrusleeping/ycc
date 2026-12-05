@@ -1,10 +1,11 @@
 // The new-session page: which project (asked when starting from the unscoped
 // Recent feed, last-viewed project first), then a prompt starting chat. A
-// project that needs onboarding is offered the onboarding preset; an Advanced
-// disclosure holds mode and subagent model choices. The per-session choices,
-// coordinator model and reasoning, and pictures go to StartSession, or
-// with "Separate workstream" on → SpawnWorkstream (plus an optional task and
-// base ref). On success it navigates straight into the live session.
+// project that needs onboarding is offered the onboarding preset. Option chips
+// above the prompt hold project, workstream, plan only, coordinator model and
+// thinking, and a more-options panel with mode and subagent model choices.
+// The per-session choices and pictures go to StartSession, or with Workstream
+// on → SpawnWorkstream (plus an optional task and base ref). On success it
+// navigates straight into the live session.
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Link, useNavigate } from "react-router";
@@ -205,6 +206,11 @@ export function NewSessionPage({ routeProject }: { routeProject: string | null }
   const otherMode = !!draft.mode && draft.mode !== defaultModeName;
   const subagentModels = draft.subagentModels;
   const subagentSummary = subagentModels === undefined ? "default" : subagentModels.length ? `${subagentModels.length} selected` : "none";
+  // The more-options chip names whatever it holds that is away from its default.
+  const moreNotes = [
+    otherMode ? selectedMode?.title || draft.mode : "",
+    subagentModels !== undefined ? `subagents: ${subagentSummary}` : "",
+  ].filter(Boolean);
 
   return (
     <div className={`new-session${drop.dragging ? " dragging" : ""}`} {...drop.handlers}>
@@ -247,110 +253,35 @@ export function NewSessionPage({ routeProject }: { routeProject: string | null }
             </div>
           </section>
         ) : (
-          <>
-            {presets.length > 0 && (
-              <section aria-labelledby="presets-heading">
-                <h2 id="presets-heading" className="section-label">
-                  This project isn’t onboarded yet
-                </h2>
-                <div className="preset-grid">
-                  {presets.map((p) => (
-                    <button
-                      key={p.name}
-                      type="button"
-                      className={`choice-card preset-card${draft.preset === p.name ? " selected" : ""}`}
-                      disabled={starting}
-                      onClick={() => {
-                        track.action("new_session.preset", "click", { mode: p.mode });
-                        if (presetNeedsConfirmation(draft, p, modes.data?.presets ?? [])) {
-                          setPendingPreset(p);
-                        } else {
-                          setDraft((d) => applyPreset(d, p));
-                          area.current?.focus();
-                        }
-                      }}
-                    >
-                      <span className="choice-title">{p.title || p.name}</span>
-                      {p.description && <span className="choice-sub clamp-2">{p.description}</span>}
-                    </button>
-                  ))}
-                </div>
-              </section>
-            )}
-            <details
-              className="new-session-advanced"
-              open={advancedOpen}
-              onToggle={(e) => setAdvancedOpen(e.currentTarget.open)}
-            >
-              <summary data-track="new_session.advanced">
-                Advanced <span className="muted">· Mode: {selectedMode?.title || draft.mode || "—"} · Subagents: {subagentSummary}</span>
-              </summary>
-              <div className="mode-grid" role="group" aria-label="Mode">
-                {modeList.map((m) => (
+          presets.length > 0 && (
+            <section aria-labelledby="presets-heading">
+              <h2 id="presets-heading" className="section-label">
+                This project isn’t onboarded yet
+              </h2>
+              <div className="preset-grid">
+                {presets.map((p) => (
                   <button
-                    key={m.name}
+                    key={p.name}
                     type="button"
-                    aria-pressed={draft.mode === m.name}
-                    className={`choice-card mode-card${draft.mode === m.name ? " selected" : ""}`}
+                    className={`choice-card preset-card${draft.preset === p.name ? " selected" : ""}`}
                     disabled={starting}
                     onClick={() => {
-                      track.action("new_session.mode", "click", { mode: m.name });
-                      setDraft((d) => withMode(d, m.name, modes.data?.presets ?? []));
+                      track.action("new_session.preset", "click", { mode: p.mode });
+                      if (presetNeedsConfirmation(draft, p, modes.data?.presets ?? [])) {
+                        setPendingPreset(p);
+                      } else {
+                        setDraft((d) => applyPreset(d, p));
+                        area.current?.focus();
+                      }
                     }}
                   >
-                    <span className="choice-title">{m.title || m.name}</span>
-                    {m.description && <span className="choice-sub">{m.description}</span>}
+                    <span className="choice-title">{p.title || p.name}</span>
+                    {p.description && <span className="choice-sub clamp-2">{p.description}</span>}
                   </button>
                 ))}
               </div>
-              <fieldset className="settings-reviewers" disabled={starting}>
-                <legend>Subagent models</legend>
-                <label className="chip-select">
-                  <span>Allow</span>
-                  <select
-                    aria-label="Subagent model policy"
-                    value={subagentModels === undefined ? "default" : "custom"}
-                    onChange={(e) => {
-                      const custom = e.target.value === "custom";
-                      setDraft((d) => ({ ...d, subagentModels: custom ? [] : undefined }));
-                    }}
-                  >
-                    <option value="default">All enabled models (default)</option>
-                    <option value="custom">Only selected models</option>
-                  </select>
-                </label>
-                <p className="muted small">
-                  Applies to the spawn_agent tool for this session, not the work mode’s implementer or reviewers.
-                  {subagentModels !== undefined && " Leave all models unchecked to turn off this tool."}
-                </p>
-                {subagentModels !== undefined && (
-                  choice.models.length > 0 ? (
-                    <div role="group" aria-label="Allowed subagent models">
-                      {choice.models.map((m) => (
-                        <label key={m.name} className="check">
-                          <input
-                            type="checkbox"
-                            checked={subagentModels.includes(m.name)}
-                            onChange={(e) => {
-                              const checked = e.target.checked;
-                              setDraft((d) => {
-                                const names = d.subagentModels;
-                                if (names === undefined) return d;
-                                return { ...d, subagentModels: checked ? [...names, m.name] : names.filter((name) => name !== m.name) };
-                              });
-                            }}
-                          />
-                          {m.name}
-                        </label>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="muted small">{models.error ? "Couldn’t load models." : models.data ? "No enabled models." : "Loading models…"}</p>
-                  )
-                )}
-              </fieldset>
-            </details>
-          </>
+            </section>
+          )
         )}
       </div>
       <form
@@ -365,10 +296,10 @@ export function NewSessionPage({ routeProject }: { routeProject: string | null }
             {error}
           </div>
         )}
-        <div className="option-chips">
-          {projectList.length > 1 && (
-            <label className="chip-select">
-              <span>Project</span>
+        <div className="option-chips" role="group" aria-label="Session options">
+          {projectList.length > 0 && (
+            <label className="opt-chip" title="Project">
+              <Icon name="files" size={13} />
               <select
                 aria-label="Project"
                 value={draft.project}
@@ -376,6 +307,7 @@ export function NewSessionPage({ routeProject }: { routeProject: string | null }
                 onChange={(e) => {
                   const value = e.target.value;
                   if (value === ADD_PROJECT) {
+                    track.action("new_session.add_project", "click");
                     openAddProject((p) => setDraft((d) => ({ ...d, project: p.name, preset: "", taskId: "" })));
                     return;
                   }
@@ -392,57 +324,94 @@ export function NewSessionPage({ routeProject }: { routeProject: string | null }
               </select>
             </label>
           )}
-          {projectList.length <= 1 && (
+          {projectList.length === 0 && (
+            <>
+              <button
+                type="button"
+                className="opt-chip"
+                disabled={starting}
+                title="Register another workspace on the daemon host"
+                data-track="new_session.add_project"
+                onClick={() => openAddProject((p) => setDraft((d) => ({ ...d, project: p.name, preset: "", taskId: "" })))}
+              >
+                <Icon name="plus" size={13} />
+                Add project…
+              </button>
+              <span className="chip-note muted" title="No projects are registered; the daemon’s startup workspace is used">
+                Default workspace
+              </span>
+            </>
+          )}
+          {projectList.length > 0 && (
             <button
               type="button"
-              className="chip add-project-chip"
+              className="opt-chip opt-toggle"
+              aria-pressed={draft.workstream}
               disabled={starting}
-              title="Register another workspace on the daemon host"
-              data-track="new_session.add_project"
-              onClick={() => openAddProject((p) => setDraft((d) => ({ ...d, project: p.name, preset: "", taskId: "" })))}
+              title="Separate workstream: run in its own git worktree and branch instead of the project’s checkout"
+              onClick={() => {
+                const on = !draft.workstream;
+                track.action("new_session.workstream", "click", { on });
+                setDraft((d) => ({ ...d, workstream: on }));
+              }}
             >
-              + Add project…
+              <Icon name="workstreams" size={13} />
+              Workstream
             </button>
           )}
-          {projectList.length === 0 && (
-            <span className="chip-note muted" title="No projects are registered; the daemon’s startup workspace is used">
-              Default workspace
-            </span>
-          )}
-          {choice.showPicker && (
-            <label className="chip-select">
-              <span>Model</span>
-              <select
-                aria-label="Coordinator model for this session"
-                value={draft.model}
-                disabled={starting}
-                onChange={(e) => {
-                  const model = e.target.value;
-                  track.action("new_session.model", "click", { model: model ? "override" : "default" });
-                  // A picked level moves to one the new model supports.
-                  setDraft((d) => ({ ...d, model, thinking: clampThinking(d.thinking, levelsNamed(model || choice.defaultModel, choice.models)) }));
-                }}
-                title="Coordinator model for this session only"
-              >
-                {choice.defaultDisabled ? (
-                  <option value="">Choose a model…</option>
-                ) : (
-                  <option value="">Default{choice.defaultModel ? ` (${choice.defaultModel})` : ""}</option>
-                )}
-                {choice.models.map((m) => (
-                  <option key={m.name} value={m.name}>
-                    {m.name} · {m.model || m.backend}
-                  </option>
-                ))}
-              </select>
-            </label>
+          {planOnlyOffered(draft) && (
+            <button
+              type="button"
+              className="opt-chip opt-toggle"
+              aria-pressed={draft.planOnly}
+              disabled={starting}
+              title="The agent investigates, discusses and edits docs, backlog and plans, but not code, until you turn plan only off in the session"
+              onClick={() => {
+                const on = !draft.planOnly;
+                track.action("new_session.plan_only", "click", { on });
+                setDraft((d) => ({ ...d, planOnly: on }));
+              }}
+            >
+              <Icon name="plan" size={13} />
+              Plan only
+            </button>
           )}
           {choice.models.length > 0 && (
-            <label className="chip-select">
-              <span>Reasoning</span>
+            <span className="opt-chip model-chip">
+              <Icon name="model" size={13} />
+              {choice.showPicker ? (
+                <select
+                  aria-label="Coordinator model for this session"
+                  value={draft.model}
+                  disabled={starting}
+                  onChange={(e) => {
+                    const model = e.target.value;
+                    track.action("new_session.model", "click", { model: model ? "override" : "default" });
+                    // A picked level moves to one the new model supports.
+                    setDraft((d) => ({ ...d, model, thinking: clampThinking(d.thinking, levelsNamed(model || choice.defaultModel, choice.models)) }));
+                  }}
+                  title="Coordinator model for this session only"
+                >
+                  {choice.defaultDisabled ? (
+                    <option value="">Choose a model…</option>
+                  ) : (
+                    <option value="">Default{choice.defaultModel ? ` (${choice.defaultModel})` : ""}</option>
+                  )}
+                  {choice.models.map((m) => (
+                    <option key={m.name} value={m.name}>
+                      {m.name} · {m.model || m.backend}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <span title="Coordinator model">{choice.defaultModel}</span>
+              )}
+              <span className="opt-sep" aria-hidden>
+                ·
+              </span>
               <ThinkingSelect
-                label="Coordinator reasoning for this session"
-                title="Coordinator reasoning for this session only; your saved default is unchanged"
+                label="Coordinator thinking for this session"
+                title="Coordinator thinking for this session only; your saved default is unchanged"
                 value={draft.thinking}
                 levels={thinkingLevels}
                 defaultLabel={savedThinking ? `Default (${thinkingTitle(savedThinking)})` : "Default"}
@@ -452,47 +421,93 @@ export function NewSessionPage({ routeProject }: { routeProject: string | null }
                   setDraft((d) => ({ ...d, thinking }));
                 }}
               />
-            </label>
-          )}
-          {selectedMode && otherMode && (
-            <span className="chip-note muted">
-              Mode: <strong>{selectedMode.title || selectedMode.name}</strong>
             </span>
           )}
           {draft.preset && <span className="tag">preset: {draft.preset}</span>}
-          {projectList.length > 0 && (
-            <label className="chip-toggle" title="Run in its own git worktree and branch instead of the project’s checkout">
-              <input
-                type="checkbox"
-                checked={draft.workstream}
-                disabled={starting}
-                onChange={(e) => {
-                  const on = e.target.checked;
-                  track.action("new_session.workstream", "click", { on });
-                  setDraft((d) => ({ ...d, workstream: on }));
-                }}
-              />
-              <Icon name="workstreams" size={13} />
-              Separate workstream
-            </label>
-          )}
-          {planOnlyOffered(draft) && (
-            <label className="chip-toggle" title="The agent investigates, discusses and edits docs, backlog and plans, but not code, until you turn plan only off in the session">
-              <input
-                type="checkbox"
-                checked={draft.planOnly}
-                disabled={starting}
-                onChange={(e) => {
-                  const on = e.target.checked;
-                  track.action("new_session.plan_only", "click", { on });
-                  setDraft((d) => ({ ...d, planOnly: on }));
-                }}
-              />
-              <Icon name="plan" size={13} />
-              Plan only
-            </label>
+          {!asking && (
+            <button
+              type="button"
+              className={`opt-chip more-chip${moreNotes.length ? " changed" : ""}`}
+              aria-expanded={advancedOpen}
+              aria-controls={advancedOpen ? "new-session-more" : undefined}
+              title="More options: mode and subagent models"
+              data-track="new_session.advanced"
+              onClick={() => setAdvancedOpen((o) => !o)}
+            >
+              <Icon name="sliders" size={13} />
+              <span className="sr-only">More options</span>
+              {moreNotes.length > 0 && <span>{moreNotes.join(" · ")}</span>}
+            </button>
           )}
         </div>
+        {advancedOpen && !asking && (
+          <div id="new-session-more" className="new-session-more" role="group" aria-label="More options">
+            <div className="mode-grid" role="group" aria-label="Mode">
+              {modeList.map((m) => (
+                <button
+                  key={m.name}
+                  type="button"
+                  aria-pressed={draft.mode === m.name}
+                  className={`choice-card mode-card${draft.mode === m.name ? " selected" : ""}`}
+                  disabled={starting}
+                  onClick={() => {
+                    track.action("new_session.mode", "click", { mode: m.name });
+                    setDraft((d) => withMode(d, m.name, modes.data?.presets ?? []));
+                  }}
+                >
+                  <span className="choice-title">{m.title || m.name}</span>
+                  {m.description && <span className="choice-sub">{m.description}</span>}
+                </button>
+              ))}
+            </div>
+            <fieldset className="settings-reviewers" disabled={starting}>
+              <legend>Subagent models</legend>
+              <label className="chip-select">
+                <span>Allow</span>
+                <select
+                  aria-label="Subagent model policy"
+                  value={subagentModels === undefined ? "default" : "custom"}
+                  onChange={(e) => {
+                    const custom = e.target.value === "custom";
+                    setDraft((d) => ({ ...d, subagentModels: custom ? [] : undefined }));
+                  }}
+                >
+                  <option value="default">All enabled models (default)</option>
+                  <option value="custom">Only selected models</option>
+                </select>
+              </label>
+              <p className="muted small">
+                Applies to the spawn_agent tool for this session, not the work mode’s implementer or reviewers.
+                {subagentModels !== undefined && " Leave all models unchecked to turn off this tool."}
+              </p>
+              {subagentModels !== undefined && (
+                choice.models.length > 0 ? (
+                  <div role="group" aria-label="Allowed subagent models">
+                    {choice.models.map((m) => (
+                      <label key={m.name} className="check">
+                        <input
+                          type="checkbox"
+                          checked={subagentModels.includes(m.name)}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            setDraft((d) => {
+                              const names = d.subagentModels;
+                              if (names === undefined) return d;
+                              return { ...d, subagentModels: checked ? [...names, m.name] : names.filter((name) => name !== m.name) };
+                            });
+                          }}
+                        />
+                        {m.name}
+                      </label>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="muted small">{models.error ? "Couldn’t load models." : models.data ? "No enabled models." : "Loading models…"}</p>
+                )
+              )}
+            </fieldset>
+          </div>
+        )}
         {draft.workstream && (
           <div className="workstream-options">
             <p className="muted small">

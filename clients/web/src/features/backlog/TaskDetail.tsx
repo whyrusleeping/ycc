@@ -369,7 +369,7 @@ export function TaskDetailView({
           )}
           {task && status !== "done" && status !== "proposed" && (
             <div className="task-actions">
-              <button type="button" className="btn small" disabled={starting} data-track="task.startWork" onClick={() => void startWork(task)}>
+              <button type="button" className="btn primary" disabled={starting} data-track="task.startWork" onClick={() => void startWork(task)}>
                 {starting ? "Starting…" : status === "in_review" ? "Continue work on this task" : "Start work on this task"}
               </button>
             </div>

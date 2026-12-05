@@ -464,7 +464,7 @@ function RolesSection({ data }: { data: ModelsData }) {
       )}
       <WorkImplementation current={data.workImplementation || "direct"} />
       <p className="muted small">
-        Reasoning is how long a model thinks before it answers: higher is slower and uses more of your plan or budget. It is stored per model,
+        Thinking is how long a model thinks before it answers: higher is slower and uses more of your plan or budget. It is stored per model,
         so roles that share a model share its level; review tiers can override it per reviewer.
       </p>
     </Section>
@@ -503,9 +503,9 @@ function ReasoningPick({ data, role, hold = null }: { data: ModelsData; role: ke
   };
   return (
     <label className="reasoning-pick">
-      <span className="muted small">{hold === "pending" ? "Reasoning · apply the model first" : "Reasoning"}</span>
+      <span className="muted small">{hold === "pending" ? "Thinking · apply the model first" : "Thinking"}</span>
       <ThinkingSelect
-        label={`${ROLE_TEXT[role].title} reasoning`}
+        label={`${ROLE_TEXT[role].title} thinking`}
         busy={!!busy}
         disabled={hold !== null}
         value={pending ?? current}

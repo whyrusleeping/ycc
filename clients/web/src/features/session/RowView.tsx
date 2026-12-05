@@ -47,7 +47,7 @@ export function rowTitle(row: TranscriptRow, report: ReportPresentation = "finis
     case "report":
       return report === "reply" ? actorLabel(row.actor) || "Agent" : report === "blocked" ? "Blocked" : "Finished";
     case "thinking":
-      return "Reasoning";
+      return "Thinking";
     case "tool":
       return `Tool · ${k.name}`;
     case "question":
@@ -205,18 +205,27 @@ export const RowView = memo(function RowView({
   }, [search]);
 
   switch (k.type) {
-    case "user":
+    case "user": {
+      // A right-aligned bubble; who spoke is left to screen readers, and the
+      // caption under it carries the time and delivery state.
+      const queued = row.userInputStatus === "queued";
       return (
-        <div className={`row turn user${searchCls}`} data-row-id={row.id}>
-          <div className="turn-head">
-            <span className="who">You</span>
-            {row.userInputStatus === "queued" && <span className="tag">queued</span>}
-            {row.seq > 0 && <ForkButton seq={row.seq} controller={controller} />}
+        <div className={`row turn user${queued ? " queued" : ""}${searchCls}`} data-row-id={row.id}>
+          <span className="sr-only">You:</span>
+          <div className="bubble">
+            <RowBody row={row} session={controller} />
+            <DetailNote row={row} controller={controller} loading={loadingDetail} />
           </div>
-          <RowBody row={row} session={controller} />
-          <DetailNote row={row} controller={controller} loading={loadingDetail} />
+          <div className="bubble-meta">
+            {row.seq > 0 && <ForkButton seq={row.seq} controller={controller} />}
+            <MessageTime ts={row.ts} />
+            {row.userInputStatus && (
+              <span className="delivery">{queued ? "◷ Queued" : "✓ Delivered"}</span>
+            )}
+          </div>
         </div>
       );
+    }
     case "model":
     case "liveTail":
       return (
@@ -345,7 +354,7 @@ export const RowView = memo(function RowView({
       if (k.type === "thinking") {
         summary = (
           <>
-            <span className="sum-title">Reasoning</span>
+            <span className="sum-title">Thinking</span>
             <span className="sum-text">{oneLine(k.text, 140)}</span>
           </>
         );

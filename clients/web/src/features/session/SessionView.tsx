@@ -461,7 +461,7 @@ export function SessionView({
             aria-pressed={settingsOpen}
             aria-label="Session settings"
             data-track="session.settings"
-            title="Reasoning, models, context, and usage for this session"
+            title="Thinking, models, context, and usage for this session"
             onClick={() =>
               settingsOpen ? inspector.close() : inspector.open({ kind: "sessionSettings", project, sessionId })
             }
@@ -650,7 +650,7 @@ function useSessionActions(
     useMemo(
       () => ({
         id: "session.settings",
-        title: "Session settings (reasoning, models, context, usage)",
+        title: "Session settings (thinking, models, context, usage)",
         group: g,
         keywords: "thinking model rollover usage",
         run: () => inspector.open({ kind: "sessionSettings", project, sessionId }),

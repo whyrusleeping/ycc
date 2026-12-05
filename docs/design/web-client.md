@@ -27,7 +27,10 @@ regions:
   shows one live square per session with work in flight, hollow while the session only waits on
   its own background jobs, and one count for the loudest of waiting questions and unread sessions.
   The selected chip is inverted; clicking it again switches the sidebar list to Active and back,
-  and the chip takes the live colour meanwhile. While workstreams are in flight, a labelled one-line Workstreams status sits under the
+  and the chip takes the live colour meanwhile. A project scope follows navigation: arriving at a
+  page of another registered project (`/p/<project>/…`, a session included) selects that
+  project's chip, while All stays selected and choosing a chip leaves an open session open.
+  While workstreams are in flight, a labelled one-line Workstreams status sits under the
   work-loop lines, and workstream sessions carry a branch mark linking to them. While the scoped
   project's session coordination is on, a Live sessions line below them counts live sessions and
   active notices and opens `/p/<project>/live`: live sessions with intent, held task and claimed
@@ -63,11 +66,14 @@ OFL) for chrome — navigation, labels, metadata, buttons, tool rows — with th
 prose and titles. Status is a coloured mono word or a small square marker, not a filled pill, and
 each row carries one attention signal. Lists show what a row is and when it last moved; model,
 context, and turn counts belong to the session header, and raw ids appear only where they are
-copied. Sidebar session rows use the iOS inbox layout so a column of them scans: a leading gutter
-for the one attention mark (needs-answer bell, else unread dot), a quiet mono line with project and
-task ids and the age right-aligned (replaced by the state while running, paused, or in error), then
-a two-line title, bold when unread. Tokens live at the top of `src/styles.css` (palette, a
-seven-step type scale, radii); the iOS `Theme` mirrors the palette.
+copied. Session rows, in the sidebar and in the main pane's session lists alike, use the iOS inbox
+layout so a column of them scans: a leading gutter for the one attention mark (needs-answer bell,
+else the unread mark, a small accent square), a quiet mono line with project and task ids and tags
+(loop, watch, fork, and on the page a mode other than the default chat) and the age right-aligned
+(replaced by the state while running, paused, or in error), then a two-line title, bold when
+unread. Section headings are lowercase mono labels with the section's mark in the gutter. Tokens
+live at the top of `src/styles.css` (palette, a seven-step type scale, radii); the iOS `Theme`
+mirrors the palette.
 
 Each colour has one role, on both clients:
 
@@ -80,6 +86,7 @@ Each colour has one role, on both clients:
 | `--error` / `danger` | Errors and stuck (blocked) work. |
 | `--info` / `info` | In review, queued, blocked-by-dependencies, and secondary categories. |
 | `--selected` | Selected rows and cards: a neutral step above hover, never tinted. |
+| `--user-bubble` / `userBubble` | The fill of the user's own turns in the transcript. |
 
 Neutrals carry no hue cast. Two-way categories (model turns vs tool calls) use info and accent.
 
@@ -185,7 +192,7 @@ one first. Per-session reasoning and role models are changed with `SetThinking` 
 `SetRoleConfig` scoped to the session, which leave the saved defaults unchanged; per-session usage is
 `GetUsage` grouped by session and model, filtered to that session.
 
-Every model picker has a reasoning picker beside it: new session (sent as `coordinator_thinking`
+Every model picker has a thinking picker beside it: new session (sent as `coordinator_thinking`
 with `StartSession` or `SpawnWorkstream`), each role in the session panel, the Settings role rows,
 review-tier reviewer slots, and the watch editor. Each offers only the selected model's
 `ModelInfo.thinking_levels` (a reviewers picker offers any reviewer model's), keeps a current level
@@ -194,19 +201,24 @@ default as a blank choice. Changing the model moves a picked level with the daem
 (spec §7.4). The model editor edits the `thinking_levels` override; with it off, the backend's
 default list applies.
 
-New session is a project and a prompt, starting chat (`ListModes.defaultMode`). It has no mode or
-preset grid: explicit mode choice sits in a collapsed **Advanced** disclosure, which opens by itself
-when a kept draft or applied preset is in another mode. The only suggestion is the onboarding preset,
+New session is a project and a prompt, starting chat (`ListModes.defaultMode`). A row of compact
+chips sits directly above the prompt: the project (a native select that also offers **Add
+project…**), the **Workstream** and **Plan only** toggles, the coordinator model and its thinking
+level side by side, and a trailing more-options chip. That chip opens a panel above the row with the
+mode choice and subagent models, names whatever there is away from its default (a mode other than
+chat, a subagent restriction), and the panel opens by itself when a kept draft or applied preset is
+in another mode. The only suggestion is the onboarding preset,
 for a project that needs onboarding. Presets otherwise appear where they apply, by their `placement`:
 the project page offers onboarding (**Re-onboard** once the project is onboarded) and **Check docs
 against code**; the backlog page's **⋯** menu offers backlog grooming and re-onboarding; the Memory
 page grooms memory. These actions start the preset at once with its own opening prompt and open the
 session. Starting from a backlog task starts work.
 
-New session's **Separate workstream** toggle (off for every new draft) sends the same mode, model,
-preset, prompt, and pictures through `SpawnWorkstream` instead of `StartSession`, with an optional
-backlog task and base ref, then opens the workstream's session.
-A chat (in the project's tree) can also start with **Plan only** on. In an open chat, the composer's
+New session's **Workstream** toggle (off for every new draft) sends the same mode, model, preset,
+prompt, and pictures through `SpawnWorkstream` instead of `StartSession`, with an optional backlog
+task and base ref (fields shown above the chips while it is on), then opens the workstream's
+session. A chat (in the project's tree) can also start with **Plan only** on; that toggle is offered
+only then. In an open chat, the composer's
 **Plan only** toggle calls `SetPlanOnly` (re-opening a persisted session first, as a send does) and
 shows the requested value until the durable state confirms it; while it is on, the composer is
 outlined in the accent and the header shows a **plan only** marker. The palette offers the same
@@ -261,12 +273,14 @@ sanitization allowlist (unknown tags keep their text, script-like elements and c
 under the markdown link and image rules; model and user text keeps raw HTML literal. The shared transcript
 invariants in spec §18 apply: model and user turns are prominent, tool, reasoning, review, and
 system detail folds, question plumbing coalesces into one exchange, and new events never move a
-reader who has scrolled away from the live edge. An idle report that merely carries the agent's
-plain final reply (the daemon folds the repeated model turn into it, as in every chat turn) renders
-as that agent turn; a report produced by a control tool (`finish`, `request_integration`,
-`report_blocked`) keeps its distinct result card. Routine job/subagent lifecycle notices join
-foldable tool/reasoning activity; failed tools/jobs and pending questions remain prominent and
-search can still reveal any folded row.
+reader who has scrolled away from the live edge. A user turn is a right-aligned bubble on the
+`--user-bubble` fill with a caption under it: its time and delivery state (Delivered, or Queued
+for a steer), or for a message not yet in the log Sending, Sent, or Not sent. An idle report that
+merely carries the agent's plain final reply (the daemon folds the repeated model turn into it, as
+in every chat turn) renders as that agent turn; a report produced by a control tool (`finish`,
+`request_integration`, `report_blocked`) keeps its distinct result card. Routine job/subagent
+lifecycle notices join foldable tool/reasoning activity; failed tools/jobs and pending questions
+remain prominent and search can still reveal any folded row.
 
 ### Usage analytics
 

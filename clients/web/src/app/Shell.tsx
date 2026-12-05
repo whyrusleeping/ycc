@@ -9,7 +9,7 @@ import { SessionFilterSelect, SessionList } from "../features/sessions/SessionLi
 import { reconnectActiveSessions } from "../features/session/useSession";
 import { Toasts, toast } from "../ui/toast";
 import { PROJECT_SECTIONS, paths, sectionPath } from "./paths";
-import { useScope } from "./scope";
+import { scopeAfterNavigation, useScope } from "./scope";
 import { authStore, getToken } from "../api/auth";
 import { useQueryClient } from "@tanstack/react-query";
 import { track } from "./analytics";
@@ -108,6 +108,18 @@ function ProjectSwitcher() {
   useEffect(() => {
     if (scope && projects && !names.includes(scope)) setScope(null);
   }, [scope, projects, names, setScope]);
+  // Arriving at another project's page moves a project scope there. This
+  // follows navigation only (once per pathname, after the project list has
+  // loaded): a chip chosen while another project's session is open stays.
+  const followed = useRef<string | null>(null);
+  const projectsKnown = projects !== undefined;
+  useEffect(() => {
+    if (!projectsKnown || followed.current === location.pathname) return;
+    followed.current = location.pathname;
+    const next = scopeAfterNavigation(scope, location.pathname, names);
+    if (next !== scope) setScope(next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a scope change alone must not move the scope
+  }, [location.pathname, projectsKnown]);
   // The selected chip is "live" while the sidebar lists only active sessions.
   const live = useSidebarFilter() === "active";
   const options: ScopeOption[] = [

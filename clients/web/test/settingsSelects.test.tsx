@@ -129,7 +129,7 @@ it("applies a session reasoning level once, to that session only, keeping focus 
   let resolve!: (value: object) => void;
   rpc.setThinking.mockReturnValueOnce(new Promise((done) => { resolve = done; }));
   await render(true);
-  const select = container.querySelector<HTMLSelectElement>('[aria-label="Implementer reasoning"]')!;
+  const select = container.querySelector<HTMLSelectElement>('[aria-label="Implementer thinking"]')!;
   select.focus();
   await change(select, "high");
   expect(select.disabled).toBe(false);
@@ -150,17 +150,17 @@ it.each([false, true])("offers only the role model's thinking levels (session: %
   await render(session);
   const options = (label: string) =>
     Array.from(container.querySelector<HTMLSelectElement>(`[aria-label="${label}"]`)!.options).map((o) => o.value);
-  const coordinator = session ? "Coordinator reasoning" : "Main agent reasoning";
+  const coordinator = session ? "Coordinator thinking" : "Main agent thinking";
   expect(options(coordinator)).toEqual(["low", "medium", "high"]);
-  expect(options("Implementer reasoning")).toEqual(["off", "high"]);
-  expect(container.querySelector('[aria-label="Reviewers reasoning"]')).toBeNull();
+  expect(options("Implementer thinking")).toEqual(["off", "high"]);
+  expect(container.querySelector('[aria-label="Reviewers thinking"]')).toBeNull();
 });
 
 it("saves a daemon reasoning level once while keeping the select usable", async () => {
   let resolve!: (value: object) => void;
   rpc.setThinking.mockReturnValueOnce(new Promise((done) => { resolve = done; }));
   await render(false);
-  const select = container.querySelector<HTMLSelectElement>('[aria-label="Main agent reasoning"]')!;
+  const select = container.querySelector<HTMLSelectElement>('[aria-label="Main agent thinking"]')!;
   select.focus();
   await change(select, "high");
   expect(select.disabled).toBe(false);
@@ -175,7 +175,7 @@ it("saves a daemon reasoning level once while keeping the select usable", async 
 it.each([false, true])("holds a role's reasoning while a different model is chosen but not applied (session: %s)", async (session) => {
   await render(session);
   const model = container.querySelector<HTMLSelectElement>(`[aria-label="${session ? "Coordinator model" : "Default coordinator model"}"]`)!;
-  const reasoning = container.querySelector<HTMLSelectElement>(`[aria-label="${session ? "Coordinator reasoning" : "Main agent reasoning"}"]`)!;
+  const reasoning = container.querySelector<HTMLSelectElement>(`[aria-label="${session ? "Coordinator thinking" : "Main agent thinking"}"]`)!;
   expect(reasoning.disabled).toBe(false);
   await change(model, "second");
   expect(reasoning.disabled).toBe(true);
@@ -192,9 +192,9 @@ it("holds every default reasoning picker while a role assignment is saving", asy
   await change(select, "second");
   await act(() => { button("Apply coordinator model").click(); });
   expect(rpc.setRoleConfig).toHaveBeenCalledExactlyOnceWith({ sessionId: "", coordinator: "second" });
-  for (const label of ["Main agent reasoning", "Implementer reasoning"]) {
+  for (const label of ["Main agent thinking", "Implementer thinking"]) {
     expect(container.querySelector<HTMLSelectElement>(`[aria-label="${label}"]`)!.disabled).toBe(true);
   }
   await act(async () => resolve({}));
-  expect(container.querySelector<HTMLSelectElement>('[aria-label="Implementer reasoning"]')!.disabled).toBe(false);
+  expect(container.querySelector<HTMLSelectElement>('[aria-label="Implementer thinking"]')!.disabled).toBe(false);
 });

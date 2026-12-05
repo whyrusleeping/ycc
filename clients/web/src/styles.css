@@ -58,7 +58,7 @@
   --error: #c42a20;
   --error-soft: #f7dedb;
   --info: #2c6b80;
-  --user-bubble: #ebebe8;
+  --user-bubble: #dcebde;
   --agent-bg: transparent;
   --activity-bg: #efefec;
   --shadow-sm: none;
@@ -107,7 +107,7 @@
     --error: #ff5d52;
     --error-soft: #2c1412;
     --info: #7cc3d6;
-    --user-bubble: #161815;
+    --user-bubble: #1e2d22;
     --agent-bg: transparent;
     --activity-bg: #0e0f0e;
     --shadow-sm: none;
@@ -839,7 +839,7 @@ a.nav-item:hover,
 }
 
 .session-row {
-  display: block;
+  display: flex;
   padding: 8px 10px;
   margin: 1px 0;
   border-radius: var(--radius);
@@ -855,12 +855,6 @@ a.nav-item:hover,
 .session-row.active {
   background: var(--bg-sunk);
   box-shadow: inset 4px 0 0 var(--accent-strong);
-}
-
-.session-row-title {
-  display: flex;
-  gap: 6px;
-  align-items: baseline;
 }
 
 .title-text {
@@ -879,28 +873,13 @@ a.nav-item:hover,
   font-size: var(--fs-2xs);
 }
 
-.session-row-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 10px;
-  align-items: center;
-  margin-top: 4px;
-  font-family: var(--mono);
-  font-size: var(--fs-2xs);
-  color: var(--fg-subtle);
-}
-
-.session-row-meta .project {
-  color: var(--fg-muted);
-}
-
-/* Sidebar rows (SidebarRow): a fixed attention gutter, a quiet where/when line
- * with the age right-aligned, and a two-line title. Hairlines between rows
- * keep the rhythm without boxing anything. */
+/* Session rows (SessionRowView, sidebar and page alike): a fixed attention
+ * gutter, a quiet where/when line with the age right-aligned, and a two-line
+ * title. Hairlines between rows keep the rhythm without boxing anything. */
 /* Section labels must not read as a row's where-line: they carry the iOS
  * header mark in the gutter, sit heavier, and later sections start under a
  * full-width rule (the web's stand-in for iOS's separate section cards). */
-.session-list.variant-sidebar .section-title {
+.session-list .section-title {
   display: flex;
   align-items: center;
   padding: 10px 10px 4px 0;
@@ -910,28 +889,28 @@ a.nav-item:hover,
   color: var(--fg-muted);
 }
 
-.session-list.variant-sidebar .session-section + .session-section {
+.session-list .session-section + .session-section {
   margin-top: 2px;
   border-top: 1px solid var(--border);
 }
 
-.session-list.variant-sidebar .session-section + .session-section .section-title {
+.session-list .session-section + .session-section .section-title {
   padding-top: 12px;
 }
 
-.session-list.variant-sidebar .section-title .row-gutter {
+.session-list .section-title .row-gutter {
   padding-top: 0;
   font-size: var(--fs-xs);
 }
 
-.session-list.variant-sidebar .session-section.needsAnswer .section-title,
-.session-list.variant-sidebar .session-section.followUp .section-title .row-gutter {
+.session-list .session-section.needsAnswer .section-title,
+.session-list .session-section.followUp .section-title .row-gutter {
   color: var(--warn);
 }
 
 /* Every row in the follow-up section is flagged: the heading says so, and the
  * flag (to clear it) appears on hover like the flag on any other row. */
-.session-section.followUp .session-row.variant-sidebar:not(:hover, :focus-within) .follow-up-flag.flagged {
+.session-section.followUp .session-row:not(:hover, :focus-within) .follow-up-flag.flagged {
   opacity: 0;
 }
 
@@ -943,7 +922,7 @@ a.nav-item:hover,
   border-radius: var(--radius-sm);
 }
 
-.session-row.variant-sidebar + .session-row.variant-sidebar::before {
+.session-row + .session-row::before {
   content: "";
   position: absolute;
   top: 0;
@@ -1088,13 +1067,14 @@ a.row-task:hover {
   color: var(--error);
 }
 
-.session-row.variant-sidebar .follow-up-flag {
+.session-row .follow-up-flag {
   position: relative;
   font-size: var(--fs-xs);
   line-height: 16px;
 }
 
-.session-row.variant-sidebar .follow-up-flag:not(.flagged) {
+.session-row .follow-up-flag:not(.flagged) {
+  position: relative;
   top: auto;
   right: auto;
   width: auto;
@@ -1102,13 +1082,13 @@ a.row-task:hover {
   background: transparent;
 }
 
-.session-row.variant-sidebar .follow-up-flag.flagged {
+.session-row .follow-up-flag.flagged {
   color: var(--warn);
 }
 
 /* The title is a size step above the 11px mono where-line, as on iOS (body vs
  * caption), so the eye runs down titles rather than alternating stripes. */
-.session-list.variant-sidebar .title-text {
+.session-list .title-text {
   flex: 1;
   min-width: 0;
   font-size: var(--fs-base);
@@ -1117,7 +1097,7 @@ a.row-task:hover {
   color: var(--fg);
 }
 
-.session-list.variant-sidebar .session-row.unread .title-text {
+.session-list .session-row.unread .title-text {
   font-weight: 600;
 }
 
@@ -1127,18 +1107,53 @@ a.row-task:hover {
   }
 }
 
+/* The page list has room: more air, and a 12px where-line. */
 .session-list.variant-page .section-title {
   margin: 0 -12px;
-  padding: 22px 12px 6px;
-  border-bottom: 1px solid var(--border-strong);
+  padding: 22px 12px 6px 0;
+}
+
+.session-list.variant-page .session-section + .session-section {
+  margin-top: 10px;
+}
+
+.session-list.variant-page .session-section + .session-section .section-title {
+  padding-top: 16px;
 }
 
 /* Rows bleed 12px past the column so a running row's outline clears its text. */
 .session-list.variant-page .session-row {
-  padding: 12px 40px 12px 12px;
+  padding: 11px 12px 12px 0;
   margin: 0 -12px;
   border-radius: 0;
-  border-bottom: 1px solid var(--border);
+}
+
+.session-list.variant-page .session-row::before {
+  right: 12px;
+}
+
+.session-list.variant-page .session-row .row-gutter {
+  padding-top: 5px;
+}
+
+.session-list.variant-page .row-head {
+  margin-bottom: 3px;
+}
+
+.session-list.variant-page :is(.row-head, .row-trail) {
+  font-size: var(--fs-xs);
+  line-height: 18px;
+}
+
+/* The page row's line wraps and grows instead, so task links stay visible. */
+.session-list.variant-page .row-where {
+  height: auto;
+  overflow: visible;
+}
+
+.session-list.variant-page .session-row.running::before,
+.session-list.variant-page .session-row.running + .session-row::before {
+  border-color: transparent;
 }
 
 /* Running sessions glow like an "on" LED with no drawn line: soft shadows
@@ -1149,7 +1164,6 @@ a.row-task:hover {
 .session-list.variant-page .session-row.running {
   z-index: 1;
   margin-block: 6px;
-  border-bottom-color: transparent;
   border-radius: var(--radius);
   background: none;
   animation: running-glow 3s ease-in-out infinite;
@@ -1200,12 +1214,8 @@ a.row-task:hover {
   text-underline-offset: 3px;
 }
 
-.session-list.variant-page .title-text {
-  font-size: var(--fs-base);
-}
-
 /* Full-text message hits under the list's search: the matching snippet sits
- * between the session title and its meta line. */
+ * under the session title. */
 .message-hit-snippet {
   margin-top: 3px;
   font-size: var(--fs-sm);
@@ -1221,18 +1231,6 @@ a.row-task:hover {
   background: color-mix(in srgb, var(--accent-strong) 40%, transparent);
   color: inherit;
   border-radius: 2px;
-}
-
-.message-hit-snippet .hit-kind {
-  margin-right: 6px;
-  font-size: var(--fs-2xs);
-  font-family: var(--mono);
-  text-transform: uppercase;
-  color: var(--fg-subtle);
-}
-
-.session-list.variant-page .session-row-meta {
-  margin-top: 6px;
 }
 
 /* Pages */
@@ -1534,24 +1532,54 @@ a.row-task:hover {
   margin: 6px 0;
 }
 
+/* User turns: a right-aligned bubble as wide as its text, with a quiet mono
+ * caption (fork, time, delivery) under it. The row itself stays full width. */
 .turn.user {
-  background: var(--user-bubble);
-  box-shadow: inset 2px 0 0 var(--accent-strong);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  padding: 0;
   border-radius: 0;
-  align-self: stretch;
 }
 
-.turn.user .turn-head .who {
-  color: var(--fg);
+.turn.user .bubble {
+  max-width: 80%;
+  min-width: 0;
+  padding: 8px 12px;
+  background: var(--user-bubble);
+  border-radius: var(--radius-lg);
 }
 
-.turn.user.pending.sending,
-.turn.user.pending.sent {
+.turn.user .bubble .pictures:first-child {
+  margin-top: 0;
+}
+
+.bubble-meta {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  font-family: var(--mono);
+  font-size: var(--fs-2xs);
+  color: var(--fg-subtle);
+}
+
+.bubble-meta .delivery.error {
+  color: var(--error);
+}
+
+/* A steer waiting for the agent's next turn. */
+.turn.user.queued .delivery {
+  color: var(--info);
+}
+
+.turn.user.pending.sending .bubble,
+.turn.user.pending.sent .bubble {
   opacity: 0.7;
 }
 
-.turn.user.pending.failed {
-  border: 1px solid var(--error);
+.turn.user.pending.failed .bubble {
+  box-shadow: inset 0 0 0 1px var(--error);
 }
 
 /* Agent replies: plain prose on the page; tool activity is what gets recessed. */
@@ -1607,15 +1635,14 @@ a.row-task:hover {
 }
 
 /* "Fork from here" stays out of the way until the turn is hovered or focused. */
-.turn-head .row-fork {
-  margin-left: auto;
-  font-family: var(--font);
+.row-fork {
+  font: inherit;
   opacity: 0;
 }
 
 .turn.user:hover .row-fork,
 .turn.user:focus-within .row-fork,
-.turn-head .row-fork:disabled {
+.row-fork:disabled {
   opacity: 1;
 }
 
@@ -2689,30 +2716,6 @@ div.task-mentions {
   max-width: 980px;
 }
 
-/* New session's mode choice, folded away: chat is the default. */
-.new-session-advanced {
-  max-width: 980px;
-}
-
-.new-session-advanced > summary {
-  cursor: pointer;
-  width: fit-content;
-  font-size: var(--fs-2xs);
-  font-weight: 500;
-  text-transform: uppercase;
-  letter-spacing: 0.02em;
-  color: var(--fg-subtle);
-  font-family: var(--mono);
-}
-
-.new-session-advanced > summary .muted {
-  text-transform: none;
-}
-
-.new-session-advanced[open] > summary {
-  margin-bottom: 10px;
-}
-
 .section-label {
   font-size: var(--fs-2xs);
   font-weight: 500;
@@ -2803,6 +2806,20 @@ div.task-mentions {
   max-width: 980px;
 }
 
+/* The groups a chip reveals follow the chip row in the DOM, so Tab reaches
+ * them next, but show above it, under any error. */
+.new-session-composer > .banner {
+  order: -3;
+}
+
+.new-session-composer > .new-session-more {
+  order: -2;
+}
+
+.new-session-composer > .workstream-options {
+  order: -1;
+}
+
 .new-session-composer .banner {
   margin: 0;
   border-radius: var(--radius-sm);
@@ -2817,7 +2834,97 @@ div.task-mentions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 14px;
+  gap: 6px 8px;
+}
+
+/* New session's option chips: accent mono labels on a sunk fill, as on iOS.
+ * Selects inside a chip are restyled native selects; a toggle that is on
+ * takes the accent fill. */
+.opt-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: var(--bg-sunk);
+  color: var(--accent);
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+button.opt-chip:hover:not(:disabled),
+.opt-chip:has(select:hover:not(:disabled)) {
+  border-color: var(--border-strong);
+}
+
+.opt-chip:focus-visible,
+.opt-chip:not(.model-chip):has(select:focus-visible) {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.opt-chip:disabled,
+.opt-chip:has(select:disabled) {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.opt-chip select,
+.opt-chip select:hover:not(:disabled, :focus),
+.opt-chip select:focus {
+  height: 24px;
+  max-width: 34ch;
+  padding: 0 16px 0 0;
+  border: none;
+  box-shadow: none;
+  background-color: transparent;
+  background-position: right 0 center;
+  color: inherit;
+  font: inherit;
+  text-overflow: ellipsis;
+  field-sizing: content;
+}
+
+/* The model chip holds two selects: each draws its own ring, so Tab from one
+ * to the other shows the move. */
+.model-chip select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-radius: var(--radius-sm);
+}
+
+.more-chip[aria-expanded="true"] {
+  border-color: var(--accent);
+}
+
+.opt-chip .opt-sep {
+  color: var(--fg-subtle);
+}
+
+.opt-toggle[aria-pressed="true"],
+.opt-toggle[aria-pressed="true"]:hover:not(:disabled) {
+  background: var(--accent-strong);
+  border-color: var(--accent-strong);
+  color: var(--accent-fg);
+}
+
+/* More options, opened from the trailing chip: directly above the chip row. */
+.new-session-more {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-height: 45vh;
+  overflow-y: auto;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
 }
 
 .chip-select {
@@ -2838,19 +2945,6 @@ div.task-mentions {
 
 .chip-note {
   font-size: var(--fs-xs);
-}
-
-.chip-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--fs-xs);
-  color: var(--fg-muted);
-  cursor: pointer;
-}
-
-.chip-toggle input {
-  margin: 0;
 }
 
 .workstream-options {
@@ -3716,8 +3810,43 @@ pre.error-output {
   }
 }
 
+/* On a user turn the marks sit on the bubble, not the full-width row. */
+.row.turn.user.search-match,
+.row.turn.user.search-current,
+.row.turn.user.search-jump {
+  box-shadow: none;
+  outline: none;
+  animation: none;
+}
+
+.turn.user.search-match .bubble {
+  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--warn) 60%, transparent);
+}
+
+.turn.user.search-current .bubble {
+  outline: 2px solid color-mix(in srgb, var(--warn) 70%, transparent);
+  outline-offset: 4px;
+}
+
+.turn.user.search-jump .bubble {
+  box-shadow: inset 3px 0 0 var(--accent);
+  animation: bubble-jump-flash 2.4s ease-out;
+}
+
+@keyframes bubble-jump-flash {
+  0%,
+  30% {
+    background-color: color-mix(in srgb, var(--accent-strong) 30%, var(--user-bubble));
+  }
+
+  100% {
+    background-color: var(--user-bubble);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .row.search-jump {
+  .row.search-jump,
+  .turn.user.search-jump .bubble {
     animation: none;
   }
 }
@@ -3785,12 +3914,6 @@ pre.error-output {
   width: 24px;
   height: 24px;
   background: var(--surface);
-}
-
-.session-list.variant-page .follow-up-flag:not(.flagged) {
-  top: 50%;
-  right: 16px;
-  transform: translateY(-50%);
 }
 
 .follow-up-flag.flagged,
@@ -4738,6 +4861,12 @@ th[aria-sort="descending"] .sort-btn {
   gap: 8px;
 }
 
+/* Starting work is the task's primary action, full width as on iOS. */
+.task-actions .btn.primary {
+  flex: 1;
+  padding-block: 7px;
+}
+
 .task-body {
   border-top: 1px solid var(--border);
   padding-top: 10px;
@@ -4935,11 +5064,6 @@ th[aria-sort="descending"] .sort-btn {
   .live-dot {
     animation: none;
   }
-}
-
-.tag.loop-tag {
-  background: none;
-  color: var(--fg-muted);
 }
 
 /* Ambient work-loop status between the project switcher and the inbox: plain
@@ -5917,17 +6041,6 @@ th[aria-sort="descending"] .sort-btn {
 .choice-card.add-card {
   border-style: dashed;
   background: transparent;
-}
-
-.chip.add-project-chip {
-  border: 1px dashed var(--border);
-  cursor: pointer;
-  font-family: inherit;
-}
-
-.chip.add-project-chip:hover:not(:disabled) {
-  border-color: var(--accent);
-  color: var(--accent);
 }
 
 .project-list {
@@ -7810,14 +7923,15 @@ button.chip.discovered.selected {
   gap: 4px;
 }
 
+/* Unread: a small accent square, as on iOS. */
 .unread-dot {
   flex: none;
   display: inline-block;
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
   padding: 0;
   border: none;
-  border-radius: 50%;
+  border-radius: 0;
   background: var(--accent);
   align-self: center;
 }
@@ -9389,7 +9503,7 @@ a.held-task {
 }
 
 @media (hover: none) {
-  .turn-head .row-fork,
+  .bubble-meta .row-fork,
   .board-card .board-promote {
     opacity: 1;
   }

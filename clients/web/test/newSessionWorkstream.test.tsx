@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// New Session's "Separate workstream" toggle: on, the same choices go to
+// New Session's Workstream toggle chip: on, the same choices go to
 // SpawnWorkstream (with the optional task and base) and the page opens the
 // workstream's session; off, StartSession is unchanged.
 import { create } from "@bufbuild/protobuf";
@@ -111,34 +111,43 @@ async function choose(select: HTMLSelectElement, value: string) {
   });
 }
 
-const toggle = () => container.querySelector<HTMLInputElement>(".chip-toggle input")!;
+const toggle = () => Array.from(container.querySelectorAll<HTMLButtonElement>(".opt-toggle")).find((b) => b.textContent === "Workstream")!;
 const submit = () => act(async () => container.querySelector<HTMLButtonElement>("button[type=submit]")!.click());
-const advanced = () => container.querySelector<HTMLDetailsElement>("details.new-session-advanced")!;
-const summary = () => advanced().querySelector("summary")!;
-const policy = () => advanced().querySelector<HTMLSelectElement>('select[aria-label="Subagent model policy"]')!;
-const subagentOptions = () => Array.from(advanced().querySelectorAll<HTMLLabelElement>('[aria-label="Allowed subagent models"] label'));
+const more = () => container.querySelector<HTMLButtonElement>("button.more-chip")!;
+const panel = () => container.querySelector<HTMLElement>("#new-session-more");
+const policy = () => panel()!.querySelector<HTMLSelectElement>('select[aria-label="Subagent model policy"]')!;
+const subagentOptions = () => Array.from(panel()!.querySelectorAll<HTMLLabelElement>('[aria-label="Allowed subagent models"] label'));
 const pickSubagent = (name: string) => act(() => subagentOptions().find((label) => label.textContent === name)!.click());
 
 it("spawns a workstream with the same session choices and opens its session", async () => {
   await render();
-  expect(advanced().open).toBe(false);
-  await act(() => summary().click());
-  expect(advanced().open).toBe(true);
+  expect(panel()).toBeNull();
+  expect(more().getAttribute("aria-expanded")).toBe("false");
+  expect(more().hasAttribute("aria-controls")).toBe(false);
+  await act(() => more().click());
+  expect(panel()).not.toBeNull();
+  expect(more().getAttribute("aria-expanded")).toBe("true");
+  expect(more().getAttribute("aria-controls")).toBe(panel()!.id);
+  // The panel follows its chip in the DOM, so Tab from the chip goes into it.
+  expect(more().compareDocumentPosition(panel()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   await choose(policy(), "custom");
   expect(subagentOptions().map((label) => label.textContent)).toEqual(["big", "fast"]);
   await pickSubagent("big");
-  await act(() => summary().click());
-  expect(advanced().open).toBe(false);
-  expect(summary().textContent).toContain("Subagents: 1 selected");
-  const reasoning = () => container.querySelector<HTMLSelectElement>('select[aria-label="Coordinator reasoning for this session"]')!;
+  await act(() => more().click());
+  expect(panel()).toBeNull();
+  expect(more().textContent).toContain("subagents: 1 selected");
+  const reasoning = () => container.querySelector<HTMLSelectElement>('select[aria-label="Coordinator thinking for this session"]')!;
   await choose(reasoning(), "max");
   await choose(container.querySelector<HTMLSelectElement>('select[aria-label="Coordinator model for this session"]')!, "fast");
   // The picked level moves to the nearest one the new model supports.
   expect(reasoning().value).toBe("high");
   expect(Array.from(reasoning().options).map((o) => o.value)).toEqual(["", "low", "medium", "high"]);
   await type(container.querySelector("textarea")!, "  look at this ");
-  expect(toggle().checked).toBe(false);
+  expect(toggle().getAttribute("aria-pressed")).toBe("false");
+  expect(container.querySelector(".workstream-options")).toBeNull();
   await act(() => toggle().click());
+  expect(toggle().getAttribute("aria-pressed")).toBe("true");
+  expect(toggle().compareDocumentPosition(container.querySelector(".workstream-options")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   await choose(container.querySelector<HTMLSelectElement>('select[aria-label="Backlog task for the workstream"]')!, "0042");
   await type(container.querySelector<HTMLInputElement>(".chip-input")!, "main");
   expect(container.querySelector("button[type=submit]")!.textContent).toBe("Start workstream");
@@ -163,7 +172,7 @@ it("spawns a workstream with the same session choices and opens its session", as
 
 it("starts a plain session while the toggle is off", async () => {
   await render();
-  await act(() => summary().click());
+  await act(() => more().click());
   expect(policy().value).toBe("default");
   await choose(policy(), "custom");
   await pickSubagent("fast");
@@ -180,11 +189,11 @@ it("starts a plain session while the toggle is off", async () => {
 
 it("starts a plain session with no subagents without changing preferences or the next draft", async () => {
   await render();
-  await act(() => summary().click());
+  await act(() => more().click());
   await choose(policy(), "custom");
   await pickSubagent("fast");
   await pickSubagent("fast");
-  expect(summary().textContent).toContain("Subagents: none");
+  expect(more().textContent).toContain("subagents: none");
   expect(localStorage.length).toBe(0);
   await type(container.querySelector("textarea")!, "no subagents");
   await submit();
@@ -194,6 +203,8 @@ it("starts a plain session with no subagents without changing preferences or the
   await act(() => root.unmount());
   root = createRoot(container);
   await render();
+  expect(more().textContent).not.toContain("subagents");
+  await act(() => more().click());
   expect(policy().value).toBe("default");
   await type(container.querySelector("textarea")!, "next draft");
   await submit();
@@ -203,14 +214,23 @@ it("starts a plain session with no subagents without changing preferences or the
 
 it("removes unavailable models from a kept selection without reverting to default", async () => {
   await render();
-  await act(() => summary().click());
+  await act(() => more().click());
   await choose(policy(), "custom");
   await pickSubagent("fast");
   catalog = create(ListModelsResponseSchema, { coordinator: "big", models: [enabledModels[0]] });
   await render();
   expect(policy().value).toBe("custom");
-  expect(summary().textContent).toContain("Subagents: none");
+  expect(more().textContent).toContain("subagents: none");
   await type(container.querySelector("textarea")!, "no more fast");
   await submit();
   expect(client.startSession).toHaveBeenCalledWith(expect.objectContaining({ subagentModels: { names: [] } }));
+});
+
+it("records choosing Add project… from the project select", async () => {
+  await render();
+  const project = container.querySelector<HTMLSelectElement>('select[aria-label="Project"]')!;
+  const add = Array.from(project.options).find((o) => o.textContent === "Add project…")!;
+  await choose(project, add.value);
+  expect(track.action).toHaveBeenCalledWith("new_session.add_project", "click");
+  expect(project.value).toBe("alpha");
 });

@@ -404,7 +404,7 @@ function WatchDetail({ project, name }: { project: string; name: string }) {
               <dt>Model</dt>
               <dd>
                 {d?.model || <span className="muted">coordinator default</span>}
-                {d?.thinking && <span className="muted"> · {thinkingTitle(d.thinking)} reasoning</span>}
+                {d?.thinking && <span className="muted"> · {thinkingTitle(d.thinking)} thinking</span>}
               </dd>
               <dt>Probe</dt>
               <dd>
@@ -715,9 +715,9 @@ function WatchEditor({
             </select>
           </label>
           <label className="field-label">
-            Reasoning
+            Thinking
             <ThinkingSelect
-              label="Reasoning for runs"
+              label="Thinking for runs"
               value={draft.thinking}
               levels={runLevels(draft.model)}
               defaultLabel={savedThinking ? `Model default (${thinkingTitle(savedThinking)})` : "Model default"}

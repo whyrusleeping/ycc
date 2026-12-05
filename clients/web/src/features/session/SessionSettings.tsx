@@ -34,7 +34,7 @@ export function SessionSettingsPanel({ project, sessionId }: { project: string; 
     <div className="settings-panel">
       {!live && snap.installed && (
         <p className="muted small">
-          Reasoning and models can be changed once the session is running again — just send it a message. Usage below is from its log.
+          Thinking and models can be changed once the session is running again — just send it a message. Usage below is from its log.
         </p>
       )}
       <ReasoningAndRoles sessionId={sessionId} live={live} />
@@ -141,9 +141,9 @@ function ReasoningAndRoles({ sessionId, live }: { sessionId: string; live: boole
   // so the picker waits while a different model is chosen but not applied.
   const thinkingPick = (role: SessionRole, title: string, supported: ThinkingLevel[], pending: boolean) => (
     <label className="settings-row">
-      <span className="muted small">{pending ? "Reasoning · apply the model first" : "Reasoning"}</span>
+      <span className="muted small">{pending ? "Thinking · apply the model first" : "Thinking"}</span>
       <ThinkingSelect
-        label={`${title} reasoning`}
+        label={`${title} thinking`}
         value={levels?.[role] ?? "medium"}
         levels={supported}
         busy={busy}
@@ -158,7 +158,7 @@ function ReasoningAndRoles({ sessionId, live }: { sessionId: string; live: boole
     <>
       {error && <p className="error settings-error" role="alert">{error}</p>}
       <section className="settings-section">
-        <h3>Models and reasoning</h3>
+        <h3>Models and thinking</h3>
         <label className="settings-row">
           <span>Coordinator</span>
           <select aria-label="Coordinator model" value={roleModels.coordinator ?? data.coordinator} disabled={busy} onChange={(e) => setRoleModels((draft) => ({ ...draft, coordinator: e.target.value }))}>
@@ -191,7 +191,7 @@ function ReasoningAndRoles({ sessionId, live }: { sessionId: string; live: boole
         </button>
         <p className="muted small">
           Changes apply to this session only, from its next turn; your defaults in Settings stay unchanged. Roles that share a model share its
-          reasoning level. Reviewers are configured under <Link to={paths.settings("reviews")}>Code review</Link>.
+          thinking level. Reviewers are configured under <Link to={paths.settings("reviews")}>Code review</Link>.
         </p>
       </section>
     </>
