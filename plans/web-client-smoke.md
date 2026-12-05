@@ -47,8 +47,10 @@ YCC_TOKEN=<token> ycc daemon --web --addr 127.0.0.1:8791
    session is waiting, then most recent first, each row with project and task ids, the age (or a
    running, background, paused, or error state) right-aligned, and a two-line title; a waiting row
    has a bell and an unread row a dot in its gutter. "Load older sessions" pages
-   further back. The project switcher scopes the list to one project and back to Recent. A project
-   with no sessions offers "Start a session".
+   further back. The scope chips (All, then each project with its live squares and waiting or
+   unread count) scope the list to one project and back; clicking the selected chip again lists
+   only its active sessions, and once more restores the list. A project with no sessions offers
+   "Start a session".
 3. Open the live session. User and model turns are prominent; tool, reasoning, review, and
    system detail fold; a question and its answer render as one exchange. Model or tool text that
    contains markup (for example `<b>x</b>` or `<script>`) displays literally.
@@ -115,9 +117,9 @@ YCC_TOKEN=<token> ycc daemon --web --addr 127.0.0.1:8791
     the match, scrolls it into view, and opens a folded row it lands in. Enter steps to older
     matches, Shift+Enter to newer ones, wrapping once the whole history is loaded; Esc closes it and
     clears the highlights.
-18. Backlog browsing. With "All projects" selected, the sidebar's Backlog asks which project (last
-    viewed first); a scoped project opens `/p/<project>/backlog` directly, and the project switcher
-    follows to another project's backlog. The table hides done tasks until "Show done"; status
+18. Backlog browsing. With the All chip selected, the sidebar's Backlog asks which project (last
+    viewed first); a scoped project opens `/p/<project>/backlog` directly, and the scope chips
+    follow to another project's backlog. The table hides done tasks until "Show done"; status
     chips, "Actionable only" (todo or in-progress tasks whose dependencies are done), and the text
     filter (id, title, status, or a dependency id) narrow it; the count reads "N of M tasks".
     Column headers sort both ways (status order is active work first, done last). Blocked rows say
@@ -225,7 +227,7 @@ YCC_TOKEN=<token> ycc daemon --web --addr 127.0.0.1:8791
     or months by span; cost or tokens), sortable columns with a share bar, task and session cells
     that link (scoped views), the subscription allowance (per-window usage, reset time, or the
     account's unavailable/stale state), and the spend-guard caps. The projects page, the
-    project switcher, and a session's Settings panel ("Full usage →") lead here.
+    scope chips, and a session's Settings panel ("Full usage →") lead here.
 35. Settings (`/settings`). Default roles (coordinator, implementer, reviewers — the last reviewer
     can't be unchecked), default reasoning per role, and the work implementation apply at once
     (`ListModels` reflects them). Models: add one (a key_env that looks like a key, or isn't a

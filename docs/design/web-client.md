@@ -19,10 +19,15 @@ The client targets laptop and desktop viewports (about 1024px wide and up). It d
 phone layout; narrow windows remain usable but are not a design target. The shell has three
 regions:
 
-- a sidebar with the project switcher, the session inbox (meaningful state, needs-answer,
+- a sidebar with the project scope chips, the session inbox (meaningful state, needs-answer,
   follow-up and unread markers), and one row of icon links (labels as tooltips) to Backlog, Work
   loop, Workstreams, Watches, Usage, Files, History, Memory/Plans, and Settings, so the inbox keeps the
-  height. While workstreams are in flight, a labelled one-line Workstreams status sits under the
+  height. The scope chips are the iOS home's: All plus every project, most recently active first,
+  wrapping to rows (the narrow sidebar does not scroll sideways) and scrolling past four. A chip
+  shows one live square per session with work in flight, hollow while the session only waits on
+  its own background jobs, and one count for the loudest of waiting questions and unread sessions.
+  The selected chip is inverted; clicking it again switches the sidebar list to Active and back,
+  and the chip takes the live colour meanwhile. While workstreams are in flight, a labelled one-line Workstreams status sits under the
   work-loop lines, and workstream sessions carry a branch mark linking to them. While the scoped
   project's session coordination is on, a Live sessions line below them counts live sessions and
   active notices and opens `/p/<project>/live`: live sessions with intent, held task and claimed

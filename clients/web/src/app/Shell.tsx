@@ -1,4 +1,4 @@
-// The desktop shell: sidebar (project switcher, session list, navigation),
+// The desktop shell: sidebar (project scope chips, session list, navigation),
 // main pane (the routed surface), and the closable, resizable inspector.
 import { Link, NavLink, Outlet, useLocation, useNavigate, useParams } from "react-router";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
@@ -29,8 +29,8 @@ import { CoordinationSidebarLine } from "../features/coordination/SidebarLine";
 import { requestIntent } from "./intents";
 import { MenuButton } from "../ui/Menu";
 import { Icon, type IconName } from "../ui/icons";
-import { gitSyncBadge, gitSyncTitle } from "../features/projects/model";
-import { ProjectPicker, type ProjectOption } from "../features/projects/ProjectPicker";
+import { gitSyncTitle } from "../features/projects/model";
+import { ScopeChips, type ScopeOption } from "../features/projects/ScopeChips";
 import { ProjectDialogs, openAddProject, openRemoveProject, openRenameProject } from "../features/projects/ProjectDialogs";
 import { AnthropicLoginDialog, openAnthropicLogin, openOpenAILogin } from "../features/settings/AnthropicLogin";
 import { SETTINGS_INTENT } from "../features/settings/SettingsPage";
@@ -38,7 +38,7 @@ import { CommandPalette } from "../features/palette/Palette";
 import { HelpOverlay } from "../features/palette/HelpOverlay";
 import { openHelp, togglePalette } from "../features/palette/state";
 import { useReadMarks } from "../features/sessions/unread";
-import { projectActivity } from "../features/sessions/activity";
+import { projectActivity, projectsByRecency } from "../features/sessions/activity";
 import { adjacentSession, nextNeedsAnswer } from "../features/sessions/navigation";
 import { useSessionWatch } from "../features/notify/useSessionWatch";
 import { NotificationPrompt, enableFromGesture, sendTestNotification } from "../features/notify/NotifyControls";
@@ -108,24 +108,35 @@ function ProjectSwitcher() {
   useEffect(() => {
     if (scope && projects && !names.includes(scope)) setScope(null);
   }, [scope, projects, names, setScope]);
-  const options: ProjectOption[] = [
-    { value: null, label: "All projects", activity: activity.total },
-    ...(projects ?? []).map((p) => ({
+  // The selected chip is "live" while the sidebar lists only active sessions.
+  const live = useSidebarFilter() === "active";
+  const options: ScopeOption[] = [
+    { value: null, label: "All", activity: activity.total },
+    // Most recently active first, as on iOS.
+    ...projectsByRecency(projects ?? [], all?.rows ?? []).map((p) => ({
       value: p.name,
       label: p.name,
       activity: activity.byProject.get(p.name),
-      git: gitSyncBadge(p.git),
-      gitTitle: gitSyncTitle(p.git),
+      detail: gitSyncTitle(p.git),
     })),
   ];
   return (
     <div className="project-switcher-row">
       <div className="project-switcher">
-        <ProjectPicker
+        <ScopeChips
           options={options}
           value={scope}
-          onChange={(next) => {
-            track.action("sidebar.scope", "click", { to: next ? "project" : "all" });
+          live={live}
+          onSelect={(next, position) => {
+            // The selected chip again flips its list between everything and
+            // active sessions only; another chip switches scope, landing on everything.
+            if (next === scope) {
+              track.action("sidebar.scope_live", "click", { to: live ? "all" : "active" });
+              setSidebarFilter(live ? "inbox" : "active");
+              return;
+            }
+            track.action("sidebar.scope", "click", { to: next ? "project" : "all", pos: String(position) });
+            if (live) setSidebarFilter("inbox");
             setScope(next);
             // On a list page, follow the scope; elsewhere keep the current view.
             const onList = location.pathname === "/" || /^\/p\/[^/]+\/?$/.test(location.pathname);

@@ -556,126 +556,109 @@ h1.brand {
 }
 
 .project-switcher {
-  padding: 0 12px 8px;
+  padding: 0 4px 8px 12px;
 }
 
-/* The project picker (ProjectPicker.tsx): a select-styled button over a listbox. */
-.project-picker {
-  position: relative;
-}
-
-.project-picker-btn {
+/* Scope chips (ScopeChips.tsx), as on the iOS home: selected is inverted, the
+   rest are hairline outlines. The 3px inset keeps focus rings inside the
+   scrolling box. */
+.scope-chips {
   display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  /* Four and a half rows, then the chips scroll: the cut row says there are more. */
+  max-height: 144px;
+  overflow-y: auto;
+  margin: -3px;
+  padding: 3px;
+}
+
+.scope-chip {
+  display: inline-flex;
   align-items: center;
   gap: 6px;
-  width: 100%;
+  max-width: 100%;
   font: inherit;
   font-family: var(--mono);
   font-weight: 400;
   font-size: var(--fs-xs);
   line-height: 20px;
-  text-align: left;
   color: var(--fg);
-  background-color: var(--surface);
-  background-image: var(--chevron);
-  background-repeat: no-repeat;
-  background-position: right 9px center;
-  background-size: 12px;
+  background: transparent;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
-  padding: 5px 28px 5px 10px;
+  padding: 2px 9px;
   cursor: pointer;
   transition:
-    border-color 0.12s,
-    box-shadow 0.12s;
+    background-color 0.12s,
+    border-color 0.12s;
 }
 
-.project-picker-btn:hover:not(:focus-visible) {
-  border-color: color-mix(in srgb, var(--fg-subtle) 60%, var(--border-strong));
+.scope-chip:hover {
+  background: var(--bg-sunk);
 }
 
-.project-picker-btn:focus-visible,
-.project-picker-btn[aria-expanded="true"] {
+.scope-chip:focus-visible {
   outline: none;
-  border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--ring);
 }
 
-.project-picker-name,
-.project-option-name {
-  flex: 1;
+.scope-chip.selected {
+  color: var(--bg);
+  background: var(--fg);
+  border-color: var(--fg);
+}
+
+/* Listing active sessions only: the selected chip takes the live colour. */
+.scope-chip.selected.live {
+  background: var(--ok);
+  border-color: var(--ok);
+}
+
+.scope-chip-name {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.project-picker-list {
-  position: absolute;
-  top: calc(100% + 4px);
-  left: 0;
-  right: 0;
-  z-index: 20;
-  margin: 0;
-  padding: 4px;
-  list-style: none;
-  max-height: min(60vh, 420px);
-  overflow-y: auto;
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow-md);
-  outline: none;
-}
-
-.project-option {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 8px;
-  border-radius: var(--radius-sm);
-  font-size: var(--fs-sm);
-  line-height: 18px;
-  color: var(--fg);
-  cursor: pointer;
-}
-
-.project-option.cursor {
-  background: var(--bg-sunk);
-}
-
-.project-option.selected .project-option-name {
-  font-weight: 600;
-  color: var(--accent);
-}
-
-.project-option.all {
-  margin-bottom: 4px;
-  box-shadow: 0 4px 0 -3px var(--border);
-}
-
-.project-option-git {
-  flex: none;
-  margin-right: auto;
-  padding-right: 6px;
-  font-size: var(--fs-2xs);
-  color: var(--fg-subtle);
-  font-variant-numeric: tabular-nums;
-}
-
-/* The git badge hugs the name, keeping activity badges in a right-hand column. */
-.project-option:has(.project-option-git) .project-option-name {
-  flex: 0 1 auto;
-}
-
-/* Activity badges, iOS drawer order: waiting (loudest), unread, active. */
-.activity-badges {
+.scope-chip-cue {
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
 }
 
+/* One plain count for the loudest of waiting question > unread. */
+.scope-chip-count {
+  font-size: var(--fs-2xs);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.scope-chip-count.waiting {
+  color: var(--warn);
+}
+
+.scope-chip-count.unread {
+  color: var(--accent);
+}
+
+/* State colours would fight the inverted fill: the cue takes the label colour. */
+.scope-chip.selected .scope-chip-count {
+  color: inherit;
+}
+
+.scope-chip.selected .activity-squares > span {
+  background: currentColor;
+}
+
+.scope-chip.selected .activity-squares > span.awaiting-jobs {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+
+/* The sidebar heading's unread count (mark all read). */
 .activity-badge {
   min-width: 18px;
   padding: 0 5px;
@@ -685,11 +668,6 @@ h1.brand {
   line-height: 16px;
   text-align: center;
   font-variant-numeric: tabular-nums;
-}
-
-.activity-badge.waiting {
-  background: var(--warn);
-  color: var(--bg);
 }
 
 .activity-badge.unread {
@@ -5744,7 +5722,7 @@ th[aria-sort="descending"] .sort-btn {
 }
 
 .project-menu-btn {
-  margin-top: 3px;
+  margin-top: 1px;
 }
 
 .menu.align-left {

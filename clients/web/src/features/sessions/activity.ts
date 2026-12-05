@@ -1,8 +1,8 @@
-// Per-project activity counts for the project switcher (pure): sessions
+// Per-project activity counts for the sidebar's scope chips (pure): sessions
 // waiting for an answer, sessions with unread agent activity, and live
 // sessions with work in flight (working, or idle and only waiting on their own
-// background jobs), as the iOS workspace drawer's badges count them.
-import { needsAnswer, type FeedRow } from "./feed";
+// background jobs), as the iOS scope chips count them.
+import { needsAnswer, recencyMs, type FeedRow } from "./feed";
 import type { SessionSummary } from "../../gen/ycc/v1/ycc_pb";
 
 export interface Activity {
@@ -59,8 +59,20 @@ export function projectActivity(rows: readonly FeedRow[], isUnread: (row: FeedRo
   return { total, byProject };
 }
 
-export function hasActivity(a: Activity | undefined): boolean {
-  return !!a && (a.needsAnswer > 0 || a.unread > 0 || a.active > 0);
+/**
+ * Projects ordered by their newest loaded session, most recent first (YccKit's
+ * projectsByRecency); projects with no loaded session keep registration order
+ * at the end.
+ */
+export function projectsByRecency<P extends { name: string }>(projects: readonly P[], rows: readonly FeedRow[]): P[] {
+  const latest = new Map<string, number>();
+  for (const row of rows) {
+    const at = recencyMs(row.session);
+    if (at > (latest.get(row.project) ?? Number.NEGATIVE_INFINITY)) latest.set(row.project, at);
+  }
+  const at = (p: P) => latest.get(p.name) ?? Number.NEGATIVE_INFINITY;
+  // Array.prototype.sort is stable: ties keep registration order.
+  return projects.slice().sort((a, b) => (at(a) === at(b) ? 0 : at(b) > at(a) ? 1 : -1));
 }
 
 /** "1 waiting for an answer, 2 unread, 1 working, 1 waiting on jobs" (empty when quiet), for labels and tooltips. */
