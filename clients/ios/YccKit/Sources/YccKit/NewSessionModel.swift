@@ -28,18 +28,22 @@ public protocol NewSessionSource: Sendable {
 extension YccClient: NewSessionSource {}
 
 /// Client-side memory of the last-used project so a returning user gets a
-/// sensible default. The mode is deliberately not remembered: a new session
-/// starts in the daemon's default mode (chat) unless the user picks another.
-/// Abstracted behind a protocol so tests can stub it without touching
-/// `UserDefaults`.
+/// sensible default, and of the unsent prompt so a composer closed by
+/// accident (or an app iOS ended in the background) reopens with it. The mode
+/// is deliberately not remembered: a new session starts in the daemon's
+/// default mode (chat) unless the user picks another. Abstracted behind a
+/// protocol so tests can stub it without touching `UserDefaults`.
 public protocol SessionDefaultsStore: AnyObject {
     var lastProject: String? { get set }
+    /// The unsent opening prompt; `nil` when there is none.
+    var draftPrompt: String? { get set }
 }
 
 /// The production ``SessionDefaultsStore``: `UserDefaults`-backed.
 public final class UserDefaultsSessionDefaults: SessionDefaultsStore {
     private let defaults: UserDefaults
     private static let projectKey = "ycc.newSession.project"
+    private static let draftKey = "ycc.newSession.draft"
 
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -48,6 +52,11 @@ public final class UserDefaultsSessionDefaults: SessionDefaultsStore {
     public var lastProject: String? {
         get { defaults.string(forKey: Self.projectKey) }
         set { defaults.set(newValue, forKey: Self.projectKey) }
+    }
+
+    public var draftPrompt: String? {
+        get { defaults.string(forKey: Self.draftKey) }
+        set { defaults.set(newValue, forKey: Self.draftKey) }
     }
 }
 
@@ -114,8 +123,11 @@ public final class NewSessionModel {
         selectedSubagentModels = selection
     }
 
-    /// The multiline prompt composer draft.
-    public var prompt: String = ""
+    /// The multiline prompt composer draft. Saved as it changes, so it
+    /// outlives the composer until a session starts with it.
+    public var prompt: String = "" {
+        didSet { defaults.draftPrompt = prompt.isEmpty ? nil : prompt }
+    }
     /// Pictures attached to the opening prompt (at most
     /// ``PictureAttachments/maxCount``). They travel with `StartSession`, so the
     /// agent sees the screenshot on its FIRST turn rather than a turn later.
@@ -174,6 +186,7 @@ public final class NewSessionModel {
         self.cacheGeneration = cache?.generation ?? 0
         // Recall the last-used project up front so the picker opens on it.
         self.selectedProject = initialProject ?? defaults.lastProject ?? ""
+        self.prompt = defaults.draftPrompt ?? ""
         if let catalog = cache?.value(.newSessionCatalog, as: Catalog.self) {
             apply(catalog)
         }
@@ -505,6 +518,8 @@ public final class NewSessionModel {
         // The project is a sticky convenience; the mode, model and thinking deliberately
         // are NOT, so the next composer opens back on the daemon's defaults.
         defaults.lastProject = selectedProject
+        // The draft went out with the session; the next composer opens empty.
+        defaults.draftPrompt = nil
     }
 }
 

@@ -76,6 +76,7 @@ private final class MockNewSessionSource: NewSessionSource, @unchecked Sendable 
 /// An in-memory ``SessionDefaultsStore`` so recall/persist is testable.
 private final class MockDefaults: SessionDefaultsStore {
     var lastProject: String?
+    var draftPrompt: String?
 }
 
 @MainActor
@@ -536,6 +537,46 @@ final class NewSessionModelTests: XCTestCase {
         await next.load()
         XCTAssertEqual(next.selectedMode, "work")
         XCTAssertEqual(next.selectedProject, "one")
+    }
+
+    func testUnsentPromptSurvivesComposerUntilStarted() async {
+        let defaults = MockDefaults()
+        let source = MockNewSessionSource()
+        source.modes = [mode("chat")]
+        source.projects = [project("one")]
+        source.startedSessionId = "s_1"
+        let first = NewSessionModel(source: source, defaults: defaults)
+        first.prompt = "half-typed idea"
+
+        // A composer closed (or an app ended) mid-draft reopens with it.
+        let reopened = NewSessionModel(source: source, defaults: defaults)
+        XCTAssertEqual(reopened.prompt, "half-typed idea")
+
+        // Clearing the field forgets it.
+        reopened.prompt = ""
+        XCTAssertNil(defaults.draftPrompt)
+
+        // Starting the session consumes it.
+        reopened.prompt = "go"
+        await reopened.load()
+        let id = await reopened.start()
+        XCTAssertEqual(id, "s_1")
+        XCTAssertNil(defaults.draftPrompt)
+        XCTAssertEqual(NewSessionModel(source: source, defaults: defaults).prompt, "")
+    }
+
+    func testFailedStartKeepsDraft() async {
+        let defaults = MockDefaults()
+        let source = MockNewSessionSource()
+        source.modes = [mode("chat")]
+        source.startError = YccError.rpc(message: "boom")
+        let model = NewSessionModel(source: source, defaults: defaults)
+        await model.load()
+        model.prompt = "keep me"
+
+        let id = await model.start()
+        XCTAssertNil(id)
+        XCTAssertEqual(defaults.draftPrompt, "keep me")
     }
 
     func testStartWithoutValidStateReturnsNil() async {

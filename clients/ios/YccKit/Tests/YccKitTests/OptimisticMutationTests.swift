@@ -1577,6 +1577,7 @@ private final class CatalogSource: NewSessionSource, @unchecked Sendable {
 
 private final class MemoryDefaults: SessionDefaultsStore {
     var lastProject: String?
+    var draftPrompt: String?
 }
 
 @MainActor
