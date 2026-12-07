@@ -20,6 +20,7 @@ import { Markdown } from "../markdown/Markdown";
 import { relativeTime } from "../sessions/feed";
 import { FileLinksProvider, type FileLinkHandler } from "./FileRef";
 import { PublishControl } from "./PublishControl";
+import { useShowHidden } from "./showHidden";
 import { InspectorHandoffLink } from "../inspector/inspector";
 import { formatReference, type FileReference, type LineRange } from "./fileReference";
 import {
@@ -49,10 +50,12 @@ function codeOf(err: unknown): Code | null {
 
 /** ListFiles for one directory (shared with the tree's cache). */
 export function useFileList(t: FileTarget, enabled = true) {
+  const includeHidden = useShowHidden();
   return useQuery({
-    queryKey: queryKeys.fileList(t.project, t.sessionId, t.path),
+    queryKey: queryKeys.fileList(t.project, t.sessionId, t.path, includeHidden),
     enabled,
-    queryFn: ({ signal }) => client.listFiles({ project: t.project, sessionId: t.sessionId, path: t.path }, { signal }),
+    queryFn: ({ signal }) =>
+      client.listFiles({ project: t.project, sessionId: t.sessionId, path: t.path, includeHidden }, { signal }),
   });
 }
 

@@ -13,6 +13,7 @@ import type { ListFilesResponse } from "../../gen/ycc/v1/ycc_pb";
 import { DirListing, FileViewer, useFileList } from "./FileViewer";
 import type { FileReference, LineRange } from "./fileReference";
 import { crumbs, dirname, expandTo, flattenTree, parseFileLocation, toggle, type TreeEntry } from "./model";
+import { setShowHidden, useShowHidden } from "./showHidden";
 
 export function FilesPage({ project, splat }: { project: string; splat: string }) {
   const location = useLocation();
@@ -29,6 +30,7 @@ export function FilesPage({ project, splat }: { project: string; splat: string }
   else if (parent.data) kind = parent.data.entries.find((e) => e.name === loc.path.split("/").pop())?.isDir ? "dir" : "file";
   else if (parent.isError) kind = "file";
   const root = useFileList({ project, sessionId: session, path: "" });
+  const showHidden = useShowHidden();
 
   const open = useCallback(
     (ref: FileReference) => navigate(paths.files(project, ref.path, { session, lines: ref.lines })),
@@ -86,6 +88,18 @@ export function FilesPage({ project, splat }: { project: string; splat: string }
           )}
           <button
             type="button"
+            className="btn ghost small hidden-toggle"
+            aria-pressed={showHidden}
+            onClick={() => {
+              track.action("files.show_hidden", "click", { on: !showHidden });
+              setShowHidden(!showHidden);
+            }}
+            title="List dotfiles and dot-directories (never .git)"
+          >
+            <Icon name="watches" size={14} /> Hidden
+          </button>
+          <button
+            type="button"
             className="btn ghost small"
             onClick={() => void qc.invalidateQueries({ queryKey: queryKeys.filesAll })}
             data-track="files.refresh"
@@ -137,10 +151,12 @@ function FileTree({
   const [expanded, setExpanded] = useState<Set<string>>(() => expandTo(new Set(), current, currentIsDir));
   useEffect(() => setExpanded((e) => expandTo(e, current, currentIsDir)), [current, currentIsDir]);
   const dirs = useMemo(() => ["", ...expanded], [expanded]);
+  const includeHidden = useShowHidden();
   const results = useQueries({
     queries: dirs.map((path) => ({
-      queryKey: queryKeys.fileList(project, session, path),
-      queryFn: ({ signal }: { signal: AbortSignal }) => client.listFiles({ project, sessionId: session, path }, { signal }),
+      queryKey: queryKeys.fileList(project, session, path, includeHidden),
+      queryFn: ({ signal }: { signal: AbortSignal }) =>
+        client.listFiles({ project, sessionId: session, path, includeHidden }, { signal }),
     })),
   });
   const listings = new Map<string, TreeEntry[]>();

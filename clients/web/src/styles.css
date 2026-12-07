@@ -6147,6 +6147,12 @@ th[aria-sort="descending"] .sort-btn {
   flex-shrink: 0;
 }
 
+.files-head-actions .hidden-toggle[aria-pressed="true"] {
+  background: var(--selected);
+  border-color: var(--border-strong);
+  color: var(--fg);
+}
+
 .worktree-chip {
   display: inline-flex;
   align-items: center;

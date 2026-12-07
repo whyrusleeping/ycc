@@ -70,7 +70,8 @@ export const queryKeys = {
   /** GetPlan. */
   plan: (project: string, name: string) => ["plan", project, name] as const,
   /** ListFiles of a directory, against a session's worktree ("" = the project root). */
-  fileList: (project: string, sessionId: string, path: string) => ["files", "list", project, sessionId, path] as const,
+  fileList: (project: string, sessionId: string, path: string, hidden: boolean) =>
+    ["files", "list", project, sessionId, path, hidden] as const,
   /** ReadFile. */
   fileRead: (project: string, sessionId: string, path: string) => ["files", "read", project, sessionId, path] as const,
   /** GetPublications for one file: the share target and the file's live links. */
