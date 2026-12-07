@@ -181,6 +181,47 @@ away from that session, and at most once across tabs and reloads through a ledge
 storage. Permission is requested only from a user gesture; on an insecure origin (plain http on a
 non-loopback address) the client explains why notifications are unavailable.
 
+### To revisit
+
+Accepted 2026-12-07 as a trial on the web client; not yet built.
+
+Unread clears when a session is opened, which is when the user starts owing it a decision, and the
+follow-up flag has to be set by hand at that moment. "To revisit" keeps a conversation listed
+until the user settles it. Opening a session marks it seen, never settled.
+
+A session is to revisit when all of these hold:
+
+- it is the user's own by the Manual filter's rule: a user-launched chat, a work session in which
+  the user sent a follow-up message, or a watch run the user answered or messaged;
+- its coordinator's latest turn has ended, by a reply or an error, and the session is not
+  running, paused, or idle on its own background jobs;
+- no question is pending (a pending question lists under "Needs answer" instead);
+- that turn ended after the session's done mark.
+
+The state does not depend on the session being in daemon memory. It ends when the user sends a
+message, since the session then runs, and returns when that turn ends. It also ends when the user
+marks the row Done. Done records the turn the client was showing, so a Done sent from a stale
+list does not settle a later reply, and it also marks the session read. Undo restores the
+previous mark. Nothing expires and there is no cap; there is no bulk Done.
+
+The daemon derives the state so that every client agrees. Session summaries carry it with the
+time the turn ended and a one-line preview of the reply, and the first history page pins
+to-revisit rows the way it pins live and flagged ones, so an old row cannot fall off the list.
+Done marks are daemon-held per session, beside the read marks, and begin with a baseline when
+the feature is first used: turns that ended before it are not listed.
+
+The sidebar inbox and the main session list show a "To revisit" section below "Needs answer" and
+above "Follow up", in every scope, oldest reply first. A row appears in the first section it
+qualifies for. Rows show the project, how long ago the agent replied, and the preview; unread
+styling is unchanged, so a row the user has opened reads as seen. Done is on the row (a button
+and a key) and beside the session's latest reply, and raises a toast with Undo. The section
+heading carries the count; chip counts, unread marks, follow-up flags, and notifications are
+unchanged.
+
+Backlog tasks do not join this list: in review is a stage, not a request to the user. Snoozing
+with a note, a feed of routine completions, and the iOS client are left until the trial has been
+reviewed.
+
 ### Session input and pictures
 
 Starting, re-opening, and steering sessions use the same RPCs as the other clients: `StartSession`
