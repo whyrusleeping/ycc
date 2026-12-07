@@ -57,6 +57,9 @@ const (
 	// SessionServiceMarkSessionsReadProcedure is the fully-qualified name of the SessionService's
 	// MarkSessionsRead RPC.
 	SessionServiceMarkSessionsReadProcedure = "/ycc.v1.SessionService/MarkSessionsRead"
+	// SessionServiceMarkSessionDoneProcedure is the fully-qualified name of the SessionService's
+	// MarkSessionDone RPC.
+	SessionServiceMarkSessionDoneProcedure = "/ycc.v1.SessionService/MarkSessionDone"
 	// SessionServiceGetQuickRepliesProcedure is the fully-qualified name of the SessionService's
 	// GetQuickReplies RPC.
 	SessionServiceGetQuickRepliesProcedure = "/ycc.v1.SessionService/GetQuickReplies"
@@ -365,6 +368,8 @@ type SessionServiceClient interface {
 	SetSessionFollowUp(context.Context, *connect.Request[v1.SetSessionFollowUpRequest]) (*connect.Response[v1.SetSessionFollowUpResponse], error)
 	// MarkSessionsRead advances the user's shared per-session read marks.
 	MarkSessionsRead(context.Context, *connect.Request[v1.MarkSessionsReadRequest]) (*connect.Response[v1.MarkSessionsReadResponse], error)
+	// MarkSessionDone settles (or, restoring, unsettles) a "To revisit" session.
+	MarkSessionDone(context.Context, *connect.Request[v1.MarkSessionDoneRequest]) (*connect.Response[v1.MarkSessionDoneResponse], error)
 	GetQuickReplies(context.Context, *connect.Request[v1.GetQuickRepliesRequest]) (*connect.Response[v1.GetQuickRepliesResponse], error)
 	SetQuickReplies(context.Context, *connect.Request[v1.SetQuickRepliesRequest]) (*connect.Response[v1.SetQuickRepliesResponse], error)
 	// GetSessionTranscript returns a session's full event log (live or persisted)
@@ -615,6 +620,12 @@ func NewSessionServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			httpClient,
 			baseURL+SessionServiceMarkSessionsReadProcedure,
 			connect.WithSchema(sessionServiceMethods.ByName("MarkSessionsRead")),
+			connect.WithClientOptions(opts...),
+		),
+		markSessionDone: connect.NewClient[v1.MarkSessionDoneRequest, v1.MarkSessionDoneResponse](
+			httpClient,
+			baseURL+SessionServiceMarkSessionDoneProcedure,
+			connect.WithSchema(sessionServiceMethods.ByName("MarkSessionDone")),
 			connect.WithClientOptions(opts...),
 		),
 		getQuickReplies: connect.NewClient[v1.GetQuickRepliesRequest, v1.GetQuickRepliesResponse](
@@ -1224,6 +1235,7 @@ type sessionServiceClient struct {
 	listHomeSessions          *connect.Client[v1.ListHomeSessionsRequest, v1.ListHomeSessionsResponse]
 	setSessionFollowUp        *connect.Client[v1.SetSessionFollowUpRequest, v1.SetSessionFollowUpResponse]
 	markSessionsRead          *connect.Client[v1.MarkSessionsReadRequest, v1.MarkSessionsReadResponse]
+	markSessionDone           *connect.Client[v1.MarkSessionDoneRequest, v1.MarkSessionDoneResponse]
 	getQuickReplies           *connect.Client[v1.GetQuickRepliesRequest, v1.GetQuickRepliesResponse]
 	setQuickReplies           *connect.Client[v1.SetQuickRepliesRequest, v1.SetQuickRepliesResponse]
 	getSessionTranscript      *connect.Client[v1.GetSessionTranscriptRequest, v1.GetSessionTranscriptResponse]
@@ -1363,6 +1375,11 @@ func (c *sessionServiceClient) SetSessionFollowUp(ctx context.Context, req *conn
 // MarkSessionsRead calls ycc.v1.SessionService.MarkSessionsRead.
 func (c *sessionServiceClient) MarkSessionsRead(ctx context.Context, req *connect.Request[v1.MarkSessionsReadRequest]) (*connect.Response[v1.MarkSessionsReadResponse], error) {
 	return c.markSessionsRead.CallUnary(ctx, req)
+}
+
+// MarkSessionDone calls ycc.v1.SessionService.MarkSessionDone.
+func (c *sessionServiceClient) MarkSessionDone(ctx context.Context, req *connect.Request[v1.MarkSessionDoneRequest]) (*connect.Response[v1.MarkSessionDoneResponse], error) {
+	return c.markSessionDone.CallUnary(ctx, req)
 }
 
 // GetQuickReplies calls ycc.v1.SessionService.GetQuickReplies.
@@ -1877,6 +1894,8 @@ type SessionServiceHandler interface {
 	SetSessionFollowUp(context.Context, *connect.Request[v1.SetSessionFollowUpRequest]) (*connect.Response[v1.SetSessionFollowUpResponse], error)
 	// MarkSessionsRead advances the user's shared per-session read marks.
 	MarkSessionsRead(context.Context, *connect.Request[v1.MarkSessionsReadRequest]) (*connect.Response[v1.MarkSessionsReadResponse], error)
+	// MarkSessionDone settles (or, restoring, unsettles) a "To revisit" session.
+	MarkSessionDone(context.Context, *connect.Request[v1.MarkSessionDoneRequest]) (*connect.Response[v1.MarkSessionDoneResponse], error)
 	GetQuickReplies(context.Context, *connect.Request[v1.GetQuickRepliesRequest]) (*connect.Response[v1.GetQuickRepliesResponse], error)
 	SetQuickReplies(context.Context, *connect.Request[v1.SetQuickRepliesRequest]) (*connect.Response[v1.SetQuickRepliesResponse], error)
 	// GetSessionTranscript returns a session's full event log (live or persisted)
@@ -2123,6 +2142,12 @@ func NewSessionServiceHandler(svc SessionServiceHandler, opts ...connect.Handler
 		SessionServiceMarkSessionsReadProcedure,
 		svc.MarkSessionsRead,
 		connect.WithSchema(sessionServiceMethods.ByName("MarkSessionsRead")),
+		connect.WithHandlerOptions(opts...),
+	)
+	sessionServiceMarkSessionDoneHandler := connect.NewUnaryHandler(
+		SessionServiceMarkSessionDoneProcedure,
+		svc.MarkSessionDone,
+		connect.WithSchema(sessionServiceMethods.ByName("MarkSessionDone")),
 		connect.WithHandlerOptions(opts...),
 	)
 	sessionServiceGetQuickRepliesHandler := connect.NewUnaryHandler(
@@ -2737,6 +2762,8 @@ func NewSessionServiceHandler(svc SessionServiceHandler, opts ...connect.Handler
 			sessionServiceSetSessionFollowUpHandler.ServeHTTP(w, r)
 		case SessionServiceMarkSessionsReadProcedure:
 			sessionServiceMarkSessionsReadHandler.ServeHTTP(w, r)
+		case SessionServiceMarkSessionDoneProcedure:
+			sessionServiceMarkSessionDoneHandler.ServeHTTP(w, r)
 		case SessionServiceGetQuickRepliesProcedure:
 			sessionServiceGetQuickRepliesHandler.ServeHTTP(w, r)
 		case SessionServiceSetQuickRepliesProcedure:
@@ -2974,6 +3001,10 @@ func (UnimplementedSessionServiceHandler) SetSessionFollowUp(context.Context, *c
 
 func (UnimplementedSessionServiceHandler) MarkSessionsRead(context.Context, *connect.Request[v1.MarkSessionsReadRequest]) (*connect.Response[v1.MarkSessionsReadResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ycc.v1.SessionService.MarkSessionsRead is not implemented"))
+}
+
+func (UnimplementedSessionServiceHandler) MarkSessionDone(context.Context, *connect.Request[v1.MarkSessionDoneRequest]) (*connect.Response[v1.MarkSessionDoneResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ycc.v1.SessionService.MarkSessionDone is not implemented"))
 }
 
 func (UnimplementedSessionServiceHandler) GetQuickReplies(context.Context, *connect.Request[v1.GetQuickRepliesRequest]) (*connect.Response[v1.GetQuickRepliesResponse], error) {

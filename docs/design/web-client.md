@@ -183,7 +183,7 @@ non-loopback address) the client explains why notifications are unavailable.
 
 ### To revisit
 
-Accepted 2026-12-07 as a trial on the web client; not yet built.
+Accepted 2026-12-07 as a trial on the web client; the daemon contract is in spec §18.6.
 
 Unread clears when a session is opened, which is when the user starts owing it a decision, and the
 follow-up flag has to be set by hand at that moment. "To revisit" keeps a conversation listed
@@ -211,12 +211,13 @@ Done marks are daemon-held per session, beside the read marks, and begin with a 
 the feature is first used: turns that ended before it are not listed.
 
 The sidebar inbox and the main session list show a "To revisit" section below "Needs answer" and
-above "Follow up", in every scope, oldest reply first. A row appears in the first section it
-qualifies for. Rows show the project, how long ago the agent replied, and the preview; unread
-styling is unchanged, so a row the user has opened reads as seen. Done is on the row (a button
-and a key) and beside the session's latest reply, and raises a toast with Undo. The section
-heading carries the count; chip counts, unread marks, follow-up flags, and notifications are
-unchanged.
+above "Follow up", in every scope, oldest reply first. Like needs-answer rows, to-revisit rows
+stay listed under every filter and search. A row appears in the first section it qualifies for.
+Rows show the project, how long ago the agent replied, and the preview; unread styling is
+unchanged, so a row the user has opened reads as seen. Done is on the row (a button, and
+Alt+Shift+D on a focused row or for the open session) and beside the session's latest reply, and raises a toast with
+Undo. The section heading carries the count; chip counts, unread marks, follow-up flags, and
+notifications are unchanged.
 
 Backlog tasks do not join this list: in review is a stage, not a request to the user. Snoozing
 with a note, a feed of routine completions, and the iOS client are left until the trial has been

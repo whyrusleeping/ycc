@@ -2,6 +2,10 @@
 // the backlog table and board, the palette) rather than through the action registry.
 // The help overlay lists them beside every registered action's shortcut.
 import { IS_MAC } from "./platform";
+import { formatShortcut, type Shortcut } from "./actions";
+
+/** Marks the open session Done (registered while it is to revisit). */
+export const DONE_SHORTCUT: Shortcut = { code: "KeyD", alt: true, shift: true, inEditable: !IS_MAC };
 
 export interface ShortcutDoc {
   /** Same id as the registered action it documents, when there is one (the live registration wins). */
@@ -30,6 +34,7 @@ export function contextShortcuts(mac: boolean = IS_MAC): ShortcutDoc[] {
     { id: "doc.paletteMove", title: "Move through results", group: "Command palette", keys: ["↑", "↓"] },
     { id: "doc.paletteRun", title: "Open or run the selected result", group: "Command palette", keys: ["Enter"] },
     { id: "doc.palettePrefix", title: "Only actions / sessions / tasks", group: "Command palette", keys: [">", "@", "#"] },
+    { id: "sessions.done", title: "Done: take the focused To revisit row, or the open session, off the list", group: "Sessions", keys: [formatShortcut(DONE_SHORTCUT, mac)] },
     { id: "doc.escape", title: "Close a dialog, menu, or this overlay", group: "General", keys: ["Esc"] },
   ];
 }

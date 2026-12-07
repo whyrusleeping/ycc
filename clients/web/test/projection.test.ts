@@ -2,7 +2,7 @@
 // version guards, earlier-page merges, detail installs, transient tails, and
 // pending-question state.
 import { describe, expect, it } from "vitest";
-import { SessionProjection } from "../src/features/session/projection";
+import { SessionProjection, showsTurnEnd, type TranscriptRow } from "../src/features/session/projection";
 import type { WireEvent, WireRow, WireState } from "../src/features/session/wire";
 
 function ev(seq: number, type: string, data: Record<string, unknown> = {}, actor = "coordinator"): WireEvent {
@@ -252,5 +252,20 @@ describe("wait_started", () => {
     p.installIndexed(state(1), []);
     p.apply(ev(2, "wait_started", { call_id: "c1", job_ids: ["job_1"], for: "any" }));
     expect(texts(p)).toEqual([]);
+  });
+});
+
+describe("showsTurnEnd", () => {
+  const r = (seq: number, updatedSeq: number, kind: TranscriptRow["kind"], actor = "coordinator"): TranscriptRow =>
+    ({ id: `r${seq}`, seq, updatedSeq, kind, actor, ts: "", detailAvailable: false });
+  it("finds the loaded row a turn's reply or error made, and nothing else", () => {
+    // A reply folded into its model turn's row, a standalone report, an error notice.
+    expect(showsTurnEnd([r(167, 168, { type: "model", text: "Done" })], 168)).toBe(true);
+    expect(showsTurnEnd([r(168, 168, { type: "report", text: "Done" })], 168)).toBe(true);
+    expect(showsTurnEnd([r(20, 20, { type: "system", text: "rate limited", sessionError: true })], 20)).toBe(true);
+    // A bounded tail that starts after the reply, a subagent row, or no turn end.
+    expect(showsTurnEnd([r(170, 170, { type: "system", text: "notice" })], 168)).toBe(false);
+    expect(showsTurnEnd([r(160, 200, { type: "model", text: "sub" }, "implementer")], 168)).toBe(false);
+    expect(showsTurnEnd([r(167, 168, { type: "model", text: "Done" })], 0)).toBe(false);
   });
 });

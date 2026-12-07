@@ -2,7 +2,12 @@
 // needs-answer sessions pinned on top, then most recent first.
 import { Link } from "react-router";
 import { useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useProjects, useSessionFeed, useSetFollowUp } from "../../api/queries";
+import { track } from "../../app/analytics";
+import { markSessionDone, type DoneFrom } from "./done";
+import { matchShortcut } from "../../app/actions";
+import { DONE_SHORTCUT } from "../../app/shortcuts";
 import { errorMessage } from "../../api/client";
 import { paths } from "../../app/paths";
 import { lastViewedProject } from "../../app/memory";
@@ -93,6 +98,21 @@ function FollowUpFlag({ s, pending, onToggle }: { s: SessionSummary; pending: bo
   );
 }
 
+/** Takes a to-revisit row off the list (MarkSessionDone), with an Undo toast. */
+export function DoneButton({ s, onDone, className = "revisit-done" }: { s: SessionSummary; onDone: () => void; className?: string }) {
+  return (
+    <button
+      type="button"
+      className={className}
+      aria-label={`Done: take ${displayTitle(s)} off To revisit`}
+      title="Done — take it off To revisit (it returns when the agent replies again)"
+      onClick={onDone}
+    >
+      ✓
+    </button>
+  );
+}
+
 /**
  * A session row (sidebar and page lists alike), laid out like the iOS inbox
  * so a column of them scans:
@@ -105,7 +125,8 @@ function FollowUpFlag({ s, pending, onToggle }: { s: SessionSummary; pending: bo
  * square), the where/when line is quiet mono with the age (or a running/error
  * state) right-aligned, and a row with nothing to say about where moves its
  * age onto the title line. The page list adds the session's mode to the
- * where line.
+ * where line. A To revisit row ages from the agent's reply, adds a line of
+ * it under the title, and offers Done.
  */
 export function SessionRowView({
   row,
@@ -118,6 +139,7 @@ export function SessionRowView({
   onMarkRead,
   onToggleFollowUp,
   followUpPending = false,
+  onDone,
 }: {
   row: FeedRow;
   showProject: boolean;
@@ -131,13 +153,17 @@ export function SessionRowView({
   onMarkRead?: () => void;
   onToggleFollowUp: () => void;
   followUpPending?: boolean;
+  /** Set on rows in the To revisit section; the caller records the click. */
+  onDone?: (from?: DoneFrom) => void;
 }) {
   const s = row.session;
-  const project = showProject ? displayProject(row) : "";
+  const revisit = !!onDone;
+  const project = showProject || revisit ? displayProject(row) : "";
   const chips = taskChipLabels(s);
   const ids = taskIds(s);
   const state = compactState(s);
-  const age = compactAge(s.lastActivity || s.startedAt, now);
+  const agedAt = revisit && s.turnEndedAt ? s.turnEndedAt : s.lastActivity || s.startedAt;
+  const age = compactAge(agedAt, now);
   const asks = needsAnswer(s);
   const watchRun = s.origin === "watch";
   const modes = variant === "page" ? metadataItems(s) : [];
@@ -145,18 +171,40 @@ export function SessionRowView({
   const trail = (
     <span className="row-trail">
       <FollowUpFlag s={s} pending={followUpPending} onToggle={onToggleFollowUp} />
-      {state ? (
-        <>
-          <span className={`row-state tone-${state.tone}`}>{state.label}</span>
-          {isWorking(s) && <RunTime s={s} now={now} />}
-        </>
+      {onDone && (
+        <DoneButton
+          s={s}
+          onDone={() => {
+            track.action("sessions.done", "click", { from: "list" });
+            onDone("list");
+          }}
+        />
+      )}
+      {state && <span className={`row-state tone-${state.tone}`}>{state.label}</span>}
+      {state && isWorking(s) ? (
+        <RunTime s={s} now={now} />
       ) : (
-        age && <span className="when" title={new Date(s.lastActivity || s.startedAt).toLocaleString()}>{age}</span>
+        (!state || revisit) && age && (
+          <span className="when" title={`${revisit ? "Agent replied " : ""}${new Date(agedAt).toLocaleString()}`}>
+            {age}
+          </span>
+        )
       )}
     </span>
   );
   return (
     <div
+      // The Done key acts on a focused To revisit row (before the open session's action).
+      onKeyDown={
+        onDone
+          ? (e) => {
+              if (e.defaultPrevented || !matchShortcut(e.nativeEvent, DONE_SHORTCUT)) return;
+              e.preventDefault();
+              track.action("sessions.done", "shortcut", { from: "row_key" });
+              onDone("row_key");
+            }
+          : undefined
+      }
       className={`session-row variant-${variant}${active ? " active" : ""}${asks ? " needs" : ""}${unread ? " unread" : ""}${state?.tone === "running" ? " running" : ""}`}
     >
       <span className="row-gutter">
@@ -213,13 +261,18 @@ export function SessionRowView({
             to={paths.session(row.project, s.sessionId)}
             className="session-row-link title-text"
             title={displayTitle(s)}
-            data-track="sessions.open"
+            data-track={revisit ? "sessions.open_revisit" : "sessions.open"}
             aria-current={active ? "page" : undefined}
           >
             {displayTitle(s)}
           </Link>
           {!hasLead && trail}
         </div>
+        {revisit && s.replyPreview && (
+          <div className="row-preview" title={s.replyPreview}>
+            {s.replyPreview}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -339,6 +392,7 @@ export function SessionList({
   const { feed, isLoading, error, loadOlder, loadingOlder } = useSessionFeed(scope);
   const now = useNow();
   const followUp = useSetFollowUp();
+  const qc = useQueryClient();
   const [pageFilter, setPageFilter] = useState<SessionFilter>("inbox");
   const sidebarFilter = useSidebarFilter();
   const filter = variant === "sidebar" ? sidebarFilter : pageFilter;
@@ -415,6 +469,7 @@ export function SessionList({
                 {!g.title ? null : g.kind === "needsAnswer" ? <Icon name="bell" size={12} /> : g.kind === "followUp" ? "⚑" : null}
               </span>
               {g.title ?? "Sessions"}
+              {g.kind === "toRevisit" && <span className="section-count">{g.rows.length}</span>}
             </h3>
           )}
           {g.rows.map((row) => (
@@ -430,6 +485,7 @@ export function SessionList({
               onMarkRead={() => marks.markSummaryRead(row)}
               onToggleFollowUp={() => void followUp.toggle(row)}
               followUpPending={followUp.isPending(row)}
+              onDone={g.kind === "toRevisit" ? (from = "list") => void markSessionDone(qc, row, from) : undefined}
             />
           ))}
         </section>

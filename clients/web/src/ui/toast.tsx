@@ -10,6 +10,13 @@ export interface Toast {
   tone: "error" | "info";
   /** How many times this text was raised while shown. */
   count: number;
+  /** A button beside the text (e.g. Undo); clicking it also dismisses the toast. */
+  action?: ToastAction;
+}
+
+export interface ToastAction {
+  label: string;
+  run: () => void;
 }
 
 let toasts: Toast[] = [];
@@ -26,7 +33,7 @@ function schedule(t: Toast) {
   if (prev) clearTimeout(prev);
   timers.set(
     t.id,
-    setTimeout(() => dismissToast(t.id), t.tone === "error" ? 6000 : 3500),
+    setTimeout(() => dismissToast(t.id), t.tone === "error" || t.action ? 6000 : 3500),
   );
 }
 
@@ -36,10 +43,11 @@ export interface ToastReport {
   err?: unknown;
 }
 
-export function toast(text: string, tone: Toast["tone"] = "error", report?: ToastReport) {
+export function toast(text: string, tone: Toast["tone"] = "error", report?: ToastReport, action?: ToastAction) {
   // Every error toast is a user-visible failure; the text itself is never recorded.
   if (tone === "error") track.error(report?.op ?? "toast", report?.err);
-  const same = toasts.find((t) => t.text === text && t.tone === tone);
+  // A toast with an action (an Undo) is never merged: each keeps its own.
+  const same = action ? undefined : toasts.find((t) => t.text === text && t.tone === tone && !t.action);
   if (same) {
     const bumped = { ...same, count: same.count + 1 };
     toasts = toasts.map((t) => (t === same ? bumped : t));
@@ -47,7 +55,7 @@ export function toast(text: string, tone: Toast["tone"] = "error", report?: Toas
     emit();
     return;
   }
-  const t: Toast = { id: nextId++, text, tone, count: 1 };
+  const t: Toast = { id: nextId++, text, tone, count: 1, action };
   const dropped = toasts.slice(0, -4);
   for (const d of dropped) {
     clearTimeout(timers.get(d.id));
@@ -90,6 +98,18 @@ export function Toasts() {
       {items.map((t) => (
         <div key={t.id} className={`toast toast-${t.tone}`}>
           <span>{t.text}</span>
+          {t.action && (
+            <button
+              type="button"
+              className="toast-action"
+              onClick={() => {
+                dismissToast(t.id);
+                t.action!.run();
+              }}
+            >
+              {t.action.label}
+            </button>
+          )}
           {t.count > 1 && (
             <span className="toast-count" aria-label={`shown ${t.count} times`}>
               ×{t.count}

@@ -908,6 +908,51 @@ a.nav-item:hover,
   color: var(--warn);
 }
 
+/* To revisit: a count in the heading, a line of the agent's reply under the
+ * title, and an always-visible Done. */
+.session-list .section-title .section-count {
+  margin-left: 6px;
+  font-weight: 400;
+  color: var(--fg-subtle);
+}
+
+.row-preview {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  margin-top: 1px;
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+  color: var(--fg-muted);
+}
+
+.revisit-done {
+  flex-shrink: 0;
+  padding: 0 2px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--fg-muted);
+  font: inherit;
+  font-size: var(--fs-xs);
+  line-height: 16px;
+  cursor: pointer;
+}
+
+.revisit-done:hover {
+  color: var(--ok);
+  background: var(--bg-sunk);
+}
+
+.revisit-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 4px 0 8px;
+  padding: 0 14px;
+  font-size: var(--fs-sm);
+}
+
 /* Every row in the follow-up section is flagged: the heading says so, and the
  * flag (to clear it) appears on hover like the flag on any other row. */
 .session-section.followUp .session-row:not(:hover, :focus-within) .follow-up-flag.flagged {
@@ -3092,6 +3137,17 @@ button.opt-chip:hover:not(:disabled),
   box-shadow:
     inset 3px 0 0 var(--error),
     var(--shadow-lg);
+}
+
+.toast-action {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
 }
 
 .toast-close {

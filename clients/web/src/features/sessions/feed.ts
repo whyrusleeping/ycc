@@ -1,6 +1,6 @@
 // Pure session-list logic: merge per-project ListSessionHistory pages into the
-// daemon-wide Recent feed (or one project's list), section it with needs-answer
-// then follow-up sessions pinned first, and derive row labels. Mirrors YccKit's
+// daemon-wide Recent feed (or one project's list), section it with needs-answer,
+// to-revisit, then follow-up sessions pinned first, and derive row labels. Mirrors YccKit's
 // SessionListModel so the web and iOS clients order and label rows alike.
 import type { ProjectInfo, SessionSummary } from "../../gen/ycc/v1/ycc_pb";
 import { shortSessionId } from "../coordination/model";
@@ -19,10 +19,15 @@ export interface FeedRow {
   session: SessionSummary;
   /** Project argument for routing/RPCs ("" resolves server-side). */
   project: string;
+  /**
+   * Listed only for being to revisit (a pin, or past the paging frontier):
+   * badge counts leave such rows out, as they would be without To revisit.
+   */
+  revisitOnly?: boolean;
 }
 
 export interface FeedSection {
-  kind: "needsAnswer" | "followUp" | "all";
+  kind: "needsAnswer" | "toRevisit" | "followUp" | "all";
   title: string | null;
   rows: FeedRow[];
 }
@@ -77,6 +82,27 @@ export function withFollowUp(loads: HistoryLoad[], project: string, sessionId: s
     : load);
 }
 
+/**
+ * Set a row's To revisit state (an optimistic Done or its Undo), leaving the
+ * rest. An Undo passes the row it settled: if a refresh dropped it (it was
+ * pinned only for being to revisit), it is pinned again.
+ */
+export function withToRevisit(
+  loads: HistoryLoad[],
+  project: string,
+  sessionId: string,
+  toRevisit: boolean,
+  restore?: SessionSummary,
+): HistoryLoad[] {
+  const patch = (s: SessionSummary) => s.sessionId === sessionId ? { ...s, toRevisit } : s;
+  return loads.map((load) => {
+    if (load.project !== project) return load;
+    const present = load.sessions.some((s) => s.sessionId === sessionId) || load.pinned.some((s) => s.sessionId === sessionId);
+    const pinned = present || !restore ? load.pinned.map(patch) : [...load.pinned, { ...restore, toRevisit }];
+    return { ...load, sessions: load.sessions.map(patch), pinned };
+  });
+}
+
 export function onlyFollowUp(rows: FeedRow[]): FeedRow[] {
   return rows.filter((row) => row.session.followUp);
 }
@@ -100,9 +126,10 @@ export function buildFeed(loads: HistoryLoad[], scope: string | null): Feed {
     const load = loads.find((l) => l.project === scope);
     if (!load) return { rows: [], hasMore: false, warning, error };
     const seen = new Set(load.sessions.map((s) => s.sessionId));
+    const pins = new Set(load.pinned.filter((s) => !seen.has(s.sessionId) && !s.live && !s.followUp).map((s) => s.sessionId));
     const all = [...load.sessions, ...load.pinned.filter((s) => !seen.has(s.sessionId))];
     return {
-      rows: sortedByRecency(all).map((session) => ({ session, project: load.project })),
+      rows: sortedByRecency(all).map((session) => ({ session, project: load.project, ...(pins.has(session.sessionId) && { revisitOnly: true }) })),
       hasMore: load.nextCursor !== "",
       warning,
       error: load.error && load.sessions.length === 0 ? load.error : undefined,
@@ -117,18 +144,20 @@ export function buildFeed(loads: HistoryLoad[], scope: string | null): Feed {
   const merged: FeedRow[] = [];
   for (const load of loads) {
     for (const session of load.sessions) {
-      // Rows the daemon would have pinned had they been off the page (live
-      // or flagged) pass the frontier as pinned rows do, so the Active
-      // filter and the badges see every live session.
-      if (frontier && precedes(frontier, session) && !(session.live || session.followUp)) continue;
+      // Rows the daemon would have pinned had they been off the page (live,
+      // flagged or to revisit) pass the frontier as pinned rows do, so the
+      // Active filter and the badges see every live session.
+      const behind = !!frontier && precedes(frontier, session) && !(session.live || session.followUp);
+      if (behind && !session.toRevisit) continue;
       if (seen.has(session.sessionId)) continue;
       seen.add(session.sessionId);
-      merged.push({ session, project: load.project });
+      merged.push({ session, project: load.project, ...(behind && { revisitOnly: true }) });
     }
     for (const session of load.pinned) {
       if (seen.has(session.sessionId)) continue;
       seen.add(session.sessionId);
-      merged.push({ session, project: load.project });
+      const revisitOnly = !session.live && !session.followUp;
+      merged.push({ session, project: load.project, ...(revisitOnly && { revisitOnly: true }) });
     }
   }
   const order = new Map(sortedByRecency(merged.map((r) => r.session)).map((s, i) => [s.sessionId, i]));
@@ -140,19 +169,29 @@ export function needsAnswer(s: SessionSummary): boolean {
   return s.waitingInput;
 }
 
+/** The user's own session whose agent replied after their last Done (daemon-derived). */
+export function toRevisit(s: SessionSummary): boolean {
+  return s.toRevisit && !needsAnswer(s);
+}
+
 /**
- * Needs-answer rows pinned first, then follow-up-flagged rows, then the rest,
- * each most-recent first. A lone follow-up section (the Follow-up filter)
- * needs no header.
+ * Needs-answer rows pinned first, then to-revisit rows (oldest reply first),
+ * then follow-up-flagged rows, then the rest, the others most-recent first.
+ * Each row appears in the first section it qualifies for. A lone follow-up
+ * section (the Follow-up filter) needs no header.
  */
 export function sections(rows: FeedRow[]): FeedSection[] {
   const asks = rows.filter((r) => needsAnswer(r.session));
-  const flagged = rows.filter((r) => !needsAnswer(r.session) && r.session.followUp);
-  const rest = rows.filter((r) => !needsAnswer(r.session) && !r.session.followUp);
+  const revisit = rows
+    .filter((r) => toRevisit(r.session))
+    .sort((a, b) => ms(a.session.turnEndedAt) - ms(b.session.turnEndedAt));
+  const flagged = rows.filter((r) => !needsAnswer(r.session) && !toRevisit(r.session) && r.session.followUp);
+  const rest = rows.filter((r) => !needsAnswer(r.session) && !toRevisit(r.session) && !r.session.followUp);
   const out: FeedSection[] = [];
   if (asks.length) out.push({ kind: "needsAnswer", title: "Needs answer", rows: asks });
+  if (revisit.length) out.push({ kind: "toRevisit", title: "To revisit", rows: revisit });
   if (flagged.length) {
-    out.push({ kind: "followUp", title: asks.length || rest.length ? "Follow up" : null, rows: flagged });
+    out.push({ kind: "followUp", title: out.length || rest.length ? "Follow up" : null, rows: flagged });
   }
   if (rest.length) out.push({ kind: "all", title: out.length ? "Recent" : null, rows: rest });
   return out;
@@ -160,7 +199,7 @@ export function sections(rows: FeedRow[]): FeedSection[] {
 
 function ms(value: string): number {
   if (!value) return Number.NEGATIVE_INFINITY;
-  const t = Date.parse(value);
+  const t = Date.parse(value.replace(/(\.\d{3})\d+/, "$1"));
   return Number.isNaN(t) ? Number.NEGATIVE_INFINITY : t;
 }
 

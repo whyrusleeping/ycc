@@ -1,7 +1,7 @@
 // Inbox eligibility is separate from read watermarks: hiding automatic work
 // neither deletes its history nor pretends the user has read it.
 import type { SessionSummary } from "../../gen/ycc/v1/ycc_pb";
-import { displayProject, displayTitle, needsAnswer, taskIds, type FeedRow } from "./feed";
+import { displayProject, displayTitle, needsAnswer, taskIds, toRevisit, type FeedRow } from "./feed";
 import { isActive } from "./activity";
 
 export type SessionFilter = "inbox" | "manual" | "unread" | "questions" | "followup" | "active" | "all";
@@ -40,7 +40,10 @@ export function isListedSession(s: SessionSummary): boolean {
   return s.origin !== "watch" || s.waitingInput || s.followUp || s.humanParticipated;
 }
 
-/** Pending questions stay visible within the selected session scope, even during search. */
+/**
+ * Pending questions and to-revisit sessions stay visible within the selected
+ * session scope, even during search.
+ */
 export function filterSessions(
   rows: readonly FeedRow[],
   filter: SessionFilter,
@@ -67,7 +70,7 @@ export function filterSessions(
       case "all": include = true; break;
     }
     // Keep the selected sidebar row as a navigation anchor after it becomes read.
-    if (needsAnswer(s) || s.sessionId === activeSessionId) return true;
+    if (needsAnswer(s) || toRevisit(s) || s.sessionId === activeSessionId) return true;
     const text = [displayTitle(s), displayProject(row), s.sessionId, ...taskIds(s)].join(" ").toLocaleLowerCase();
     return include && (!needle || text.includes(needle));
   });

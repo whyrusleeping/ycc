@@ -142,7 +142,7 @@ export function useModels(sessionId = "", enabled = true) {
 
 async function loadFirstPage(project: string, signal: AbortSignal): Promise<HistoryLoad> {
   try {
-    const page = await client.listSessionHistory({ project, limit: HISTORY_PAGE }, { signal });
+    const page = await client.listSessionHistory({ project, limit: HISTORY_PAGE, pinToRevisit: true }, { signal });
     return { project, sessions: page.sessions, pinned: page.pinned, nextCursor: page.nextCursor };
   } catch (err) {
     if (isUnauthorized(err) || signal.aborted) throw err;

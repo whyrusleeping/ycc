@@ -1,7 +1,7 @@
 ---
 id: "0653"
 title: 'Web: "To revisit" list of the user''s conversations awaiting them, with daemon-held Done marks'
-status: todo
+status: done
 priority: 2
 created: "2026-12-07"
 updated: "2026-12-07"
@@ -11,31 +11,8 @@ spec_refs:
 ---
 
 ## Description
+
 Current state: todo, not started. Accepted by the user on 2026-12-07 (session s_lucid-marmot-f5da: "Yes, web first" to filing this slice), after a second opinion from the astra model in the same session.
-
-## Problem
-
-The user runs about eleven projects in parallel and keeps dropping sessions he meant to come back to. In his words (2026-12-07), these are most often "a session I started to investigate something with an agent, or sometimes a work loop session that I opened, then followed up with the agent on."
-
-Two causes, both checked on 2026-12-07:
-
-- Unread is the only automatic signal, and opening a session clears it (`read_through`, spec §18.6). The obligation to respond or decide starts when the reply is read, so the signal ends at the wrong moment.
-- The follow-up flag has to be set by hand at that moment. `ycc analytics --days 60` showed about 24 flag sets (11 iOS, 13 web) against about 495 question answers and about 25 uses of "mark all read". Only two flags existed, both in the wheeler project.
-
-## Outcome
-
-The design is in docs/design/web-client.md, section "To revisit". In short: a session of the user's own whose coordinator turn has ended stays in a "To revisit" section until the user replies or marks it Done. Opening it does not remove it. The daemon derives the state and holds the Done marks, so a later iOS client can use the same contract.
-
-This task delivers the daemon contract and the web client. It is a trial: the design is judged on two weeks of use (see the last criterion).
-
-## Not in scope
-
-- iOS. It ignores the new fields until the trial has been reviewed.
-- Snooze, notes or remind-at (0447, the proposed follow-up flag extras). The flag stays as it is.
-- Backlog tasks in the list. The user said he was "very skeptical", and astra's review agreed that in review is a stage and not a request to the user.
-- A prompt on leaving a session, a bulk "mark all done", expiry or caps.
-- Changes to pushes, browser notifications, chip counts or unread rules.
-- A feed of routine completions (work-loop task titles). It is the likely next slice, since the user also asked to keep seeing those.
 
 ## Acceptance criteria
 
@@ -51,4 +28,8 @@ This task delivers the daemon contract and the web client. It is a trial: the de
 - Spec §18.6 states the daemon contract, and the "not yet built" line is removed from the design section.
 - A review task is filed with `not_before` two weeks after the day this lands. It asks the user, over the actual rows and the analytics: which investigations did the list recover, which rows were only clearance chores, and what still went missing? It records that the entry rule is to be narrowed first if routine finishes dominate.
 
-## Work log
+## Outcome
+
+The daemon now works out "To revisit" for live and persisted sessions. SessionSummary gains to_revisit, turn_ended_at (full precision), turn_end_seq and reply_preview. The rule is the Manual-filter owner, a turn ended by a reply or an error, not running, paused, awaiting its jobs (or a persisted progress report) or waiting on a question, and a turn end later than the done mark. Done marks live in .ycc/session-done-marks.json with a baseline written by the first listing; a corrupt file gets a fresh baseline. MarkSessionDone moves marks forward only, advances the read mark, and restores the old mark for Undo. Pins are opt-in through pin_to_revisit, so iOS and ListHomeSessions are unchanged. Web: a To revisit section with a count, the reply's age and a preview, Done by button or Alt+Shift+D, a Done beside the loaded reply in the session view, and an Undo toast. Rows listed only for To revisit stay out of chip counts and notifications. Spec §18.6 and the design are updated, and review task 0654 is filed for 2026-12-21.
+
+Commit: web+daemon: "To revisit" list with daemon-held Done marks (0653)

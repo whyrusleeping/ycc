@@ -112,6 +112,10 @@ func (d *summaryEventData) wants(key string) bool {
 		return key == "sha" || key == "task" || key == "message"
 	case event.SessionForked:
 		return key == "parent"
+	case event.SessionIdle:
+		return key == "report" || key == "awaiting_jobs"
+	case event.SessionError:
+		return key == "msg"
 	}
 	return false
 }

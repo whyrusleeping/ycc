@@ -361,7 +361,7 @@ func (s *Server) ListSessions(_ context.Context, req *connect.Request[v1.ListSes
 // on-disk logs), most-recent first. Unlike ListSessions it includes
 // sessions that are no longer live in memory.
 func (s *Server) ListSessionHistory(_ context.Context, req *connect.Request[v1.ListSessionHistoryRequest]) (*connect.Response[v1.ListSessionHistoryResponse], error) {
-	sums, pinned, next, err := s.mgr.ListSessionHistoryPage(req.Msg.Project, int(req.Msg.Limit), req.Msg.Cursor)
+	sums, pinned, next, err := s.mgr.ListSessionHistoryPagePinning(req.Msg.Project, int(req.Msg.Limit), req.Msg.Cursor, req.Msg.PinToRevisit)
 	if err != nil {
 		if errors.Is(err, session.ErrUnknownProject) || errors.Is(err, session.ErrInvalidHistoryCursor) {
 			return nil, connect.NewError(connect.CodeInvalidArgument, err)
@@ -466,6 +466,10 @@ func sessionSummariesProto(rows []session.SessionSummary) []*v1.SessionSummary {
 }
 
 func sessionSummaryProto(su session.SessionSummary) *v1.SessionSummary {
+	preview := ""
+	if su.ToRevisit {
+		preview = su.ReplyPreview
+	}
 	models := make([]*v1.SessionModelUsage, 0, len(su.ModelUsage))
 	for _, usage := range su.ModelUsage {
 		models = append(models, &v1.SessionModelUsage{Model: usage.Model, Tokens: usage.Tokens})
@@ -495,6 +499,10 @@ func sessionSummaryProto(su session.SessionSummary) *v1.SessionSummary {
 		ReadThrough:       rfc3339(su.ReadThrough),
 		WorkstreamId:      su.WorkstreamID,
 		ForkedFrom:        su.ForkedFrom,
+		ToRevisit:         su.ToRevisit,
+		TurnEndedAt:       rfc3339Nano(su.TurnEndedAt),
+		TurnEndSeq:        int64(su.TurnEndSeq),
+		ReplyPreview:      preview,
 	}
 }
 
@@ -585,6 +593,42 @@ func (s *Server) MarkSessionsRead(_ context.Context, req *connect.Request[v1.Mar
 		out = append(out, &v1.SessionReadMark{SessionId: mark.SessionID, ReadThrough: rfc3339(mark.ReadThrough)})
 	}
 	return connect.NewResponse(&v1.MarkSessionsReadResponse{Marks: out}), nil
+}
+
+// MarkSessionDone settles a To revisit session, or restores an earlier mark.
+func (s *Server) MarkSessionDone(_ context.Context, req *connect.Request[v1.MarkSessionDoneRequest]) (*connect.Response[v1.MarkSessionDoneResponse], error) {
+	var through time.Time
+	if req.Msg.DoneThrough != "" || !req.Msg.Restore {
+		t, err := time.Parse(time.RFC3339Nano, req.Msg.DoneThrough)
+		if err != nil {
+			return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("done_through: %w", err))
+		}
+		through = t
+	}
+	got, err := s.mgr.MarkSessionDone(req.Msg.Project, req.Msg.SessionId, through, req.Msg.Restore)
+	if err != nil {
+		switch {
+		case errors.Is(err, session.ErrUnknownProject):
+			return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		case errors.Is(err, session.ErrUnknownSession):
+			return nil, connect.NewError(connect.CodeNotFound, err)
+		default:
+			return nil, connect.NewError(connect.CodeInternal, err)
+		}
+	}
+	return connect.NewResponse(&v1.MarkSessionDoneResponse{
+		PreviousDoneThrough: rfc3339Nano(got.Previous),
+		DoneThrough:         rfc3339Nano(got.Current),
+	}), nil
+}
+
+// rfc3339Nano keeps full precision for stamps that are compared exactly
+// (done marks), unlike the millisecond list timestamps.
+func rfc3339Nano(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return t.UTC().Format(time.RFC3339Nano)
 }
 
 // GetSessionTranscript returns a session's full event log (live or persisted on

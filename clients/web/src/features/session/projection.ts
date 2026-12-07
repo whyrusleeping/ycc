@@ -972,3 +972,15 @@ export function firstLine(s: string): string {
   }
   return s.trim();
 }
+
+/**
+ * Whether the loaded transcript holds the coordinator row of the event at
+ * `seq` (a turn's idle reply or error): a row at or before it that the event
+ * created or updated (a reply can fold into its model turn's row).
+ */
+export function showsTurnEnd(rows: readonly TranscriptRow[], seq: number): boolean {
+  if (!(seq > 0)) return false;
+  return rows.some((r) =>
+    r.seq > 0 && r.seq <= seq && r.updatedSeq >= seq && !isSubagentActor(r.actor) &&
+    (r.kind.type === "report" || r.kind.type === "model" || r.kind.type === "system"));
+}

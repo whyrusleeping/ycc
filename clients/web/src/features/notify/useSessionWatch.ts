@@ -34,16 +34,21 @@ export function useSessionWatch(activeSessionId: string | null) {
     const ok = loads.filter((l) => !l.error);
     const rows: FeedRow[] = [];
     const seen = new Set<string>();
+    const revisitOnly = new Set<string>();
     for (const l of ok) {
       for (const session of [...l.sessions, ...l.pinned]) {
         if (seen.has(session.sessionId)) continue;
         seen.add(session.sessionId);
         rows.push({ session, project: l.project });
+        if (!l.sessions.includes(session) && !session.live && !session.followUp) revisitOnly.add(session.sessionId);
       }
     }
     readMarks.noteSummaries(rows);
     setNeedsAnswerCount(rows.filter((r) => needsAnswer(r.session)).length);
-    const { state, events } = detectEvents(watch.current, rows, (s) => isInboxSession(s, loopIds.has(s.sessionId)));
+    // Pins that are neither live nor flagged are there only for To revisit:
+    // watching them would notify about rows this poll used not to include.
+    const watched = rows.filter((r) => !revisitOnly.has(r.session.sessionId));
+    const { state, events } = detectEvents(watch.current, watched, (s) => isInboxSession(s, loopIds.has(s.sessionId)));
     watch.current = state;
     for (const e of events) {
       const away = userAway();

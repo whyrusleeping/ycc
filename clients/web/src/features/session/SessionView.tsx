@@ -13,9 +13,12 @@ import { AnswerPanel } from "./AnswerPanel";
 import { QuestionNotices } from "../coordination/parts";
 import { Composer, composerKey, type ComposerHandle } from "./Composer";
 import type { SessionController, SessionSnapshot } from "./controller";
+import { showsTurnEnd } from "./projection";
 import { Transcript } from "./Transcript";
 import { useSessionController, useSessionSnapshot } from "./useSession";
-import { compactTokenCount, formatSessionDuration, sessionDurationMs } from "../sessions/feed";
+import { compactTokenCount, formatSessionDuration, sessionDurationMs, toRevisit } from "../sessions/feed";
+import { markSessionDone } from "../sessions/done";
+import { DONE_SHORTCUT } from "../../app/shortcuts";
 import type { SessionSummary } from "../../gen/ycc/v1/ycc_pb";
 import { useDropZone } from "../attachments/pictures";
 import { useTranscriptSearch } from "./SearchBar";
@@ -24,7 +27,8 @@ import { FileLinksProvider } from "../files/FileRef";
 import { useSessionFileLinks } from "../files/links";
 import { Link, useNavigate } from "react-router";
 import { paths } from "../../app/paths";
-import { useAction, type AppAction } from "../../app/actions";
+import { shortcutLabel, useAction, type AppAction } from "../../app/actions";
+import { track } from "../../app/analytics";
 import { requestIntent, useIntent } from "../../app/intents";
 import { readMarks } from "../sessions/unread";
 import { useUserPresent } from "../../ui/useVisible";
@@ -219,6 +223,7 @@ export function SessionView({
   focusTasks = [],
   mode,
   timing,
+  revisit,
   focusRow = null,
 }: {
   project: string;
@@ -230,6 +235,8 @@ export function SessionView({
   mode?: string;
   /** Start, last activity and liveness from its history summary, when known. */
   timing?: Pick<SessionSummary, "startedAt" | "lastActivity" | "live">;
+  /** Its history summary, for the To revisit Done beside the latest reply. */
+  revisit?: SessionSummary;
   /** Open scrolled to this row (a session search hit). */
   focusRow?: RowJumpTarget | null;
 }) {
@@ -258,6 +265,33 @@ export function SessionView({
         run: showSearch,
       }),
       [showSearch],
+    ),
+  );
+  // Done (To revisit) while the list still holds the reply this view shows.
+  const doneQc = useQueryClient();
+  const revisitRow = useMemo(
+    () => (revisit && toRevisit(revisit) ? { project, session: revisit } : null),
+    [project, revisit],
+  );
+  // Only while the loaded transcript shows the reply that ended the listed
+  // turn, so Done never settles a reply this view has not shown.
+  const showDone =
+    !!revisitRow && showsTurnEnd(snap.rows, Number(revisitRow.session.turnEndSeq)) &&
+    snap.phase.kind !== "running" && snap.pendingMessages.length === 0;
+  useAction(
+    useMemo<AppAction | null>(
+      () =>
+        revisitRow && showDone
+          ? {
+              id: "sessions.done",
+              title: "Done: take this session off To revisit",
+              group: "Sessions",
+              keywords: "revisit settle finished",
+              shortcut: DONE_SHORTCUT,
+              run: () => void markSessionDone(doneQc, revisitRow, "action"),
+            }
+          : null,
+      [doneQc, revisitRow, showDone],
     ),
   );
   // Plan only is a chat guardrail; a session showing it on can always turn it off.
@@ -492,6 +526,24 @@ export function SessionView({
           onEditFailed={(t, pictures) => composer.current?.setDraft(t, pictures)}
           search={search}
           rowJump={jump}
+          footer={
+            revisitRow && showDone ? (
+              <div className="revisit-bar">
+                <span className="muted">On your To revisit list</span>
+                <button
+                  type="button"
+                  className="btn ghost small"
+                  title={`Take it off To revisit until the agent replies again (${shortcutLabel(DONE_SHORTCUT)})`}
+                  onClick={() => {
+                    track.action("sessions.done", "click", { from: "session" });
+                    void markSessionDone(doneQc, revisitRow, "session");
+                  }}
+                >
+                  ✓ Done
+                </button>
+              </div>
+            ) : undefined
+          }
         />
       </FileLinksProvider>
       {snap.mode === "live" && snap.pendingQuestion ? (

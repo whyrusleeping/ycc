@@ -1451,6 +1451,10 @@ public nonisolated struct Ycc_V1_ListSessionHistoryRequest: Sendable {
   /// Opaque next_cursor from a prior bounded page. Invalid cursors are rejected.
   public var cursor: String = String()
 
+  /// Also pin to_revisit rows beyond the first bounded page (clients that
+  /// show the To revisit section); others get live and flagged pins only.
+  public var pinToRevisit: Bool = false
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -1618,6 +1622,37 @@ public nonisolated struct Ycc_V1_SessionSummary: @unchecked Sendable {
     set {_uniqueStorage()._humanFollowUp = newValue}
   }
 
+  /// The user's own session (the Manual rule: a user-launched chat, a work
+  /// session with a human follow-up, or a watch run the user answered or
+  /// messaged) whose latest coordinator turn ended, by a reply or an error,
+  /// after its done mark (MarkSessionDone), while it is not running, paused,
+  /// awaiting its own jobs, or waiting on a question.
+  public var toRevisit: Bool {
+    get {_storage._toRevisit}
+    set {_uniqueStorage()._toRevisit = newValue}
+  }
+
+  /// RFC3339 end of the latest coordinator turn (its idle reply or error), at
+  /// full precision; empty while a newer turn is under way or none has ended.
+  /// MarkSessionDone takes this stamp.
+  public var turnEndedAt: String {
+    get {_storage._turnEndedAt}
+    set {_uniqueStorage()._turnEndedAt = newValue}
+  }
+
+  /// One line of that turn's reply (or error); set only on to_revisit rows.
+  public var replyPreview: String {
+    get {_storage._replyPreview}
+    set {_uniqueStorage()._replyPreview = newValue}
+  }
+
+  /// Log seq of the event that ended that turn (0 when turn_ended_at is
+  /// empty), so an open transcript can tell whether it shows that reply.
+  public var turnEndSeq: Int64 {
+    get {_storage._turnEndSeq}
+    set {_uniqueStorage()._turnEndSeq = newValue}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -1639,9 +1674,9 @@ public nonisolated struct Ycc_V1_ListSessionHistoryResponse: Sendable {
   /// empty when there are no older rows
   public var nextCursor: String = String()
 
-  /// First bounded page only: live and follow-up-flagged rows outside sessions,
-  /// for discovery even when they are older than the page. Copies inside
-  /// sessions are not repeated.
+  /// First bounded page only: live and follow-up-flagged rows (and to_revisit
+  /// ones when pin_to_revisit is set) outside sessions, for discovery even when
+  /// they are older than the page. Copies inside sessions are not repeated.
   public var pinned: [Ycc_V1_SessionSummary] = []
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -1885,6 +1920,48 @@ public nonisolated struct Ycc_V1_MarkSessionsReadResponse: Sendable {
 
   /// The resulting mark for every accepted session in the request.
   public var marks: [Ycc_V1_SessionReadMark] = []
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// MarkSessionDone settles a to_revisit session through the turn the client
+/// showed, or (restore) puts back the mark an earlier Done replaced (Undo).
+public nonisolated struct Ycc_V1_MarkSessionDoneRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var project: String = String()
+
+  public var sessionID: String = String()
+
+  /// RFC3339: the row's turn_ended_at. Done marks only move forward (clamped
+  /// to the daemon's clock), so a stamp older than the session's latest turn
+  /// end leaves it listed. Done also advances the read mark to this stamp.
+  /// With restore, the exact mark to put back; empty removes the session's mark.
+  public var doneThrough: String = String()
+
+  /// Undo: set the mark to done_through as given, even backwards. The read
+  /// mark is left alone.
+  public var restore: Bool = false
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Ycc_V1_MarkSessionDoneResponse: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// The session's mark before this call (what Undo restores); empty if none.
+  public var previousDoneThrough: String = String()
+
+  /// The session's mark now; empty if none.
+  public var doneThrough: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -9417,7 +9494,7 @@ nonisolated extension Ycc_V1_ListSessionsResponse: SwiftProtobuf.Message, SwiftP
 
 nonisolated extension Ycc_V1_ListSessionHistoryRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ListSessionHistoryRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}project\0\u{1}limit\0\u{1}cursor\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}project\0\u{1}limit\0\u{1}cursor\0\u{3}pin_to_revisit\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -9428,6 +9505,7 @@ nonisolated extension Ycc_V1_ListSessionHistoryRequest: SwiftProtobuf.Message, S
       case 1: try { try decoder.decodeSingularStringField(value: &self.project) }()
       case 2: try { try decoder.decodeSingularInt32Field(value: &self.limit) }()
       case 3: try { try decoder.decodeSingularStringField(value: &self.cursor) }()
+      case 4: try { try decoder.decodeSingularBoolField(value: &self.pinToRevisit) }()
       default: break
       }
     }
@@ -9443,6 +9521,9 @@ nonisolated extension Ycc_V1_ListSessionHistoryRequest: SwiftProtobuf.Message, S
     if !self.cursor.isEmpty {
       try visitor.visitSingularStringField(value: self.cursor, fieldNumber: 3)
     }
+    if self.pinToRevisit != false {
+      try visitor.visitSingularBoolField(value: self.pinToRevisit, fieldNumber: 4)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -9450,6 +9531,7 @@ nonisolated extension Ycc_V1_ListSessionHistoryRequest: SwiftProtobuf.Message, S
     if lhs.project != rhs.project {return false}
     if lhs.limit != rhs.limit {return false}
     if lhs.cursor != rhs.cursor {return false}
+    if lhs.pinToRevisit != rhs.pinToRevisit {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -9457,7 +9539,7 @@ nonisolated extension Ycc_V1_ListSessionHistoryRequest: SwiftProtobuf.Message, S
 
 nonisolated extension Ycc_V1_SessionSummary: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".SessionSummary"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}session_id\0\u{1}mode\0\u{1}status\0\u{1}workspace\0\u{1}title\0\u{3}started_at\0\u{3}last_activity\0\u{3}focus_tasks\0\u{1}turns\0\u{3}tool_calls\0\u{1}live\0\u{3}waiting_input\0\u{3}model_usage\0\u{3}total_tokens\0\u{3}context_tokens\0\u{3}awaiting_jobs\0\u{3}follow_up\0\u{3}follow_up_at\0\u{1}origin\0\u{3}human_participated\0\u{3}read_through\0\u{3}workstream_id\0\u{3}forked_from\0\u{3}human_follow_up\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}session_id\0\u{1}mode\0\u{1}status\0\u{1}workspace\0\u{1}title\0\u{3}started_at\0\u{3}last_activity\0\u{3}focus_tasks\0\u{1}turns\0\u{3}tool_calls\0\u{1}live\0\u{3}waiting_input\0\u{3}model_usage\0\u{3}total_tokens\0\u{3}context_tokens\0\u{3}awaiting_jobs\0\u{3}follow_up\0\u{3}follow_up_at\0\u{1}origin\0\u{3}human_participated\0\u{3}read_through\0\u{3}workstream_id\0\u{3}forked_from\0\u{3}human_follow_up\0\u{3}to_revisit\0\u{3}turn_ended_at\0\u{3}reply_preview\0\u{3}turn_end_seq\0")
 
   fileprivate class _StorageClass {
     var _sessionID: String = String()
@@ -9484,6 +9566,10 @@ nonisolated extension Ycc_V1_SessionSummary: SwiftProtobuf.Message, SwiftProtobu
     var _workstreamID: String = String()
     var _forkedFrom: String = String()
     var _humanFollowUp: Bool = false
+    var _toRevisit: Bool = false
+    var _turnEndedAt: String = String()
+    var _replyPreview: String = String()
+    var _turnEndSeq: Int64 = 0
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -9518,6 +9604,10 @@ nonisolated extension Ycc_V1_SessionSummary: SwiftProtobuf.Message, SwiftProtobu
       _workstreamID = source._workstreamID
       _forkedFrom = source._forkedFrom
       _humanFollowUp = source._humanFollowUp
+      _toRevisit = source._toRevisit
+      _turnEndedAt = source._turnEndedAt
+      _replyPreview = source._replyPreview
+      _turnEndSeq = source._turnEndSeq
     }
   }
 
@@ -9560,6 +9650,10 @@ nonisolated extension Ycc_V1_SessionSummary: SwiftProtobuf.Message, SwiftProtobu
         case 22: try { try decoder.decodeSingularStringField(value: &_storage._workstreamID) }()
         case 23: try { try decoder.decodeSingularStringField(value: &_storage._forkedFrom) }()
         case 24: try { try decoder.decodeSingularBoolField(value: &_storage._humanFollowUp) }()
+        case 25: try { try decoder.decodeSingularBoolField(value: &_storage._toRevisit) }()
+        case 26: try { try decoder.decodeSingularStringField(value: &_storage._turnEndedAt) }()
+        case 27: try { try decoder.decodeSingularStringField(value: &_storage._replyPreview) }()
+        case 28: try { try decoder.decodeSingularInt64Field(value: &_storage._turnEndSeq) }()
         default: break
         }
       }
@@ -9640,6 +9734,18 @@ nonisolated extension Ycc_V1_SessionSummary: SwiftProtobuf.Message, SwiftProtobu
       if _storage._humanFollowUp != false {
         try visitor.visitSingularBoolField(value: _storage._humanFollowUp, fieldNumber: 24)
       }
+      if _storage._toRevisit != false {
+        try visitor.visitSingularBoolField(value: _storage._toRevisit, fieldNumber: 25)
+      }
+      if !_storage._turnEndedAt.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._turnEndedAt, fieldNumber: 26)
+      }
+      if !_storage._replyPreview.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._replyPreview, fieldNumber: 27)
+      }
+      if _storage._turnEndSeq != 0 {
+        try visitor.visitSingularInt64Field(value: _storage._turnEndSeq, fieldNumber: 28)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -9673,6 +9779,10 @@ nonisolated extension Ycc_V1_SessionSummary: SwiftProtobuf.Message, SwiftProtobu
         if _storage._workstreamID != rhs_storage._workstreamID {return false}
         if _storage._forkedFrom != rhs_storage._forkedFrom {return false}
         if _storage._humanFollowUp != rhs_storage._humanFollowUp {return false}
+        if _storage._toRevisit != rhs_storage._toRevisit {return false}
+        if _storage._turnEndedAt != rhs_storage._turnEndedAt {return false}
+        if _storage._replyPreview != rhs_storage._replyPreview {return false}
+        if _storage._turnEndSeq != rhs_storage._turnEndSeq {return false}
         return true
       }
       if !storagesAreEqual {return false}
@@ -10201,6 +10311,86 @@ nonisolated extension Ycc_V1_MarkSessionsReadResponse: SwiftProtobuf.Message, Sw
 
   public static func ==(lhs: Ycc_V1_MarkSessionsReadResponse, rhs: Ycc_V1_MarkSessionsReadResponse) -> Bool {
     if lhs.marks != rhs.marks {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Ycc_V1_MarkSessionDoneRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".MarkSessionDoneRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}project\0\u{3}session_id\0\u{3}done_through\0\u{1}restore\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.project) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.sessionID) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.doneThrough) }()
+      case 4: try { try decoder.decodeSingularBoolField(value: &self.restore) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.project.isEmpty {
+      try visitor.visitSingularStringField(value: self.project, fieldNumber: 1)
+    }
+    if !self.sessionID.isEmpty {
+      try visitor.visitSingularStringField(value: self.sessionID, fieldNumber: 2)
+    }
+    if !self.doneThrough.isEmpty {
+      try visitor.visitSingularStringField(value: self.doneThrough, fieldNumber: 3)
+    }
+    if self.restore != false {
+      try visitor.visitSingularBoolField(value: self.restore, fieldNumber: 4)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Ycc_V1_MarkSessionDoneRequest, rhs: Ycc_V1_MarkSessionDoneRequest) -> Bool {
+    if lhs.project != rhs.project {return false}
+    if lhs.sessionID != rhs.sessionID {return false}
+    if lhs.doneThrough != rhs.doneThrough {return false}
+    if lhs.restore != rhs.restore {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Ycc_V1_MarkSessionDoneResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".MarkSessionDoneResponse"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}previous_done_through\0\u{3}done_through\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.previousDoneThrough) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.doneThrough) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.previousDoneThrough.isEmpty {
+      try visitor.visitSingularStringField(value: self.previousDoneThrough, fieldNumber: 1)
+    }
+    if !self.doneThrough.isEmpty {
+      try visitor.visitSingularStringField(value: self.doneThrough, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Ycc_V1_MarkSessionDoneResponse, rhs: Ycc_V1_MarkSessionDoneResponse) -> Bool {
+    if lhs.previousDoneThrough != rhs.previousDoneThrough {return false}
+    if lhs.doneThrough != rhs.doneThrough {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

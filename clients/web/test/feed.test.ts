@@ -13,6 +13,7 @@ import {
   sections,
   sessionDurationMs,
   withFollowUp,
+  withToRevisit,
   type HistoryLoad,
 } from "../src/features/sessions/feed";
 
@@ -127,6 +128,48 @@ describe("feed", () => {
       ["followUp", "Follow up", ["flag2", "flag1"]],
       ["all", "Recent", ["new", "old"]],
     ]);
+  });
+
+  it("lists to-revisit rows once, oldest reply first, between needs-answer and follow-up", () => {
+    const end = (minute: number) => `2026-01-01T00:${String(minute).padStart(2, "0")}:00.000Z`;
+    const loads: HistoryLoad[] = [{
+      project: "a",
+      sessions: [
+        s("new", 50),
+        s("recent", 45, { toRevisit: true, followUp: true, turnEndedAt: end(44) }),
+        s("asks", 40, { toRevisit: true, waitingInput: true }),
+        s("flagged", 30, { followUp: true }),
+        s("frontier", 20),
+        // Beyond another project's paging frontier, as a live or flagged row would be.
+        s("behind", 3, { toRevisit: true, turnEndedAt: end(2) }),
+      ],
+      pinned: [s("pinned", 1, { toRevisit: true, turnEndedAt: end(1) })],
+      nextCursor: "",
+    }, { project: "b", sessions: [s("b1", 10)], pinned: [], nextCursor: "c" }];
+    const rows = buildFeed(loads, null).rows;
+    expect(sections(rows).map((g) => [g.kind, g.title, ids(g.rows)])).toEqual([
+      ["needsAnswer", "Needs answer", ["asks"]],
+      ["toRevisit", "To revisit", ["pinned", "behind", "recent"]],
+      ["followUp", "Follow up", ["flagged"]],
+      ["all", "Recent", ["new", "frontier", "b1"]],
+    ]);
+    // Only rows listed for no other reason than To revisit are marked (badge counts skip them).
+    expect(rows.filter((r) => r.revisitOnly).map((r) => r.session.sessionId)).toEqual(["behind", "pinned"]);
+    // An optimistic Done moves the row to where it would otherwise be.
+    const done = buildFeed(withToRevisit(loads, "a", "recent", false), null).rows;
+    expect(sections(done).map((g) => [g.kind, ids(g.rows)])).toEqual([
+      ["needsAnswer", ["asks"]], ["toRevisit", ["pinned", "behind"]], ["followUp", ["recent", "flagged"]], ["all", ["new", "frontier", "b1"]],
+    ]);
+  });
+
+  it("re-pins a row an Undo restores after a refresh dropped it, without overwriting newer data", () => {
+    const settled = s("old", 1, { toRevisit: false, turnEndedAt: "2026-01-01T00:01:00Z" });
+    const refreshed: HistoryLoad[] = [{ project: "a", sessions: [s("new", 50)], pinned: [], nextCursor: "c" }];
+    const undone = withToRevisit(refreshed, "a", "old", true, settled);
+    expect(undone[0].pinned.map((r) => [r.sessionId, r.toRevisit])).toEqual([["old", true]]);
+    const kept = withToRevisit([{ ...refreshed[0], sessions: [s("old", 55, { title: "newer" })] }], "a", "old", true, settled);
+    expect(kept[0].pinned).toEqual([]);
+    expect(kept[0].sessions[0]).toMatchObject({ title: "newer", toRevisit: true });
   });
 
   it("reports partial and total failures", () => {

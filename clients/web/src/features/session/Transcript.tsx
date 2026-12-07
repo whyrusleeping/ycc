@@ -27,6 +27,7 @@ export function Transcript({
   onEditFailed,
   search,
   rowJump,
+  footer,
 }: {
   controller: SessionController;
   snap: SessionSnapshot;
@@ -34,6 +35,8 @@ export function Transcript({
   search?: TranscriptSearch;
   /** A row to open at (a session search hit). */
   rowJump?: RowJump;
+  /** Shown right after the latest row (the To revisit Done). */
+  footer?: ReactNode;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   const inner = useRef<HTMLDivElement>(null);
@@ -274,6 +277,7 @@ export function Transcript({
           )}
           {snap.installed && snap.rows.length === 0 && <p className="muted pad">No events yet.</p>}
           {items}
+          {footer}
           {snap.pendingMessages.map((m) => (
             <div key={m.id} className={`row turn user pending ${m.status}`}>
               <span className="sr-only">You:</span>

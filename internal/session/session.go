@@ -2387,6 +2387,7 @@ type Manager struct {
 	sessions          map[string]*Session
 	followUpMu        sync.Mutex
 	readMarkMu        sync.Mutex
+	doneMarkMu        sync.Mutex
 	quickReplies      quickReplyStore
 	publishMu         sync.Mutex     // guards publications
 	publishOpMu       sync.Mutex     // serializes PublishFile's check-then-upload

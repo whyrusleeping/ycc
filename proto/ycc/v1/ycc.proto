@@ -467,6 +467,9 @@ message ListSessionHistoryRequest {
   int32 limit = 2;
   // Opaque next_cursor from a prior bounded page. Invalid cursors are rejected.
   string cursor = 3;
+  // Also pin to_revisit rows beyond the first bounded page (clients that
+  // show the To revisit section); others get live and flagged pins only.
+  bool pin_to_revisit = 4;
 }
 message SessionSummary {
   string session_id = 1;
@@ -525,6 +528,21 @@ message SessionSummary {
   // The user sent an actual message after the opening. Launching the session,
   // bookmarking it, or answering a question does not by itself count.
   bool human_follow_up = 24;
+  // The user's own session (the Manual rule: a user-launched chat, a work
+  // session with a human follow-up, or a watch run the user answered or
+  // messaged) whose latest coordinator turn ended, by a reply or an error,
+  // after its done mark (MarkSessionDone), while it is not running, paused,
+  // awaiting its own jobs, or waiting on a question.
+  bool to_revisit = 25;
+  // RFC3339 end of the latest coordinator turn (its idle reply or error), at
+  // full precision; empty while a newer turn is under way or none has ended.
+  // MarkSessionDone takes this stamp.
+  string turn_ended_at = 26;
+  // One line of that turn's reply (or error); set only on to_revisit rows.
+  string reply_preview = 27;
+  // Log seq of the event that ended that turn (0 when turn_ended_at is
+  // empty), so an open transcript can tell whether it shows that reply.
+  int64 turn_end_seq = 28;
 }
 // Sessions are ordered by the serialized millisecond-precision last_activity
 // descending, started_at descending, then id ascending. The keyset cursor
@@ -533,9 +551,9 @@ message SessionSummary {
 message ListSessionHistoryResponse {
   repeated SessionSummary sessions = 1;
   string next_cursor = 2; // empty when there are no older rows
-  // First bounded page only: live and follow-up-flagged rows outside sessions,
-  // for discovery even when they are older than the page. Copies inside
-  // sessions are not repeated.
+  // First bounded page only: live and follow-up-flagged rows (and to_revisit
+  // ones when pin_to_revisit is set) outside sessions, for discovery even when
+  // they are older than the page. Copies inside sessions are not repeated.
   repeated SessionSummary pinned = 3;
 }
 
@@ -632,6 +650,27 @@ message MarkSessionsReadRequest {
 message MarkSessionsReadResponse {
   // The resulting mark for every accepted session in the request.
   repeated SessionReadMark marks = 1;
+}
+
+// MarkSessionDone settles a to_revisit session through the turn the client
+// showed, or (restore) puts back the mark an earlier Done replaced (Undo).
+message MarkSessionDoneRequest {
+  string project = 1;
+  string session_id = 2;
+  // RFC3339: the row's turn_ended_at. Done marks only move forward (clamped
+  // to the daemon's clock), so a stamp older than the session's latest turn
+  // end leaves it listed. Done also advances the read mark to this stamp.
+  // With restore, the exact mark to put back; empty removes the session's mark.
+  string done_through = 3;
+  // Undo: set the mark to done_through as given, even backwards. The read
+  // mark is left alone.
+  bool restore = 4;
+}
+message MarkSessionDoneResponse {
+  // The session's mark before this call (what Undo restores); empty if none.
+  string previous_done_through = 1;
+  // The session's mark now; empty if none.
+  string done_through = 2;
 }
 
 // Quick replies: short canned messages clients offer as one-gesture sends on
@@ -2093,6 +2132,8 @@ service SessionService {
   rpc SetSessionFollowUp(SetSessionFollowUpRequest) returns (SetSessionFollowUpResponse);
   // MarkSessionsRead advances the user's shared per-session read marks.
   rpc MarkSessionsRead(MarkSessionsReadRequest) returns (MarkSessionsReadResponse);
+  // MarkSessionDone settles (or, restoring, unsettles) a "To revisit" session.
+  rpc MarkSessionDone(MarkSessionDoneRequest) returns (MarkSessionDoneResponse);
   rpc GetQuickReplies(GetQuickRepliesRequest) returns (GetQuickRepliesResponse);
   rpc SetQuickReplies(SetQuickRepliesRequest) returns (SetQuickRepliesResponse);
   // GetSessionTranscript returns a session's full event log (live or persisted)

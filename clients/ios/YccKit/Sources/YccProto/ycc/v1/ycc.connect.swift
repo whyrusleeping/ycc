@@ -42,6 +42,10 @@ public protocol Ycc_V1_SessionServiceClientInterface: Sendable {
     @available(iOS 13, *)
     func `markSessionsRead`(request: Ycc_V1_MarkSessionsReadRequest, headers: Connect.Headers) async -> ResponseMessage<Ycc_V1_MarkSessionsReadResponse>
 
+    /// MarkSessionDone settles (or, restoring, unsettles) a "To revisit" session.
+    @available(iOS 13, *)
+    func `markSessionDone`(request: Ycc_V1_MarkSessionDoneRequest, headers: Connect.Headers) async -> ResponseMessage<Ycc_V1_MarkSessionDoneResponse>
+
     @available(iOS 13, *)
     func `getQuickReplies`(request: Ycc_V1_GetQuickRepliesRequest, headers: Connect.Headers) async -> ResponseMessage<Ycc_V1_GetQuickRepliesResponse>
 
@@ -478,6 +482,11 @@ public final class Ycc_V1_SessionServiceClient: Ycc_V1_SessionServiceClientInter
     @available(iOS 13, *)
     public func `markSessionsRead`(request: Ycc_V1_MarkSessionsReadRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Ycc_V1_MarkSessionsReadResponse> {
         return await self.client.unary(path: "/ycc.v1.SessionService/MarkSessionsRead", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `markSessionDone`(request: Ycc_V1_MarkSessionDoneRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Ycc_V1_MarkSessionDoneResponse> {
+        return await self.client.unary(path: "/ycc.v1.SessionService/MarkSessionDone", idempotencyLevel: .unknown, request: request, headers: headers)
     }
 
     @available(iOS 13, *)
@@ -985,6 +994,7 @@ public final class Ycc_V1_SessionServiceClient: Ycc_V1_SessionServiceClientInter
             public static let listHomeSessions = Connect.MethodSpec(name: "ListHomeSessions", service: "ycc.v1.SessionService", type: .unary)
             public static let setSessionFollowUp = Connect.MethodSpec(name: "SetSessionFollowUp", service: "ycc.v1.SessionService", type: .unary)
             public static let markSessionsRead = Connect.MethodSpec(name: "MarkSessionsRead", service: "ycc.v1.SessionService", type: .unary)
+            public static let markSessionDone = Connect.MethodSpec(name: "MarkSessionDone", service: "ycc.v1.SessionService", type: .unary)
             public static let getQuickReplies = Connect.MethodSpec(name: "GetQuickReplies", service: "ycc.v1.SessionService", type: .unary)
             public static let setQuickReplies = Connect.MethodSpec(name: "SetQuickReplies", service: "ycc.v1.SessionService", type: .unary)
             public static let getSessionTranscript = Connect.MethodSpec(name: "GetSessionTranscript", service: "ycc.v1.SessionService", type: .unary)

@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -131,7 +132,12 @@ func (m *Manager) sessionInWorkspace(project, workspace, id string) bool {
 }
 
 func writeSessionReadMarks(workspace string, state sessionReadMarks) error {
-	data, err := json.Marshal(state)
+	return writeWorkspaceJSON(workspace, readMarksFile, state)
+}
+
+// writeWorkspaceJSON atomically replaces <workspace>/.ycc/<name> with v.
+func writeWorkspaceJSON(workspace, name string, v any) error {
+	data, err := json.Marshal(v)
 	if err != nil {
 		return err
 	}
@@ -139,7 +145,7 @@ func writeSessionReadMarks(workspace string, state sessionReadMarks) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(dir, ".session-read-marks-*")
+	f, err := os.CreateTemp(dir, "."+strings.TrimSuffix(name, ".json")+"-*")
 	if err != nil {
 		return err
 	}
@@ -155,5 +161,5 @@ func writeSessionReadMarks(workspace string, state sessionReadMarks) error {
 	if closeErr != nil {
 		return closeErr
 	}
-	return os.Rename(f.Name(), filepath.Join(dir, readMarksFile))
+	return os.Rename(f.Name(), filepath.Join(dir, name))
 }

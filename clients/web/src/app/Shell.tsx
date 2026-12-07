@@ -100,7 +100,8 @@ function ProjectSwitcher() {
   const { feed: all } = useSessionFeed(null);
   const isUnread = useRowUnread();
   // Every row: automatic work (loops, grooms) counts as active; isUnread already applies the inbox rule.
-  const activity = projectActivity(all?.rows ?? [], isUnread);
+  // Rows listed only for To revisit leave the chip counts as they were without it.
+  const activity = projectActivity((all?.rows ?? []).filter((r) => !r.revisitOnly), isUnread);
   const navigate = useNavigate();
   const location = useLocation();
   const names = (projects ?? []).map((p) => p.name);

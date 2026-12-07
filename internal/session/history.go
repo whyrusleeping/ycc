@@ -69,6 +69,15 @@ type SessionSummary struct {
 	// ForkedFrom is the session this one was forked from (its last
 	// session_forked marker); empty for sessions that are not forks.
 	ForkedFrom string
+	// TurnEndedAt is when the latest coordinator turn ended (idle reply or
+	// error), zero while a newer turn is under way; ReplyPreview is one line of
+	// that reply. ToRevisit applies the done marks (MarkSessionDone).
+	TurnEndedAt  time.Time
+	TurnEndSeq   int
+	ReplyPreview string
+	ToRevisit    bool
+	// turnAwaitsJobs: the turn end was a progress report (awaiting_jobs).
+	turnAwaitsJobs bool
 }
 
 // SessionCommit is one commit a session recorded (commit_made): its sha, the
@@ -132,6 +141,7 @@ func reduceSessionSummary(workspace, path string, evs []event.Event) SessionSumm
 	if ws == "" {
 		ws = workspace
 	}
+	end := sessionTurnEnd(evs)
 	return SessionSummary{
 		ID:                id,
 		Origin:            participation.origin,
@@ -152,6 +162,10 @@ func reduceSessionSummary(workspace, path string, evs []event.Event) SessionSumm
 		Waiting:           sessionWaitingInput(evs),
 		Commits:           sessionCommits(evs),
 		ForkedFrom:        forkedFrom(evs),
+		TurnEndedAt:       end.at,
+		TurnEndSeq:        end.seq,
+		ReplyPreview:      end.preview,
+		turnAwaitsJobs:    end.awaitsJobs,
 	}
 }
 
@@ -774,6 +788,13 @@ func (m *Manager) ListSessionHistory(project string) ([]SessionSummary, error) {
 	for i := range summaries {
 		summaries[i].ReadThrough = readMarks.readThrough(summaries[i].ID)
 	}
+	// The first listing of a project with sessions records the done baseline.
+	m.doneMarkMu.Lock()
+	doneMarks, doneOK := loadOrInitDoneMarks(absWS, len(summaries) > 0)
+	m.doneMarkMu.Unlock()
+	for i := range summaries {
+		summaries[i].ToRevisit = doneOK && doneMarks.toRevisit(summaries[i])
+	}
 
 	sort.Slice(summaries, func(i, j int) bool {
 		return historyBefore(summaries[i], summaries[j])
@@ -818,6 +839,12 @@ func (m *Manager) workstreamSessionOwners(absWS string) (owners map[string]strin
 // Pinned contains live and follow-up-flagged rows outside the first bounded
 // page only, so clients can surface them without paging.
 func (m *Manager) ListSessionHistoryPage(project string, limit int, cursor string) (page, pinned []SessionSummary, next string, err error) {
+	return m.ListSessionHistoryPagePinning(project, limit, cursor, false)
+}
+
+// ListSessionHistoryPagePinning is ListSessionHistoryPage that, with
+// pinToRevisit, also pins to-revisit rows (for clients showing To revisit).
+func (m *Manager) ListSessionHistoryPagePinning(project string, limit int, cursor string, pinToRevisit bool) (page, pinned []SessionSummary, next string, err error) {
 	if limit < 0 || (limit == 0 && cursor != "") {
 		return nil, nil, "", ErrInvalidHistoryCursor
 	}
@@ -867,7 +894,7 @@ func (m *Manager) ListSessionHistoryPage(project string, limit int, cursor strin
 	}
 	if cursor == "" {
 		for _, row := range all[end:] {
-			if row.Live || row.FollowUp {
+			if row.Live || row.FollowUp || pinToRevisit && row.ToRevisit {
 				pinned = append(pinned, row)
 			}
 		}

@@ -1873,6 +1873,31 @@ badge running or job-awaiting live sessions, and they keep a local optimistic co
 whenever it is ahead of the daemon. That copy also migrates read state recorded before marks were
 shared.
 
+"To revisit" lists the user's own conversations whose agent turn ended and which the user has not
+yet settled (design: docs/design/web-client.md, "To revisit"). History summaries report
+`turn_ended_at`, the end of the latest coordinator turn by its idle reply or its error, at full
+precision, with that event's `turn_end_seq`; both are empty when no turn has ended since the last
+input, coordinator model turn or tool call, resume, or fork marker. They also report `to_revisit`,
+and for such rows `reply_preview`, one plain line of that reply. A session is to revisit when it is
+the user's own by the Manual filter's rule (a `user`-origin chat, a work session with
+`human_follow_up`, or a `watch` run with human participation), a turn has ended, it is not running,
+paused, awaiting its own jobs (for a persisted row, its last idle was not a progress report with
+`awaiting_jobs`), or waiting on a question, and `turn_ended_at` is later than its done mark. This
+holds for live and persisted sessions alike. Done marks live in the project's root workspace at
+`.ycc/session-done-marks.json` (`{"baseline_at":…,"sessions":{"<id>":…}}`). The first history
+listing of a project with sessions writes `baseline_at`, and a session's effective mark is the later
+of its own mark and the baseline, so turns that ended before the feature existed are never listed. A
+corrupt file is replaced with a fresh baseline. `MarkSessionDone(project, session, done_through)`
+advances the mark to the `turn_ended_at` the client showed; an open session offers Done only while
+its loaded transcript shows the row of the event at `turn_end_seq`. Marks only move forward, are
+clamped to the daemon's clock, and compare at full precision, so a Done from a stale list leaves a
+later reply listed. Done also advances the read mark to that stamp. The response returns the
+previous mark, and `restore` sets it back exactly, removing it when empty, which is how clients
+undo. A history request with `pin_to_revisit` also pins to-revisit rows beyond the first bounded
+page, as it does live and flagged ones; other requests (the iOS client, `ListHomeSessions`) keep
+their pins unchanged, and the web client leaves rows listed only for To revisit out of its badge
+counts and notifications.
+
 Quick replies are canned messages that clients send in one gesture from an idle session.
 `GetQuickReplies` returns a daemon-wide list and then the project's own extras. The daemon-wide
 list starts as the defaults (Go ahead, Continue, Commit & push). Each default has a stable id that
