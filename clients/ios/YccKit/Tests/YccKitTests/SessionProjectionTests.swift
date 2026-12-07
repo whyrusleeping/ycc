@@ -605,6 +605,22 @@ final class SessionProjectionTests: XCTestCase {
         XCTAssertEqual(pending?.questions.last?.options, [])
     }
 
+    /// The card renders the summary as Markdown: a suffix glued to a closing
+    /// image line would turn the picture back into text.
+    func testBatchSummaryKeepsATrailingImageLineIntact() {
+        var proj = SessionProjection()
+        proj.apply(makeEvent(seq: 1, type: "question_asked", dataJson: #"""
+        {"questions":[{"question":"Which row?\n\n![tabs](shots/tabs.png)"},{"question":"Deadline?"}]}
+        """#))
+        guard case .question(let prompt, _, _)? = proj.durableRows.last?.kind else {
+            return XCTFail("expected a question row")
+        }
+        XCTAssertEqual(prompt, "Which row?\n\n![tabs](shots/tabs.png)\n\n(+1 more)")
+        XCTAssertEqual(SessionProjection.summaryQuestion([
+            .init(prompt: "First?", options: []), .init(prompt: "Second?", options: []),
+        ]).prompt, "First? (+1 more)")
+    }
+
     func testBatchQuestionAnsweredClearsPendingAndResolvesRow() {
         var proj = SessionProjection()
         proj.apply(makeEvent(seq: 1, type: "question_asked",

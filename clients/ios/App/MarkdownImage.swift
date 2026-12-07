@@ -60,13 +60,15 @@ private struct ProjectImage: View {
                     Image(uiImage: entry.image)
                         .resizable()
                         .scaledToFit()
-                        // Natural size in points matches the web client's CSS
-                        // pixels; the column and height cap shrink it further.
-                        .frame(maxWidth: entry.pixelSize.width, maxHeight: Self.maxHeight)
+                        // Outlined before the frame, which is wider than a
+                        // height-capped portrait picture.
                         .clipShape(RoundedRectangle(cornerRadius: 8))
                         .overlay(
                             RoundedRectangle(cornerRadius: 8)
                                 .strokeBorder(Color.secondary.opacity(0.15)))
+                        // Natural size in points matches the web client's CSS
+                        // pixels; the column and height cap shrink it further.
+                        .frame(maxWidth: entry.pixelSize.width, maxHeight: Self.maxHeight, alignment: .leading)
                 }
                 .buttonStyle(.plain)
                 .frame(maxWidth: .infinity, alignment: .leading)

@@ -1780,7 +1780,10 @@ func askUser(d *Deps) *gollama.Tool {
 	return &gollama.Tool{
 		Name: "ask_user",
 		Description: "Ask when human input is useful; unattended runs return guidance instead. Make each question " +
-			"self-contained with brief context, not a reference to unseen transcript; options render as choices " +
+			"self-contained with brief context, not a reference to unseen transcript. Question text is Markdown " +
+			"shown where the user answers: state the question first, then put any picture it is about on its " +
+			"own line as ![alt](workspace path) and name other files as backticked paths, rather than pointing " +
+			"at an earlier message. Options are plain text and render as choices " +
 			"beside free text. Never request credential values: ask for the KEY_ENV name and direct the user to " +
 			"ycc token set <KEY_ENV>.",
 		Params: tools.Obj(map[string]any{

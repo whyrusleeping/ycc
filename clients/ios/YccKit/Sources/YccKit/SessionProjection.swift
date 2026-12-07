@@ -1319,11 +1319,14 @@ public struct SessionProjection: Sendable, Equatable {
     }
 
     /// Summary prompt/options for the compact transcript row: the first
-    /// question, with a `(+N more)` suffix for a batch.
+    /// question, with a `(+N more)` suffix for a batch. The row renders the
+    /// prompt as Markdown, so after a multi-line prompt the suffix is its own
+    /// paragraph and a closing image line stays an image.
     static func summaryQuestion(_ questions: [Question]) -> (prompt: String, options: [String]) {
         guard let first = questions.first else { return ("a question was asked", []) }
-        let suffix = questions.count > 1 ? " (+\(questions.count - 1) more)" : ""
-        return (first.prompt + suffix, first.options)
+        guard questions.count > 1 else { return (first.prompt, first.options) }
+        let separator = first.prompt.contains("\n") ? "\n\n" : " "
+        return (first.prompt + separator + "(+\(questions.count - 1) more)", first.options)
     }
 
     /// Answer text from a single- or batch-shaped `question_answered` payload.

@@ -182,10 +182,12 @@ with a source toggle (SVG as an image, HTML as a static page, both in script-dis
 page CSP blocks every load but inline styles and `data:` images; HTML link taps open http(s) and
 mailto outside the app and never navigate the view), and images and PDFs preview inline. Agent output cites files as markdown links and, far more
 often, as inline-code paths (`internal/x.go:42`); both are tappable wherever a file-link context is
-installed (transcripts, task bodies, memory, rendered markdown files). Code spans are recognized
+installed (transcripts with their question cards, the answer sheet, task bodies, memory, rendered
+markdown files). Code spans are recognized
 conservatively (known extensions or well-known names, no whitespace) and resolve from the project
 root; explicit links resolve against the document's directory. A link from a transcript opens a
-sheet with its own navigation stack, so the transcript never loses its place; links inside a
+sheet with its own navigation stack, so the transcript never loses its place; one from the answer
+sheet opens over it, so the drafted answer is kept; links inside a
 file push within whichever stack shows it. Links from a workstream session open that worktree's
 copy, with a visible note when the worktree has been reclaimed and the main checkout is shown.
 A line of only markdown images (`![alt](path)`) naming project files draws them inline through

@@ -72,7 +72,8 @@ open-ended offers such as "anything else?".`
 // image URLs are never fetched (docs/design/web-client.md#rendering-safety).
 const imageGuidance = `To show the user an image (screenshot, chart, diagram), save it inside the workspace and embed it
 in your reply with markdown, e.g. ![login screen](.ycc/tmp/login.png). Clients render workspace
-images inline; remote image URLs are not fetched.`
+images inline; remote image URLs are not fetched. An ask_user question about an image embeds it in
+the question the same way.`
 
 const backgroundGuidance = `Use background work to overlap independent tasks or track long-running work that needs
 follow-up in this session. For remote work, use a tracked background monitor that waits for

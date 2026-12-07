@@ -480,6 +480,12 @@ struct SessionView: View {
                             if await model.answerBatch(answers) { noteAnswered() }
                         }
                     )
+                    // A sheet is outside the transcript's file-link context:
+                    // install it again so a question's pictures draw and its
+                    // paths open (in a sheet over this one, which keeps the
+                    // drafted answer).
+                    .fileLinks(FileLinkContext(
+                        project: project, sessionID: sessionID, absoluteRoots: fileLinkRoots))
                     // Tie the sheet's identity to the gate: if `pendingQuestion`
                     // changes shape while the sheet is open (e.g. a reopened session's
                     // resumed agent asks a differently-sized batch), a new `rowID`
@@ -3536,8 +3542,12 @@ private struct QuestionRowView: View {
 
     var body: some View {
         if let onAnswer {
-            Button(action: onAnswer) { card }
-                .buttonStyle(.plain)
+            // A tap gesture rather than a Button: a button label would swallow
+            // taps on the prompt's pictures and file links.
+            card
+                .contentShape(RoundedRectangle(cornerRadius: 10))
+                .onTapGesture(perform: onAnswer)
+                .accessibilityAddTraits(.isButton)
                 .accessibilityHint("Opens the answer sheet")
         } else {
             card
@@ -3550,10 +3560,12 @@ private struct QuestionRowView: View {
         let waiting = answer == nil && !dropped
         let tint: Color = waiting ? Theme.attention : .secondary
         return VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Image(systemName: answer != nil ? "checkmark.bubble" : waiting ? "questionmark.bubble" : "bubble")
                     .foregroundStyle(answer != nil ? Theme.live : waiting ? Theme.attention : .secondary)
-                Text(prompt).font(.callout.weight(.medium))
+                // Markdown, as in the answer sheet: a question about a picture
+                // or a file shows it here too.
+                MarkdownText(text: prompt).font(.callout.weight(.medium))
             }
             if !options.isEmpty {
                 ForEach(Array(options.enumerated()), id: \.offset) { _, option in
