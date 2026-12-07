@@ -1,12 +1,13 @@
 // Markdown for model turns and reports: GFM (tables, task lists,
-// strikethrough, autolinks) lexed by `marked` and rendered token-by-token to
+// strikethrough, autolinks) plus TeX math as Unicode text (./math.ts), lexed
+// by `marked` and rendered token-by-token to
 // React elements. Nothing is ever inserted as HTML: raw HTML in the source
 // renders as its literal text, links are limited to safe schemes (anything
 // else is inert text), remote images are never fetched (project-file images
 // render through the daemon), and code is highlighted
 // over escaped text spans.
 import { Fragment, memo, useMemo, type ReactNode } from "react";
-import { Lexer, type Token, type Tokens } from "marked";
+import { Marked, type Token, type TokenizerExtension, type Tokens } from "marked";
 import { CodeBlock, DiffView } from "../code/CodeBlock";
 import { languageForFence } from "../code/highlight";
 import { FileRef, useFileLinks } from "../files/FileRef";
@@ -14,6 +15,7 @@ import { fromCodeSpan, type FileLinkContext } from "../files/fileReference";
 import { HtmlBuilder } from "./html";
 import { classifyLink, decodeEntities } from "./links";
 import { MarkdownImage } from "./MarkdownImage";
+import { matchMath, texToUnicode } from "./math";
 import { taskReferences } from "../backlog/taskReferences";
 
 interface Ctx {
@@ -25,10 +27,33 @@ interface Ctx {
   html?: boolean;
 }
 
-/** Lex markdown into marked tokens (GFM, single newlines are line breaks). */
+interface MathToken extends Tokens.Generic {
+  type: "math";
+  text: string;
+  tex: string;
+  display: boolean;
+}
+
+/** `$…$`, `$$…$$`, `\(…\)` and `\[…\]` TeX, shown as Unicode text (./math.ts). */
+const mathExtension: TokenizerExtension = {
+  name: "math",
+  level: "inline",
+  start: (src) => {
+    const at = src.search(/\$|\\[([]/);
+    return at < 0 ? undefined : at;
+  },
+  tokenizer(src, tokens): MathToken | undefined {
+    const span = matchMath(src, tokens.at(-1)?.raw.slice(-1) ?? "");
+    if (!span) return undefined;
+    return { type: "math", raw: span.raw, text: texToUnicode(span.tex), tex: span.tex.trim(), display: span.display };
+  },
+};
+
+const marked = new Marked({ gfm: true, breaks: true, async: false, extensions: [mathExtension] });
+
+/** Lex markdown into marked tokens (GFM, single newlines are line breaks, TeX math). */
 export function lexMarkdown(text: string): Token[] {
-  const lexer = new Lexer({ gfm: true, breaks: true, async: false });
-  return lexer.lex(text);
+  return marked.lexer(text);
 }
 
 /**
@@ -294,6 +319,14 @@ function inline(token: Token, ctx: Ctx, key: number): ReactNode {
       return <Fragment key={key}>{(token as Tokens.HTML).text}</Fragment>;
     case "checkbox":
       return null;
+    case "math": {
+      const t = token as MathToken;
+      return (
+        <span key={key} className={t.display ? "md-math md-math-display" : "md-math"} title={t.tex}>
+          {t.text}
+        </span>
+      );
+    }
     default:
       return <Fragment key={key}>{token.raw}</Fragment>;
   }

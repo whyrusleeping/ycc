@@ -9,8 +9,8 @@ import YccKit
 /// headings render bold at a stepped size, `>` quotes get a rule, `---` becomes
 /// a divider, `-`/`*` list markers become bullets, and a line of only
 /// `![alt](path)` images shows them (``MarkdownImage``). Everything else is parsed
-/// as inline markdown (bold, italic, `code`, links) with soft line breaks
-/// preserved. Used for
+/// as inline markdown (bold, italic, `code`, links, TeX math as Unicode) with
+/// soft line breaks preserved. Used for
 /// agent message bubbles in the session transcript and for backlog task bodies.
 ///
 /// Parsing is cached: block splitting via YccKit's ``MarkdownBlockCache`` and
@@ -87,13 +87,14 @@ enum InlineMarkdownCache {
     static let parsed = BoundedCache<String, AttributedString>(capacity: 4_096)
     static let linked = BoundedCache<LinkedKey, AttributedString>(capacity: 4_096)
 
-    /// Parse one block as inline markdown, preserving soft line breaks. Falls
+    /// Parse one block as inline markdown, preserving soft line breaks, with
+    /// TeX math (`$\ge 5$`) shown as Unicode text (``InlineMath``). Falls
     /// back to plain text if it doesn't parse.
     static func parse(_ markdown: String) -> AttributedString {
         parsed.value(for: markdown) {
             var options = AttributedString.MarkdownParsingOptions()
             options.interpretedSyntax = .inlineOnlyPreservingWhitespace
-            return (try? AttributedString(markdown: markdown, options: options))
+            return (try? AttributedString(markdown: InlineMath.rewriteMarkdown(markdown), options: options))
                 ?? AttributedString(markdown)
         }
     }

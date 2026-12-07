@@ -3305,6 +3305,17 @@ button.opt-chip:hover:not(:disabled),
   font-size: inherit;
 }
 
+/* TeX math, converted to Unicode text (features/markdown/math.ts). */
+.md-math {
+  white-space: pre-line;
+}
+
+.md-math-display {
+  display: block;
+  margin: 4px 0;
+  text-align: center;
+}
+
 .md a {
   text-decoration: underline;
   text-underline-offset: 2px;
