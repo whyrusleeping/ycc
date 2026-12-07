@@ -11,8 +11,9 @@ import YccProto
 /// - **List** — the compact sectioned list, for scanning a large backlog.
 ///
 /// Tapping a card opens the task detail; the card's move menu and the long-press
-/// context menu change status in place; the toolbar "+" opens quick capture, and
-/// the overflow menu holds the sort order, work-loop controls, automatic-grooming
+/// context menu change status in place; the toolbar "+" opens quick capture and
+/// its play/stop button starts or stops the project's work loop, and the
+/// overflow menu holds the sort order, a link to the work loop, automatic-grooming
 /// status, and the daemon's backlog-placed presets (grooming) and re-onboarding.
 /// Resting work loops and groom schedules take no header space: compact status
 /// pills appear only while a loop or groom is active (or has detached waiting
@@ -92,6 +93,11 @@ struct BacklogView: View {
             if let model, model.showsProjectFilter {
                 ToolbarItem(placement: .topBarLeading) {
                     projectFilter(model)
+                }
+            }
+            if let loopModel = scopedLoopModel, app.client != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    loopButton(loopModel)
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
@@ -219,9 +225,33 @@ struct BacklogView: View {
         .disabled(model == nil)
     }
 
-    /// Sort order, work-loop controls, automatic-grooming status, and the
+    /// Starts the scoped project's work loop, or stops it (after confirmation)
+    /// while it runs; disabled while it is stopping or an action is in flight.
+    @ViewBuilder
+    private func loopButton(_ loopModel: WorkLoopModel) -> some View {
+        let state = loopModel.state
+        if state.isActive {
+            Button(role: .destructive) {
+                showLoopStopConfirmation = true
+            } label: {
+                Label(state == .stopping ? "Stopping work loop…" : "Stop work loop",
+                      systemImage: "stop.circle")
+            }
+            .disabled(!loopModel.canStop)
+        } else {
+            Button {
+                pendingLoopStart = loopModel
+            } label: {
+                Label("Start work loop", systemImage: "play.circle")
+            }
+            .disabled(!loopModel.canStart)
+        }
+    }
+
+    /// Sort order, a link to the work loop, automatic-grooming status, and the
     /// project's preset actions (groom the backlog, onboard / re-onboard) when a
-    /// single project is shown.
+    /// single project is shown. Starting and stopping the loop sit in the
+    /// toolbar (``loopButton(_:)``).
     private var moreMenu: some View {
         Menu {
             Section("Sort") {
@@ -233,27 +263,6 @@ struct BacklogView: View {
             }
             if let model, !model.selectedProject.isEmpty, app.client != nil {
                 Section("Work loop") {
-                    let loopModel = scopedLoopModel
-                    let state = loopModel?.state ?? .none
-                    if loopModel?.canStart == true {
-                        Button {
-                            pendingLoopStart = scopedLoopModel
-                        } label: {
-                            Label("Start work loop", systemImage: "play.circle")
-                        }
-                    } else if state == .stopping {
-                        Button {} label: {
-                            Label("Stopping work loop…", systemImage: "stop.circle")
-                        }
-                        .disabled(true)
-                    } else if state.isActive {
-                        Button(role: .destructive) {
-                            showLoopStopConfirmation = true
-                        } label: {
-                            Label("Stop work loop", systemImage: "stop.circle")
-                        }
-                        .disabled(loopModel?.canStop != true)
-                    }
                     Button {
                         router.open(.workLoop(project: model.selectedProject))
                     } label: {
