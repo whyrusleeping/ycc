@@ -37,9 +37,12 @@ struct TwoPaneLayout<Sidebar: View, Detail: View>: View {
     /// Live translation of an in-flight edge swipe opening the sidebar.
     @State private var dragX: CGFloat = 0
 
-    /// How far in from the leading edge a swipe may start and still open,
-    /// and right of the sidebar's divider to close.
+    /// How far in from the leading edge a swipe may start and still open.
     private static var edgeGrabWidth: CGFloat { 24 }
+    /// How far right of the sidebar's divider a swipe may start and still
+    /// close; wider than the open strip, as the divider is no screen edge
+    /// to feel for.
+    private static var dividerGrabWidth: CGFloat { 30 }
     /// The x of the fold's centre, while the device is partly folded with the
     /// fold running top to bottom (a book); nil when flat or in portrait.
     @State private var bookFold: CGFloat?
@@ -141,7 +144,7 @@ struct TwoPaneLayout<Sidebar: View, Detail: View>: View {
     }
 
     /// A mostly horizontal leftward swipe that starts within
-    /// ``edgeGrabWidth`` right of the sidebar's divider pushes the shown
+    /// ``dividerGrabWidth`` right of the sidebar's divider pushes the shown
     /// sidebar away once lifted far enough (or flung). The strip stays on the
     /// detail side, clear of the session rows' own swipe actions, and away
     /// from the screen's trailing edge, which belongs to the quick-reply
@@ -152,7 +155,7 @@ struct TwoPaneLayout<Sidebar: View, Detail: View>: View {
             .onEnded { value in
                 guard edgeSwipeCloseEnabled,
                       value.startLocation.x >= extent,
-                      value.startLocation.x <= extent + Self.edgeGrabWidth,
+                      value.startLocation.x <= extent + Self.dividerGrabWidth,
                       abs(value.translation.width) > abs(value.translation.height),
                       value.translation.width < -60
                         || value.predictedEndTranslation.width < -160
