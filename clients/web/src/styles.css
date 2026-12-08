@@ -800,6 +800,38 @@ a.nav-item:hover,
   background: var(--error);
 }
 
+/* Subscription allowance under the Usage icon: a thin meter, clear of the
+ * active item's underline. */
+.nav-meter {
+  position: absolute;
+  left: 7px;
+  right: 7px;
+  bottom: 4px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.nav-meter-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--fg-subtle);
+}
+
+.nav-meter.tone-warn .nav-meter-fill {
+  background: var(--warn);
+}
+
+.nav-meter.tone-over .nav-meter-fill {
+  background: var(--error);
+}
+
+.nav-usage:has(.nav-meter) .icon {
+  margin-bottom: 3px;
+}
+
 .nav-sep {
   flex: none;
   width: 1px;
@@ -5196,7 +5228,7 @@ th[aria-sort="descending"] .sort-btn {
   flex: none;
 }
 
-.ws-status .loop-status-head > a:last-child {
+.ws-status .loop-status-head > :last-child {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -5217,8 +5249,19 @@ th[aria-sort="descending"] .sort-btn {
 }
 
 .loop-status-title:hover,
-.loop-status-done:hover {
+.loop-status-done:hover,
+.loop-status-link:hover .loop-status-title {
   color: var(--fg);
+}
+
+/* A one-line status strip that is a single link (workstreams, live sessions). */
+.loop-status-link {
+  padding-right: 10px;
+  font-family: var(--mono);
+  font-size: var(--fs-2xs);
+  line-height: 18px;
+  color: var(--fg-subtle);
+  text-decoration: none;
 }
 
 .loop-status-state.tone-waiting {

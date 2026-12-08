@@ -40,11 +40,11 @@ type Sources struct {
 	DiskPaths func() []string
 }
 
-// Targets returns the standard check set: probed models, Claude subscription
-// accounts, Exa, and disk.
+// Targets returns the standard check set: the daemon's build (informational,
+// always OK), probed models, Claude subscription accounts, Exa, and disk.
 func Targets(src Sources) func() []Target {
 	return func() []Target {
-		var out []Target
+		out := []Target{daemonTarget()}
 		for _, name := range src.Registry.HealthProbeModels() {
 			out = append(out, modelTarget(src.Registry, name))
 		}

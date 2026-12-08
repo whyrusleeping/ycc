@@ -1,13 +1,17 @@
 // Usage analytics: route → view names, the daemon charset, buffering and
 // flush triggers, dwell accounting (hidden time and modal surfaces excluded),
 // flows, and how registry actions attribute `via`.
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { fromJson } from "@bufbuild/protobuf";
+import { matchRoutes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Code, ConnectError } from "@connectrpc/connect";
 import {
   FLUSH_AT,
   FLUSH_INTERVAL_MS,
   Recorder,
+  VIEW_NAMES,
   actionName,
   errorCode,
   routeView,
@@ -83,26 +87,111 @@ describe("route → view names", () => {
       ["/s/abc", "session"],
       ["/p/ycc/s/abc", "session"],
       ["/settings", "settings"],
+      ["/settings/", "settings"],
       ["/backlog", "backlog"],
       ["/p/ycc/backlog", "backlog"],
       ["/p/ycc/backlog/0012", "task"],
       ["/backlog/0012", "task"],
       ["/loop", "workloop"],
       ["/p/ycc/loop", "workloop"],
+      ["/workstreams", "workstreams"],
       ["/p/ycc/workstreams", "workstreams"],
+      ["/watches", "watches"],
+      ["/p/ycc/watches/disk", "watch"],
       ["/files", "files"],
       ["/p/ycc/files/internal/web", "files"],
       ["/p/ycc/files/internal/web/serve.go", "file"],
+      ["/history", "history"],
+      ["/p/ycc/history", "history"],
+      ["/memory", "memory"],
       ["/p/ycc/memory", "memory"],
       ["/p/ycc/plans", "plans"],
       ["/p/ycc/plans/roadmap", "plan"],
+      ["/p/ycc/live", "live"],
       ["/projects", "projects"],
       ["/usage", "usage"],
       ["/p/ycc/usage", "usage"],
-      ["/nope", "not_found"],
-      ["/p/ycc/s/abc/extra", "not_found"],
     ];
     for (const [path, view] of cases) expect([path, routeView(path)]).toEqual([path, view]);
+  });
+
+  it("names the paths the router sends to its not-found page not_found", () => {
+    const cases = [
+      "/nope",
+      "/p",
+      "/p/ycc/nope",
+      "/s",
+      "/p/ycc/s/abc/extra",
+      "/new/extra",
+      "/settings/models",
+      "/p/ycc/settings",
+      "/backlog/0012/extra",
+      "/loop/extra",
+      "/p/ycc/workstreams/extra",
+      "/watches/disk/x",
+      "/history/main",
+      "/p/ycc/memory/extra",
+      // The plan library and live sessions exist per project only.
+      "/plans",
+      "/plans/roadmap",
+      "/p/ycc/plans/roadmap/extra",
+      "/live",
+      "/p/ycc/live/extra",
+      "/projects/ycc",
+      "/p/ycc/projects",
+      "/usage/extra",
+    ];
+    for (const path of cases) expect([path, routeView(path)]).toEqual([path, "not_found"]);
+  });
+
+  // The route table itself (router.tsx), read as text so the test does not
+  // load every page: each route's sample paths match it in react-router and
+  // name a catalogued view, and routeView agrees with the router on what is
+  // not found.
+  const table = readFileSync(fileURLToPath(new URL("../src/app/router.tsx", import.meta.url)), "utf8");
+  const patterns = [...table.matchAll(/\bpath:\s*"([^"]*)"/g)].map((m) => m[1]).filter((p) => p !== "/");
+  const routes = [{ path: "/", children: [{ index: true }, ...patterns.map((path) => ({ path }))] }];
+  const matched = (pathname: string) => matchRoutes(routes, pathname)?.at(-1)?.route.path;
+  /** Sample paths for a pattern: params filled in, optional segments both ways. */
+  const samples = (pattern: string): string[] => {
+    let out = [""];
+    for (const seg of pattern.split("/")) {
+      const fill = seg === "*" ? ["", "internal/web", "internal/web/serve.go"] : seg.startsWith(":") ? (seg.endsWith("?") ? ["", "x1"] : ["x1"]) : [seg];
+      out = out.flatMap((prefix) => fill.map((f) => (f ? `${prefix}/${f}` : prefix)));
+    }
+    return out;
+  };
+
+  it("covers every route in the route table", () => {
+    expect(patterns).toContain("p/:project/live");
+    expect(patterns).toContain("history");
+    expect(patterns).toContain("*");
+    for (const pattern of patterns.filter((p) => p !== "*")) {
+      for (const path of samples(pattern)) {
+        expect([path, matched(path)]).toEqual([path, pattern]);
+        const view = routeView(path);
+        expect([path, view]).not.toEqual([path, "not_found"]);
+        expect(VIEW_NAMES as readonly string[]).toContain(view);
+      }
+    }
+    expect(VIEW_NAMES as readonly string[]).toContain(routeView("/"));
+  });
+
+  it("agrees with the router on not-found paths", () => {
+    const paths = [
+      ...patterns.filter((p) => p !== "*").flatMap((p) => samples(p).flatMap((s) => [s, `${s}/extra`, `${s}/extra/more`])),
+      "/p",
+      "/plans/x",
+      "/live",
+      "/p/ycc/projects",
+      "/p/ycc/settings",
+      "/nope/deeper",
+    ];
+    for (const path of paths) {
+      const routerSays = matched(path) === "*" ? "not_found" : "found";
+      const viewSays = routeView(path) === "not_found" ? "not_found" : "found";
+      expect([path, viewSays]).toEqual([path, routerSays]);
+    }
   });
 });
 

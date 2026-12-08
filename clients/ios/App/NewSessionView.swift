@@ -3,8 +3,9 @@ import YccKit
 import YccProto
 
 /// The "new session" composer is styled as a blank chat rather than a settings form: the prompt composer sits
-/// at the bottom with a send arrow (like the live session's input bar), and a row of
-/// compact chips above it tucks away project and options (model and its thinking level included). A new session starts in
+/// at the bottom with a send arrow (like the live session's input bar), the project heads the
+/// sheet as its picker, and a row of compact chips above the composer tucks away the options
+/// (model and its thinking level included). A new session starts in
 /// the daemon's default mode (chat); the mode choice sits behind a trailing
 /// advanced chip until a non-default mode is selected. The only suggestion card is
 /// project onboarding, for a project that needs it; other presets live where they
@@ -74,6 +75,10 @@ struct NewSessionView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
                 }
+                // The project heads the sheet as its picker: home may open the
+                // composer straight in a likely project, so where the chat
+                // will start must be obvious and one tap to change.
+                ToolbarItem(placement: .principal) { projectPicker }
             }
             .safeAreaInset(edge: .bottom) { bottomChrome }
             // Manual keyboard avoidance, same as SessionView: the automatic
@@ -215,8 +220,8 @@ struct NewSessionView: View {
         }
     }
 
-    /// A compact, scrollable row of chips just above the composer: the project,
-    /// the workstream toggle, the model when there is a choice, and the mode
+    /// A compact, scrollable row of chips just above the composer: the
+    /// workstream toggle, the model when there is a choice, and the mode
     /// (with its description as a subtitle in the menu). The mode chip leads
     /// the row while a non-default mode is selected (e.g. after the onboarding
     /// card); in the default mode it folds into a trailing icon-only chip.
@@ -226,10 +231,8 @@ struct NewSessionView: View {
                 if !model.isDefaultMode {
                     modeChip
                 }
-                // Always shown: the chip menu is also the home of the "Add
-                // project…" affordance, which must be reachable on
-                // a daemon with no registered projects yet.
-                projectChip
+                // The project picker heads the sheet (see `projectPicker`),
+                // with "Add project…" for a daemon with none registered yet.
                 // A workstream needs a registered project to branch from.
                 if !model.projects.isEmpty {
                     workstreamChip
@@ -383,7 +386,9 @@ struct NewSessionView: View {
         }
     }
 
-    private var projectChip: some View {
+    /// The project the session starts in, as the title: a menu of the
+    /// registered projects plus "Add project…".
+    private var projectPicker: some View {
         @Bindable var model = model
         return Menu {
             Picker("Project", selection: $model.selectedProject) {
@@ -398,10 +403,27 @@ struct NewSessionView: View {
                 Label("Add project…", systemImage: "folder.badge.plus")
             }
         } label: {
-            chipLabel(
-                model.selectedProject.isEmpty ? "Choose project" : model.selectedProject,
-                systemImage: "folder")
+            HStack(spacing: 5) {
+                Image(systemName: "folder")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                Text(model.selectedProject.isEmpty ? "Choose project" : model.selectedProject)
+                    .font(.headline.monospaced())
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .foregroundStyle(.primary)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(Color(.secondarySystemBackground), in: Capsule())
+            .contentShape(Capsule())
         }
+        .accessibilityLabel("Project")
+        .accessibilityValue(model.selectedProject.isEmpty ? "None chosen" : model.selectedProject)
+        .accessibilityHint("Chooses the project the session starts in")
     }
 
     /// The coordinator model and thinking level FOR THIS SESSION ONLY (the

@@ -271,7 +271,7 @@ func (m *Manager) maybeGroomBacklog(absWS string) {
 	for _, f := range files {
 		startGrooms[f.name] = f.grooms
 	}
-	prompt := orchestrator.BacklogAutoGroomPrompt(len(churn), ids, len(churn)-len(batch))
+	prompt := orchestrator.BacklogAutoGroomPrompt(primary, len(churn), ids, len(churn)-len(batch))
 
 	start := m.startBacklogGroom
 	if start == nil {

@@ -2,6 +2,8 @@ package orchestrator
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/whyrusleeping/ycc/internal/docs"
@@ -43,7 +45,53 @@ func contextHintsBlock(hints []string) string {
 	return "\nSuggested starting points (verify; not mandated steps):\n  - " + strings.Join(bounded, "\n  - ") + "\n"
 }
 
-const changeGuidance = `Follow CONTRIBUTING.md and existing conventions. Inspect relevant code, preserve unrelated
+// Optional project docs the shared prompts name. assemble keeps each mention
+// only when the workspace has the file, so agents in other projects do not
+// spend turns probing for it.
+const (
+	contributingFile = "CONTRIBUTING.md"
+	docStyleFile     = "docs/design/doc-style.md"
+
+	contributingClause   = "Follow " + contributingFile + " and existing conventions."
+	noContributingClause = "Follow existing conventions."
+	docStyleClause       = " Task, memory, and design text follows " + docStyleFile + "\nwhen present."
+	docStylePresent      = " Task, memory, and design text follows " + docStyleFile + "."
+	groomStyleClause     = " against the backlog-task rules in\n" + docStyleFile + " (when the project has it)"
+	groomStylePresent    = " against the backlog-task rules in\n" + docStyleFile
+)
+
+// workspaceHasFile reports whether root has the regular file rel.
+func workspaceHasFile(root, rel string) bool {
+	if root == "" {
+		return false
+	}
+	info, err := os.Stat(filepath.Join(root, filepath.FromSlash(rel)))
+	return err == nil && info.Mode().IsRegular()
+}
+
+// projectDocRefs adapts prompt text naming optional project docs to root.
+func projectDocRefs(s, root string) string {
+	if !workspaceHasFile(root, contributingFile) {
+		s = strings.ReplaceAll(s, contributingClause, noContributingClause)
+	}
+	docStyle, groomStyle := "", ""
+	if workspaceHasFile(root, docStyleFile) {
+		docStyle, groomStyle = docStylePresent, groomStylePresent
+	}
+	s = strings.ReplaceAll(s, docStyleClause, docStyle)
+	return strings.ReplaceAll(s, groomStyleClause, groomStyle)
+}
+
+// backlogRulesNote is the create_task advice naming the project's backlog-task
+// rules, or "" when the workspace has no doc-style file.
+func backlogRulesNote(root, sentence string) string {
+	if !workspaceHasFile(root, docStyleFile) {
+		return ""
+	}
+	return " " + sentence
+}
+
+const changeGuidance = contributingClause + ` Inspect relevant code, preserve unrelated
 user work, and make the smallest change that meets the request. Tests, docs, plans, abstractions,
 and extra hardening need a concrete regression risk or reader need; they are not default deliverables.`
 
@@ -52,8 +100,7 @@ Adopt the existing layout; keep a split entry point as an index. Use list_backlo
 create_task/update_task for bookkeeping. Accepted work is todo or in_progress; unaccepted ideas
 are proposed. Only user acceptance promotes proposed work. Save plans/*.md for reusable runbooks,
 not routine one-off work. Record useful operational learnings with remember; design belongs in
-the spec, work in the backlog. Task, memory, and design text follows docs/design/doc-style.md
-when present.
+the spec, work in the backlog.` + docStyleClause + `
 
 Size tasks as coherent, independently verifiable outcomes; ordinary implementation steps belong
 within the current task, in its plan when useful. Split for a meaningful deliverable, dependency,
@@ -265,8 +312,7 @@ and implied work to the backlog. Retire notes after promotion. Preserve correcti
 ` + memoryGroomBudgetStep + `
 Finish with what changed and any pending approvals.`
 
-const backlogGroomPresetPrompt = `Groom this project's backlog as a fresh reader against the backlog-task rules in
-docs/design/doc-style.md (when the project has it). Edit only backlog task files: no code, spec, or memory.
+const backlogGroomPresetPrompt = `Groom this project's backlog as a fresh reader` + groomStyleClause + `. Edit only backlog task files: no code, spec, or memory.
 
 Work one bounded batch of about 15 tasks, fewer when they are long: tasks the user named first, else
 the oldest open tasks with no "groom:" work-log entry. Skip done tasks unless named: completion
@@ -322,10 +368,10 @@ Finish with size before/after and what was retired, merged, or proposed.`, activ
 // unattended backlog groom files (or updates) for decisions it cannot settle.
 const BacklogGroomFollowUpTitle = "Backlog groom: decisions needed"
 
-// BacklogAutoGroomPrompt opens an unattended backlog groom. batch lists the
-// changed tasks to review first; deferred counts changed tasks left for a later
-// run.
-func BacklogAutoGroomPrompt(changed int, batch []string, deferred int) string {
+// BacklogAutoGroomPrompt opens an unattended backlog groom of the project at
+// root. batch lists the changed tasks to review first; deferred counts changed
+// tasks left for a later run.
+func BacklogAutoGroomPrompt(root string, changed int, batch []string, deferred int) string {
 	first := "none: fill the batch with the oldest open tasks with no \"groom:\" work-log entry"
 	if len(batch) > 0 {
 		first = strings.Join(batch, ", ")
@@ -334,7 +380,7 @@ func BacklogAutoGroomPrompt(changed int, batch []string, deferred int) string {
 	if deferred > 0 {
 		later = fmt.Sprintf(" %d more changed tasks wait for the next run; leave them.", deferred)
 	}
-	return fmt.Sprintf(`Unattended backlog groom: %d tasks were created or changed since the last groom.
+	return projectDocRefs(fmt.Sprintf(`Unattended backlog groom: %d tasks were created or changed since the last groom.
 Treat these as the named tasks, in order: %s.%s Fill any room left in the batch with the oldest
 open tasks with no "groom:" work-log entry. Skip in_progress tasks (a work session owns them) and
 done tasks.
@@ -350,7 +396,7 @@ Put every flag in one proposed task titled %q: if one is still proposed, rewrite
 description (keep flags that still apply, drop resolved ones) instead of filing another. For each
 flag give the task id, the problem, the evidence, and the decision needed. File nothing when there
 are no flags. End the report with "Flagged for the user: N (task <id>)" or "Flagged for the user: none".`,
-		changed, first, later, backlogGroomPresetPrompt, BacklogGroomFollowUpTitle)
+		changed, first, later, backlogGroomPresetPrompt, BacklogGroomFollowUpTitle), root)
 }
 
 const unattendedGuidance = `UNATTENDED: no human is waiting. Make reversible assumptions and report them; do not ask to

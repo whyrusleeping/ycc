@@ -33,6 +33,8 @@ type Service struct {
 	unattributed map[string]map[string]uint64
 	// shells are the running shell commands of scoped sessions (shells.go).
 	shells map[*ShellRun]struct{}
+	// shellSeq orders shell runs' starts (ShellStarted).
+	shellSeq uint64
 	// attrMu serializes shell attributions (AttributeShell); it is taken
 	// before mu.
 	attrMu    sync.Mutex

@@ -35,10 +35,10 @@ type Attribution struct {
 	// Mine or named, even when no scope claims them.
 	Unattributed map[string]bool
 	// Bookkeeping, when set, reports shared bookkeeping paths (backlog task
-	// files, memory) that every session writes. A baseline-dirty bookkeeping
-	// path that changed since the baseline is adopted like the session's own
-	// edit, so bookkeeping travels with whichever session commits next instead
-	// of blocking or being stranded.
+	// files, memory) that every session writes. Without Lines, a
+	// baseline-dirty bookkeeping path that changed since the baseline is
+	// adopted like the session's own edit. With Lines, one it leaves
+	// undecided is left out (Changeset.Untouched) unless adopted.
 	Bookkeeping func(path string) bool
 	// Lines, when set, gives this scope's line-attributed version of a
 	// bookkeeping path at commit head: HEAD plus only this scope's and
@@ -55,6 +55,16 @@ type Attribution struct {
 	// BookkeepingOnly limits the changeset to bookkeeping paths Lines reports
 	// as this scope's.
 	BookkeepingOnly bool
+}
+
+// untouchedBookkeeping reports a bookkeeping path that line attribution
+// covers but left undecided (Lines' ok false): no live scope's line change is
+// recorded there and this scope recorded none, so its changes are an ended
+// session's lines or a shell, client or hand edit, never this scope's. It is
+// left out unless adopted, rather than swept whole into whichever session
+// commits next. Without Lines, bookkeeping keeps the whole-file rules.
+func (a *Attribution) untouchedBookkeeping(path string) bool {
+	return a != nil && a.Lines != nil && a.Bookkeeping != nil && a.Bookkeeping(path)
 }
 
 // leftOut reports whether path is not this scope's: written only by other

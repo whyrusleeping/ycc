@@ -1,10 +1,10 @@
 ---
 id: "0593"
 title: Candidate tree for verification, review and commit in shared worktrees (HEAD plus this session's changes)
-status: proposed
+status: todo
 priority: 2
 created: "2026-11-23"
-updated: "2026-11-23"
+updated: "2026-12-08"
 depends_on: []
 spec_refs:
     - spec.md#7.3

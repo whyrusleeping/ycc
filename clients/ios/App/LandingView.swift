@@ -95,6 +95,9 @@ struct LandingView: View {
     /// ⌘⇧N's capture sheet, with the backlog it captures into (none yet:
     /// the project chooser first).
     @State private var captureRequest: CaptureRequest?
+    /// The subscription allowance at a glance (drawer header meter, home
+    /// warning pill); created with the list model for the same connection.
+    @State private var allowance: SubscriptionAllowanceMeterModel?
     // Split into shell → presentations → observers because a single modifier
     // chain of this length makes the type checker give up ("unable to
     // type-check this expression in reasonable time").
@@ -411,6 +414,9 @@ struct LandingView: View {
         // passive refresh.
         .task(id: homeFeedVisible && scenePhase == .active) {
             guard homeFeedVisible, scenePhase == .active else { return }
+            // The allowance meter rides along: throttled to one cheap read
+            // a minute by its model.
+            await allowance?.refreshIfStale()
             while !Task.isCancelled {
                 do {
                     try await Task<Never, Never>.sleep(nanoseconds: 30_000_000_000)
@@ -418,6 +424,7 @@ struct LandingView: View {
                     return
                 }
                 await model?.refreshIfStale()
+                await allowance?.refreshIfStale()
             }
         }
         // Passive triggers are throttled: a refresh that succeeded within the
@@ -540,6 +547,7 @@ struct LandingView: View {
                 serverName: app.store.activeProfile?.name ?? "",
                 model: model,
                 activeDestination: inSidebar ? router.path.first : nil,
+                allowance: allowance?.summary,
                 onReturnToSessions: inSidebar ? { sidebarPath = [.sessions] } : nil,
                 onSelectProject: { project in
                     Analytics.action("drawer.select_project")
@@ -657,11 +665,7 @@ struct LandingView: View {
             if #available(iOS 26.0, *) {
                 ToolbarSpacer(.fixed, placement: .primaryAction)
             }
-            ToolbarItem(placement: .primaryAction) {
-                Button { beginNewSession() } label: {
-                    Label("New chat", systemImage: "square.and.pencil")
-                }
-            }
+            ToolbarItem(placement: .primaryAction) { newChatButton }
         }
     }
 
@@ -743,20 +747,37 @@ struct LandingView: View {
             }
         }
         .topBar {
-            if let model, model.showsProjectFilter {
-                ScopeChipBar(model: model) { project, position in
-                    // Tapping the selected chip again flips its scope
-                    // between latest and live; another chip switches scope
-                    // (landing on latest).
-                    if project == model.selectedProject {
-                        Analytics.action("scope.toggle_live",
-                            attrs: ["from": "chip", "to": model.showsLiveOnly ? "latest" : "live"])
-                        model.showsLiveOnly.toggle()
-                        return
+            VStack(spacing: 0) {
+                if let model, model.showsProjectFilter {
+                    ScopeChipBar(model: model, onTogglePin: { project in
+                        Analytics.action(model.isPinned(project) ? "scope.unpin" : "scope.pin", via: .contextMenu)
+                        withAnimation(.snappy) { model.togglePin(project) }
+                    }) { project, position in
+                        // Tapping the selected chip again flips its scope
+                        // between latest and live; another chip switches scope
+                        // (landing on latest).
+                        if project == model.selectedProject {
+                            Analytics.action("scope.toggle_live",
+                                attrs: ["from": "chip", "to": model.showsLiveOnly ? "latest" : "live"])
+                            model.showsLiveOnly.toggle()
+                            return
+                        }
+                        Analytics.action("scope.select", attrs: ["from": "chip", "pos": String(position)])
+                        // Client-side filter over the aggregate load: instant.
+                        model.selectedProject = project
                     }
-                    Analytics.action("scope.select", attrs: ["from": "chip", "pos": String(position)])
-                    // Client-side filter over the aggregate load: instant.
-                    model.selectedProject = project
+                }
+                // Only when the allowance needs a look (a window at 80% or
+                // more, a capped account, a login to redo); quiet otherwise.
+                if let summary = allowance?.summary, summary.needsAttention {
+                    AllowanceAttentionPill(summary: summary) {
+                        Analytics.action("usage.allowance_meter", attrs: ["from": "home"])
+                        show(.usage(project: ""))
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, model?.showsProjectFilter == true ? 0 : 8)
+                    .padding(.bottom, 8)
+                    .transition(.opacity)
                 }
             }
         }
@@ -798,11 +819,7 @@ struct LandingView: View {
             }
             projectDestinations(inSidebar: inSidebar)
             if !newChatInRail {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { beginNewSession() } label: {
-                        Label("New chat", systemImage: "square.and.pencil")
-                    }
-                }
+                ToolbarItem(placement: .topBarTrailing) { newChatButton }
             }
         }
     }
@@ -818,23 +835,19 @@ struct LandingView: View {
     @ToolbarContentBuilder
     private func projectDestinations(inSidebar: Bool) -> some ToolbarContent {
         ToolbarItem(placement: .topBarTrailing) {
-            if let project = model?.selectedProject {
-                Button { show(HomeDestination.backlog(project: project)) } label: {
-                    Label("Backlog", systemImage: "checklist")
+            // Tap: the scoped (or most likely) project's backlog, whose
+            // project chip switches; hold: any project's.
+            Menu {
+                projectPickMenu(title: "Backlog for…") { project in
+                    Analytics.action("backlog.project_menu", via: .contextMenu)
+                    show(.backlog(project: project))
                 }
-            } else {
-                Button {
-                    guard let choices = model?.newSessionProjectChoices else { return }
-                    if choices.count > 1 {
-                        showBacklogProjectPicker = true
-                    } else if let project = choices.first {
-                        show(.backlog(project: project))
-                    }
-                } label: {
-                    Label("Backlog", systemImage: "checklist")
-                }
-                .disabled(model?.newSessionProjectChoices.isEmpty ?? true)
+            } label: {
+                Label("Backlog", systemImage: "checklist")
+            } primaryAction: {
+                openBacklog()
             }
+            .disabled(model?.newSessionProjectChoices.isEmpty ?? true)
         }
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
@@ -997,15 +1010,70 @@ struct LandingView: View {
         drawerOpen = false
     }
 
+    /// New chat: tap starts in the scoped (or most likely) project, whose
+    /// name heads the composer as its project picker; hold lists the
+    /// projects to start in directly.
+    private var newChatButton: some View {
+        Menu {
+            projectPickMenu(title: "New chat in…") { project in
+                Analytics.action("new_session.project_menu", via: .contextMenu)
+                newSessionRequest = NewSessionRequest(project: project)
+            }
+        } label: {
+            Label("New chat", systemImage: "square.and.pencil")
+        } primaryAction: {
+            beginNewSession()
+        }
+    }
+
+    /// The projects in scope-chip order (pinned first), for a toolbar
+    /// button's long-press menu.
+    @ViewBuilder
+    private func projectPickMenu(title: String, pick: @escaping (String) -> Void) -> some View {
+        if let model {
+            Section(title) {
+                ForEach(model.scopeChipProjects, id: \.name) { project in
+                    Button {
+                        pick(project.name)
+                    } label: {
+                        Label(project.name, systemImage: model.isPinned(project.name) ? "pin" : "folder")
+                    }
+                }
+            }
+        }
+    }
+
+    /// Backlog from home: the scoped project's, else the most likely one's
+    /// (its project chip switches), else the chooser.
+    private func openBacklog() {
+        guard let model else { return }
+        if let project = model.confidentProject(preferred: lastViewedProject) {
+            show(.backlog(project: project))
+        } else if model.newSessionProjectChoices.count > 1 {
+            showBacklogProjectPicker = true
+        } else if let project = model.newSessionProjectChoices.first {
+            show(.backlog(project: project))
+        }
+    }
+
     /// Open the composer. A project-scoped list already answers "which project",
-    /// so it starts straight away; the unscoped Recent sessions feed does not,
-    /// so it *asks* — silently inheriting the last project the user happened to
-    /// browse put chats in the wrong workspace with no visible choice. The
-    /// chooser preselects the most recently active project, so the common case
-    /// is still one tap away.
+    /// so it starts straight away. The unscoped Recent sessions feed starts in
+    /// a confident guess (``SessionListModel/confidentProject(preferred:)``)
+    /// with the project named at the composer's top as its picker: a silent
+    /// guess once put chats in the wrong workspace, so the choice is shown,
+    /// not hidden. With no confident guess it *asks*, preselecting the most
+    /// recently active project.
     private func beginNewSession() {
         guard let model else { return }
         if !model.requiresProjectChoiceForNewSession, let project = model.selectedProject {
+            newSessionRequest = NewSessionRequest(project: project)
+            return
+        }
+        // A confident guess (the project last browsed, or the most recently
+        // active one) opens the composer straight in it: its project picker
+        // sits at the top, named, so the choice stays visible and one tap
+        // away without a chooser sheet every time.
+        if let project = model.confidentProject(preferred: lastViewedProject) {
             newSessionRequest = NewSessionRequest(project: project)
             return
         }
@@ -1158,7 +1226,7 @@ struct LandingView: View {
         let fallback = model.projects.contains { $0.name == lastViewedProject } ? lastViewedProject : nil
         goTo = GoToRequest(sources: GoToSources(
             sessions: sessions, openSessionID: open,
-            projects: model.projectsByRecency.map(\.name),
+            projects: model.scopeChipProjects.map(\.name),
             target: keyboardProject ?? fallback, actions: hub.switcherActions(),
             // ⌘B opens the target's backlog only when it is the open screen's.
             screenShortcuts: keyboardProject == nil ? [.settings: "⌘,"] : [.backlog: "⌘B", .settings: "⌘,"]))
@@ -1312,7 +1380,7 @@ struct LandingView: View {
     }
 
     /// ⌘N: a new chat in the open screen's project; from the unscoped feed
-    /// with nothing open, the project chooser.
+    /// with nothing open, as the New chat button.
     private func newChatFromKeyboard() {
         closeDrawer()
         if let project = keyboardProject {
@@ -1322,9 +1390,11 @@ struct LandingView: View {
         }
     }
 
-    /// ⌘B: the open screen's project's backlog, or the toolbar's chooser.
+    /// ⌘B: the open screen's project's backlog, or as the Backlog button.
     private func backlogFromKeyboard() {
         if let project = keyboardProject {
+            keyboardShow(.backlog(project: project))
+        } else if let project = model?.confidentProject(preferred: lastViewedProject) {
             keyboardShow(.backlog(project: project))
         } else if let choices = model?.newSessionProjectChoices {
             if choices.count > 1 {
@@ -1382,7 +1452,7 @@ struct LandingView: View {
     /// toggles its live view, like a second tap.
     private func selectScopeFromKeyboard(_ position: Int) {
         guard let model, model.showsProjectFilter else { return }
-        let projects = model.projectsByRecency
+        let projects = model.scopeChipProjects
         guard position <= projects.count else { return }
         let scope = position == 0 ? nil : projects[position - 1].name
         if scope == model.selectedProject {
@@ -1940,8 +2010,9 @@ struct LandingView: View {
         if model == nil {
             guard let client = app.client else { return }
             modelCacheGeneration = app.dataCache.generation
-            model = SessionListModel(source: client, readMarks: app.readMarks)
+            model = SessionListModel(source: client, readMarks: app.readMarks, pinsDefaults: .standard)
             health = HealthModel(source: client)
+            allowance = SubscriptionAllowanceMeterModel(source: client, cache: app.dataCache)
             presetActions = PresetActionsModel(source: client, cache: app.dataCache)
             search = SessionSearchModel(source: client)
         }

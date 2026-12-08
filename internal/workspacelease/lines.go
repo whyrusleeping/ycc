@@ -137,7 +137,9 @@ func (s *Service) RecordLines(path, fallback string, token *Token, before, after
 // lines takes that change along, as does an edit of a file another scope
 // created, so the version stays well-formed. mine reports whether scope
 // changed the file. ok is false when no live scope's change is recorded for
-// it; the caller then applies its whole-file rules. head must still be the
+// it (none at all, or only ended sessions' lines), so scope did not change
+// it; a committing caller leaves such a file out unless it is named (see
+// git.Changeset.Untouched). head must still be the
 // worktree's HEAD: a view of an older commit would re-anchor the record
 // backwards, so it is refused. record keeps the version for reconciling a
 // commit of it (inspections that may be committed set it; read-only ones

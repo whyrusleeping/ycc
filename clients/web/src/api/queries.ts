@@ -430,17 +430,22 @@ export function useUsageHours(req: { project: string; since: string; until: stri
 }
 
 let subscriptionRefreshed = false;
+const SUBSCRIPTION_POLL_MS = 5 * 60_000;
 
 /**
  * GetSubscriptionUsage. The first load of the tab asks the daemon to refresh
  * (within its own throttling); later loads reuse its cache until the user
- * refreshes explicitly (refreshSubscriptionUsage).
+ * refreshes explicitly (refreshSubscriptionUsage). `poll` re-reads it every
+ * few minutes while the tab is visible (the sidebar's allowance meter); the
+ * daemon serves those from its own cache.
  */
-export function useSubscriptionUsage(enabled = true) {
+export function useSubscriptionUsage(enabled = true, poll = false) {
   return useQuery({
     queryKey: queryKeys.subscriptionUsage,
     enabled,
     staleTime: 5 * 60_000,
+    // A daemon without the RPC (or a failing one) is not polled again.
+    refetchInterval: (query: { state: { status: string } }) => (poll && query.state.status !== "error" ? SUBSCRIPTION_POLL_MS : false),
     queryFn: async ({ signal }) => {
       const refresh = !subscriptionRefreshed;
       const resp = await client.getSubscriptionUsage({ refresh }, { signal });

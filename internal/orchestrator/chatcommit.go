@@ -76,8 +76,10 @@ func chatCommitTool(d *Deps, policy string) *gollama.Tool {
 					return tools.ErrResult("commit: an outcome is required with task_id"), nil
 				}
 				sha, notes, err = finalizeTask(ctx, d, id, msg, outcome, paths)
-			} else {
-				sha, notes, err = commitSessionChanges(ctx, d, msg, paths)
+			} else if sha, notes, err = commitSessionChanges(ctx, d, msg, paths); err == nil {
+				// Any commit completes the session's work, so it also clears
+				// the session notice (spec §7.3).
+				notes = append(notes, d.workDone("")...)
 			}
 			if err != nil {
 				return tools.ErrResult("commit: %v", err), nil
@@ -120,6 +122,10 @@ func commitSessionChanges(ctx context.Context, d *Deps, message string, paths []
 			return "", nil, fmt.Errorf("nothing to commit: this session has no attributed uncommitted changes; these changed paths are unattributed, "+
 				"because a shell changed them while another session's shell also ran, so name any that are this session's work in paths (%d): %s",
 				len(changes.Unattributed), boundedPathList(changes.Unattributed, 1024))
+		}
+		if len(changes.Untouched) > 0 {
+			return "", nil, fmt.Errorf("nothing to commit: this session has no uncommitted changes; backlog/memory changes it did not make are left out, so name any to commit in paths (%d): %s",
+				len(changes.Untouched), boundedPathList(changes.Untouched, 1024))
 		}
 		return "", nil, fmt.Errorf("nothing to commit: this session has no uncommitted changes")
 	}

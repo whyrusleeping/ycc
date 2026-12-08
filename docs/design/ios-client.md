@@ -92,8 +92,9 @@ session, backlog → task) push; task dependency references are lateral hops tha
 screen in place, so a blocked task leads directly to each blocker without growing the stack when
 dependencies cross-link. A deep link identifies a project/session but never carries credentials.
 
-A chip bar above the list switches scope in one tap (Recent, then projects by recency), each chip
-carrying a live square per session with work in flight and the loudest question/unread count.
+A chip bar above the list switches scope in one tap (Recent, then pinned projects in the order they
+were pinned, then the rest by recency; a project chip's long-press menu pins or unpins it, and pins
+persist on the device), each chip carrying a live square per session with work in flight and the loudest question/unread count.
 A working session (running or paused) has a filled square; one idle and only waiting on its own
 background jobs has a hollow one, and the drawer badges count the two apart the same way. The
 closed Workspaces button mirrors the loudest question/unread dot and, under its icon, the
@@ -105,6 +106,11 @@ paused, idle on their own background jobs, or asking a question, under a "Live" 
 questions pinned above. It lists the same sessions the squares count, running watch runs
 included and marked "watch run", needs no paging since the daemon pins every live row onto the
 first page, and any scope change lands back on the latest view.
+
+From Recent, New chat and Backlog open straight into a likely project (the one last browsed, else
+the one with the latest activity, else a sole project); the composer or backlog names that project
+at its top with a picker, so the guess stays visible and one tap to change. Only without such a
+guess does a chooser ask first. Holding either toolbar button lists the projects in chip order.
 
 New session starts in the daemon's default mode (chat, `ListModes` `default_mode`); the mode choice
 sits behind a trailing icon-only chip and moves to the front of the chip row once another mode is
@@ -250,8 +256,8 @@ first key press until the next touch. With a keyboard connected, an invisible re
 responder whenever no text field does, and while the keyboard is in use it moves onto a sheet that
 comes up over the focused message box, so keys reach that sheet.
 
-The app shell offers ⌘/ (shortcut list), ⌘N (new chat in the open screen's project; from Recent, the
-project chooser), ⌘B (backlog), ⌘F (the open screen's project's message search, iOS 18 and later),
+The app shell offers ⌘/ (shortcut list), ⌘N (new chat in the open screen's project; from Recent, as
+the New chat button), ⌘B (backlog; from Recent, as the Backlog button), ⌘F (the open screen's project's message search, iOS 18 and later),
 ⌘0 (workspaces), ⌘1…⌘9 (scope chips by position, the selected one again toggling live), ⌘\ (two-pane
 sidebar), ⌘, (settings) and ⌘[ (back). Tab and ⇧Tab move between the list, transcript and message
 box; ⌃Tab and ⌃⇧Tab open the next or previous session of the list; ⌥Tab and ⌥⇧Tab go through the

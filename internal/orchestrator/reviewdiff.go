@@ -41,7 +41,9 @@ type reviewDiffBuild struct {
 	// this session (see otherChangesReviewNote).
 	Shared      []string
 	Preexisting []string
-	Err         error
+	// Named lists the files the coordinator named for review (reviewDiff).
+	Named []string
+	Err   error
 }
 
 // buildReviewDiffHistory captures a non-mutating, explicitly scoped snapshot
@@ -63,13 +65,17 @@ func buildReviewDiffHistory(repo *git.Repo, baseline *git.Baseline) reviewDiffBu
 	return buildReviewDiffFromChanges(changes, duration)
 }
 
-func (d *Deps) reviewDiff(taskID string) reviewDiffBuild {
+// paths are files the coordinator named for review (spawn_reviewers or
+// re_review paths): adopted whole like commit's paths, so unattributed shell
+// output or deletions can be reviewed without rewriting them.
+func (d *Deps) reviewDiff(taskID string, paths ...string) reviewDiffBuild {
 	start := time.Now()
-	changes, err := d.changeset(taskID)
+	changes, err := d.changeset(taskID, paths...)
 	if err != nil {
 		return reviewDiffBuild{Err: err}
 	}
 	built := buildReviewDiffFromChanges(changes, time.Since(start).Milliseconds())
+	built.Named = append([]string(nil), paths...)
 	bookkeeping := BookkeepingPaths(d.Workspace, d.Docs)
 	inSnapshot := make(map[string]bool, len(changes.Paths))
 	for _, path := range changes.Paths {
@@ -86,6 +92,16 @@ func (d *Deps) reviewDiff(taskID string) reviewDiffBuild {
 	}
 	built.Shared, built.Preexisting = code(changes.Shared), code(changes.Preexisting)
 	return built
+}
+
+// namedReviewPathsNote tells the coordinator which files it named for review,
+// and that the commit takes them only when named there too.
+func namedReviewPathsNote(paths []string) string {
+	if len(paths) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("\n\nNamed in paths and reviewed whole (%d): %s\nName them in the commit tool's paths too: "+
+		"a commit leaves unattributed paths out unless named.", len(paths), boundedPathList(paths, 1024))
 }
 
 // otherChangesFiles lists the snapshot's files that hold changes this session

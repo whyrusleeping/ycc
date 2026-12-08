@@ -175,3 +175,50 @@ func TestDispatchRejectsLeakedInvalidSibling(t *testing.T) {
 		t.Fatalf("result = %q (error=%v)", res.Content, res.IsError)
 	}
 }
+
+// An over-cap Bash timeout points at background jobs (which have no runtime
+// limit) when this Bash offers them, and an over-cap Search context points at
+// Read; under-minimum values and Bash without background get no such advice.
+func TestDispatchBoundsErrorsSuggestAlternatives(t *testing.T) {
+	root := t.TempDir()
+	withJobs := New()
+	withJobs.Add(Worker(&Workspace{Root: root, Jobs: jobs.NewRegistry()})...)
+	noJobs := workerReg(root)
+	for _, test := range []struct {
+		name     string
+		reg      *Registry
+		tool     string
+		args     string
+		want     string
+		withHint bool
+	}{
+		{"bash over cap", withJobs, "Bash", `{"command":"true","timeout_s":7200}`, "run_in_background: true and omit timeout_s", true},
+		{"background bash over cap", withJobs, "Bash", `{"command":"true","run_in_background":true,"timeout_s":7200}`, "no runtime limit", true},
+		{"bash under minimum", withJobs, "Bash", `{"command":"true","timeout_s":0}`, "run_in_background", false},
+		{"bash without background", noJobs, "Bash", `{"command":"true","timeout_s":7200}`, "run_in_background", false},
+		{"search over cap", noJobs, "Search", `{"pattern":"x","context":20}`, "Read the file with offset/limit", true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			res := dispatch(t, test.reg, test.tool, test.args)
+			if !res.IsError || !strings.Contains(res.Content, "must be") {
+				t.Fatalf("result = %q (error=%v), want a bounds error", res.Content, res.IsError)
+			}
+			if got := strings.Contains(res.Content, test.want); got != test.withHint {
+				t.Fatalf("result = %q, contains %q = %v, want %v", res.Content, test.want, got, test.withHint)
+			}
+		})
+	}
+	// The handlers give the same advice when called without schema validation.
+	for _, tool := range Worker(&Workspace{Root: root}) {
+		if tool.Name != "Search" {
+			continue
+		}
+		res, _ := tool.Call(context.Background(), map[string]any{"pattern": "x", "context": float64(11)})
+		if !res.IsError || !strings.Contains(res.Content, "got 11") || !strings.Contains(res.Content, "Read the file") {
+			t.Fatalf("Search handler context=11: %q", res.Content)
+		}
+	}
+	if res := bashTimeoutError(7200, true); !res.IsError || !strings.Contains(res.Content, "got 7200") || !strings.Contains(res.Content, "no runtime limit") {
+		t.Fatalf("bash handler timeout error: %q", res.Content)
+	}
+}

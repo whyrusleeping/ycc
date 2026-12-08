@@ -714,6 +714,12 @@ func validRevision(revision string) bool {
 	return err == nil
 }
 
+// placeholderRevision reports an all-zero revision: a guess standing in for a
+// revision the caller never read, which no real file content hashes to.
+func placeholderRevision(revision string) bool {
+	return strings.Trim(revision, "0") == ""
+}
+
 type mutationMetricCounter struct {
 	bytes    int64
 	newlines int64
@@ -824,7 +830,7 @@ func writeFile(ws *Workspace) *gollama.Tool {
 				"type": "string", "enum": []string{"create", "overwrite"},
 				"description": "create (default) refuses existing paths; overwrite requires expected_revision",
 			},
-			"expected_revision": strProp("overwrite precondition: 64-character Read source_revision (not projection_sha256), or sha256sum for larger files"),
+			"expected_revision": strProp("overwrite precondition: 64-character Read source_revision (not projection_sha256 or a placeholder), or sha256sum for larger files"),
 		}, "file_path", "content"),
 		Call: func(ctx context.Context, params any) (*gollama.ToolResult, error) {
 			fp, ok := getString(params, "file_path")
@@ -905,6 +911,9 @@ func writeFile(ws *Workspace) *gollama.Tool {
 					return errResult("Write: overwrite requires an existing readable regular file: %v", err), nil
 				}
 				if !strings.EqualFold(expectedRevision, actualRevision) {
+					if placeholderRevision(expectedRevision) {
+						return errResult("Write: expected_revision %s is an all-zero placeholder, not a revision of %s; Read the file first and pass the source_revision it reports; file was not changed", expectedRevision, fp), nil
+					}
 					return errResult("Write: revision conflict for %s: expected %s, current source_revision is %s; file was not changed", fp, expectedRevision, actualRevision), nil
 				}
 				publishPath, err := filepath.EvalSymlinks(abs)
@@ -936,7 +945,7 @@ func editFile(ws *Workspace) *gollama.Tool {
 		Params: obj(map[string]any{
 			"file_path":  strProp("absolute path to the file (or relative to the workspace root)"),
 			"old_string": strProp("the exact text to replace"),
-			"new_string": strProp("the text to replace it with (must differ from old_string)"),
+			"new_string": strProp("the text to replace it with"),
 		}, "file_path", "old_string", "new_string"),
 		Call: func(ctx context.Context, params any) (*gollama.ToolResult, error) {
 			fp, ok := getString(params, "file_path")
@@ -955,9 +964,6 @@ func editFile(ws *Workspace) *gollama.Tool {
 			if !ok {
 				return errResult("Edit: missing or invalid 'new_string'"), nil
 			}
-			if newStr == oldStr {
-				return errResult("Edit: old_string and new_string are identical — nothing would change"), nil
-			}
 			abs, err := ws.resolve(fp)
 			if err != nil {
 				return errResult("Edit: %v", err), nil
@@ -966,6 +972,9 @@ func editFile(ws *Workspace) *gollama.Tool {
 				if err := ws.WriteGate(abs); err != nil {
 					return errResult("Edit: %v", err), nil
 				}
+			}
+			if newStr == oldStr {
+				return identicalEdit(fp, abs, oldStr), nil
 			}
 			release, claim, err := ws.acquireFileWrite(ctx, abs)
 			if err != nil {
@@ -1020,6 +1029,42 @@ func editFile(ws *Workspace) *gollama.Tool {
 			return withNotice(mutationResult(receipt), notice), nil
 		},
 	}
+}
+
+// bashTimeoutError rejects an out-of-range timeout_s; background says whether
+// this Bash offers run_in_background, the remedy for a too-long timeout.
+func bashTimeoutError(seconds int, background bool) *gollama.ToolResult {
+	msg := fmt.Sprintf("bash: timeout_s must be between 1 and %d seconds, got %d", maxBashTimeoutSeconds, seconds)
+	if hint := bashTimeoutHint(background); hint != "" && seconds > maxBashTimeoutSeconds {
+		msg += ". " + hint
+	}
+	return errResult("%s", msg)
+}
+
+// identicalEdit answers an Edit whose old_string and new_string are equal
+// without writing or claiming the file: when old_string matches exactly once
+// the file already reads as requested, which is a no-op success; a missing or
+// ambiguous match fails as any Edit would.
+func identicalEdit(fp, abs, oldStr string) *gollama.ToolResult {
+	info, err := os.Stat(abs)
+	if err != nil {
+		return errResult("Edit: %v", err)
+	}
+	if !info.Mode().IsRegular() {
+		return errResult("Edit: %s is not a regular file (mode %s)", fp, info.Mode())
+	}
+	data, err := os.ReadFile(abs)
+	if err != nil {
+		return errResult("Edit: %v", err)
+	}
+	text := string(data)
+	switch count := strings.Count(text, oldStr); {
+	case count == 0:
+		return errResult("Edit: old_string not found in %s. %s", fp, editNotFoundHint(text, oldStr))
+	case count > 1:
+		return errResult("Edit: old_string is not unique in %s (found %d matches); the search text must match exactly once — add more surrounding context to disambiguate", fp, count)
+	}
+	return okResult(fmt.Sprintf("Edit: no change to %s: old_string and new_string are identical and the file already contains that text once (source_revision %s).", fp, digestHex(data)))
 }
 
 func bash(ws *Workspace) *gollama.Tool {
@@ -1396,7 +1441,7 @@ func bashCall(ws *Workspace, sandboxed bool) func(context.Context, any) (*gollam
 			if hasParam(params, "timeout_s") {
 				timeoutSeconds := getInt(params, "timeout_s", 0)
 				if timeoutSeconds < 1 || timeoutSeconds > maxBashTimeoutSeconds {
-					return errResult("bash: timeout_s must be between 1 and %d seconds", maxBashTimeoutSeconds), nil
+					return bashTimeoutError(timeoutSeconds, true), nil
 				}
 				timeout = time.Duration(timeoutSeconds) * time.Second
 			}
@@ -1433,7 +1478,7 @@ func bashCall(ws *Workspace, sandboxed bool) func(context.Context, any) (*gollam
 		if hasParam(params, "timeout_s") {
 			timeoutSeconds := getInt(params, "timeout_s", 0)
 			if timeoutSeconds < 1 || timeoutSeconds > maxBashTimeoutSeconds {
-				return errResult("bash: timeout_s must be between 1 and %d seconds", maxBashTimeoutSeconds), nil
+				return bashTimeoutError(timeoutSeconds, !sandboxed && ws.Jobs != nil && ws.Emitter != nil), nil
 			}
 			timeout = time.Duration(timeoutSeconds) * time.Second
 		}

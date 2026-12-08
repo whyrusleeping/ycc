@@ -2140,3 +2140,97 @@ extension SessionListModelTests {
         XCTAssertEqual(SessionListModel.failureBackoff(100), 60)
     }
 }
+
+// MARK: - Pinned scope chips and the confident project
+
+extension SessionListModelTests {
+    private func recencySource() -> MockListSource {
+        let source = MockListSource()
+        source.projects = [project("alpha"), project("beta"), project("gamma"), project("delta")]
+        source.sessionsByProject = [
+            "alpha": [session(id: "a", lastActivity: "2026-10-01T00:00:00Z")],
+            "gamma": [session(id: "g", lastActivity: "2026-10-03T00:00:00Z")],
+        ]
+        return source
+    }
+
+    func testPinnedChipsLeadInPinOrderAndPersist() async {
+        let suite = "ycc.tests.pins.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let source = recencySource()
+        let model = SessionListModel(source: source, pinsDefaults: defaults)
+        await model.refresh()
+        XCTAssertEqual(model.scopeChipProjects.map(\.name), ["gamma", "alpha", "beta", "delta"])
+
+        model.togglePin("delta")
+        model.togglePin("beta")
+        XCTAssertEqual(model.pinnedProjects, ["delta", "beta"])
+        XCTAssertTrue(model.isPinned("delta"))
+        XCTAssertEqual(model.scopeChipProjects.map(\.name), ["delta", "beta", "gamma", "alpha"])
+
+        // Recency moving on reorders only the unpinned tail.
+        source.sessionsByProject["alpha"] = [session(id: "a2", lastActivity: "2026-10-09T00:00:00Z")]
+        source.sessionsByProject["beta"] = [session(id: "b", lastActivity: "2026-10-10T00:00:00Z")]
+        await model.refresh()
+        XCTAssertEqual(model.scopeChipProjects.map(\.name), ["delta", "beta", "alpha", "gamma"])
+
+        // Pins persist for the next launch's model.
+        XCTAssertEqual(defaults.stringArray(forKey: SessionListModel.pinnedProjectsKey), ["delta", "beta"])
+        let relaunched = SessionListModel(source: source, pinsDefaults: defaults)
+        await relaunched.refresh()
+        XCTAssertEqual(relaunched.scopeChipProjects.map(\.name), ["delta", "beta", "alpha", "gamma"])
+
+        // Unpinning returns the project to recency order.
+        model.togglePin("delta")
+        XCTAssertEqual(model.scopeChipProjects.map(\.name), ["beta", "alpha", "gamma", "delta"])
+        XCTAssertEqual(defaults.stringArray(forKey: SessionListModel.pinnedProjectsKey), ["beta"])
+    }
+
+    func testPinnedNamesNotRegisteredAreHiddenAndRenameKeepsThePin() async {
+        let source = recencySource()
+        let model = SessionListModel(source: source)
+        await model.refresh()
+        model.togglePin("removed-project")
+        model.togglePin("alpha")
+        XCTAssertEqual(model.scopeChipProjects.map(\.name), ["alpha", "gamma", "beta", "delta"])
+
+        let renamed = await model.renameProject(named: "alpha", to: "omega")
+        XCTAssertTrue(renamed)
+        XCTAssertEqual(model.pinnedProjects, ["removed-project", "omega"])
+        XCTAssertEqual(model.scopeChipProjects.first?.name, "omega")
+        XCTAssertEqual(
+            SessionListModel.chipOrder([project("a"), project("b")], pinned: ["b", "b", "x"]).map(\.name),
+            ["b", "a"], "a duplicated pin still lists the project once")
+    }
+
+    func testConfidentProjectForNewChatAndBacklog() async {
+        let source = recencySource()
+        let model = SessionListModel(source: source)
+        await model.refresh()
+        // The selected scope wins.
+        model.selectedProject = "beta"
+        XCTAssertEqual(model.confidentProject(preferred: "alpha"), "beta")
+        model.selectedProject = nil
+        // Then the project last browsed, while registered.
+        XCTAssertEqual(model.confidentProject(preferred: "alpha"), "alpha")
+        XCTAssertEqual(model.confidentProject(preferred: "gone"), "gamma",
+                       "an unregistered preference falls back to the most recent activity")
+        XCTAssertEqual(model.confidentProject(), "gamma")
+
+        // No activity anywhere and several projects: no guess, so the chooser asks.
+        let quiet = MockListSource()
+        quiet.projects = [project("one"), project("two")]
+        let quietModel = SessionListModel(source: quiet)
+        await quietModel.refresh()
+        XCTAssertNil(quietModel.confidentProject())
+        XCTAssertNil(quietModel.confidentProject(preferred: ""))
+
+        // A sole project is the guess.
+        let sole = MockListSource()
+        sole.projects = [project("only")]
+        let soleModel = SessionListModel(source: sole)
+        await soleModel.refresh()
+        XCTAssertEqual(soleModel.confidentProject(), "only")
+    }
+}

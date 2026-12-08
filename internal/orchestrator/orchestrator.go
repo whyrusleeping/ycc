@@ -135,10 +135,11 @@ type Deps struct {
 	// notices, timed notices and their clearing) for coordinators. Set under the same
 	// condition as ListSessions.
 	Board NoticeBoard
-	// WorkDone, when set, runs when this session's work completes: after the
-	// commit tool finalizes a task (taskID canonical) and when a work-mode
-	// coordinator calls finish (taskID ""). It clears the session notice and
-	// returns notes for the tool result (spec §7.3).
+	// WorkDone, when set, runs when this session's work completes: after a
+	// commit tool call commits (taskID canonical when it finalized a task,
+	// "" for a chat commit without one) and when a work-mode coordinator
+	// calls finish (taskID ""). It clears the session notice and returns
+	// notes for the tool result (spec §7.3).
 	WorkDone func(taskID string) []string
 	// Leases backs the exclusive lease tools (acquire_lease, release_lease)
 	// for coordinators. Unlike Board it does not depend on session
@@ -227,16 +228,19 @@ type Deps struct {
 	// planOnly is a chat session's plan-only guardrail (see SetPlanOnly).
 	planOnly atomic.Bool
 
-	mu           sync.Mutex
-	impl         *engine.Loop
-	implSpec     AgentSpec // resolved slot used by impl; retained across fresh revisions
-	implRound    int       // completed/attempted implementer runs, including the initial run
-	implJob      *jobs.Job // live/last background implementer job (nil if last spawn was foreground)
-	implToken    *workspacelease.Token
-	implRunning  bool   // Loop.Run has not returned, even if kill_job made implJob terminal
-	implReport   string // latest compact implementation/verification report for fresh continuation
-	reviewers    []*reviewerHandle
-	reviewJob    *jobs.Job        // live/last background reviewers job
+	mu          sync.Mutex
+	impl        *engine.Loop
+	implSpec    AgentSpec // resolved slot used by impl; retained across fresh revisions
+	implRound   int       // completed/attempted implementer runs, including the initial run
+	implJob     *jobs.Job // live/last background implementer job (nil if last spawn was foreground)
+	implToken   *workspacelease.Token
+	implRunning bool   // Loop.Run has not returned, even if kill_job made implJob terminal
+	implReport  string // latest compact implementation/verification report for fresh continuation
+	reviewers   []*reviewerHandle
+	reviewJob   *jobs.Job // live/last background reviewers job
+	// reviewPaths are the files the coordinator named for review
+	// (spawn_reviewers/re_review paths), kept for later rounds.
+	reviewPaths  []string
 	deployReady  *deployReadiness // latest ready-to-deploy review round, if any
 	genericSeq   int
 	genericAgent map[string]*genericAgentHandle // stable agent id -> retained loop
@@ -1445,6 +1449,7 @@ func spawnReviewers(d *Deps) *gollama.Tool {
 			"review_tier": tools.StrProp("review tier (" + tierNames + "); omit for the configured default"),
 			"background":  tools.BoolProp("run the reviewers as a background job instead of blocking (always allowed)"),
 			"handoff":     tools.StrProp("optional context every reviewer receives with the diff: your verification evidence (commands run and results, checks a reviewer cannot rerun, such as device or remote builds) and anything the diff does not show; bounded to 32 KiB"),
+			"paths":       tools.StrArrProp(reviewPathsDescription),
 		}, "task_id"),
 		Call: func(ctx context.Context, params any) (*gollama.ToolResult, error) {
 			id, _ := tools.GetString(params, "task_id")
@@ -1457,10 +1462,14 @@ func spawnReviewers(d *Deps) *gollama.Tool {
 			if holder := d.claimFocus(t.ID); holder != "" {
 				return heldError("spawn_reviewers", t.ID, holder), nil
 			}
-			preloadedDiff := d.reviewDiff(id)
+			reviewPaths := normalizePaths(tools.GetStringSlice(params, "paths"))
+			preloadedDiff := d.reviewDiff(id, reviewPaths...)
 			if preloadedDiff.Err != nil {
 				return tools.ErrResult("spawn_reviewers: changeset evidence failed: %v", preloadedDiff.Err), nil
 			}
+			d.mu.Lock()
+			d.reviewPaths = reviewPaths
+			d.mu.Unlock()
 			tier, _ := tools.GetString(params, "review_tier")
 			var plan ReviewPlan
 			if d.ReviewTier != nil {
@@ -1494,8 +1503,8 @@ func spawnReviewers(d *Deps) *gollama.Tool {
 				retireReviewers(prevReviewers)
 				return tools.OkResult(fmt.Sprintf("Review tier %q is a coordinator self-review: no reviewer agent was "+
 					"spawned — you (the coordinator) must review this change yourself. Check the identified scoped snapshot "+
-					"against the task's acceptance criteria, then decide whether to commit or send revisions to the implementer.\n\n%s%s",
-					plan.Tier, compactReviewDiffEvidence(preloadedDiff), otherChangesCommitNote(preloadedDiff))), nil
+					"against the task's acceptance criteria, then decide whether to commit or send revisions to the implementer.\n\n%s%s%s",
+					plan.Tier, compactReviewDiffEvidence(preloadedDiff), otherChangesCommitNote(preloadedDiff), namedReviewPathsNote(reviewPaths))), nil
 			}
 
 			specs := plan.Specs
@@ -1566,7 +1575,7 @@ func spawnReviewers(d *Deps) *gollama.Tool {
 				d.Emitter.Emit(event.JobStarted, map[string]any{"id": job.ID(), "kind": job.Kind(), "label": job.Label(), "mutates": job.Mutates()})
 				go func() {
 					results := runReviewers(job.Context(), d, handles, id, job.ID())
-					if job.Finish(jobs.Done, aggregateReviews(results)+reviewedOtherChangesNote(handles)) {
+					if job.Finish(jobs.Done, aggregateReviews(results)+reviewedOtherChangesNote(handles)+namedReviewPathsNote(reviewPaths)) {
 						emitAgentJobFinished(d.Emitter, job)
 					}
 					job.ExecutionComplete()
@@ -1576,9 +1585,22 @@ func spawnReviewers(d *Deps) *gollama.Tool {
 			}
 
 			results := runReviewers(ctx, d, handles, id, "")
-			return tools.OkResultView(aggregateReviews(results)+reviewedOtherChangesNote(handles), aggregateReviewsView(results)), nil
+			return tools.OkResultView(aggregateReviews(results)+reviewedOtherChangesNote(handles)+namedReviewPathsNote(reviewPaths), aggregateReviewsView(results)), nil
 		},
 	}
+}
+
+// reviewPathsDescription documents spawn_reviewers' and re_review's paths.
+const reviewPathsDescription = "optional files (workspace-relative) to include whole in the review snapshot although this " +
+	"session's attribution leaves them out, such as this session's shell writes or deletions the change manifest lists " +
+	"as UNATTRIBUTED; name the same paths in the commit tool's paths. re_review keeps the previous round's paths unless " +
+	"given new ones ([] clears them)"
+
+// currentReviewPaths returns the files named for review (reviewPaths).
+func (d *Deps) currentReviewPaths() []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([]string(nil), d.reviewPaths...)
 }
 
 func reReview(d *Deps) *gollama.Tool {
@@ -1592,6 +1614,7 @@ func reReview(d *Deps) *gollama.Tool {
 			"task_id":      tools.StrProp("task id"),
 			"context_mode": map[string]any{"type": "string", "enum": []string{"retain", "fresh"}, "description": "optional review context strategy: 'retain' (default) or 'fresh'"},
 			"handoff":      tools.StrProp("optional context every reviewer receives in either mode: what changed, verification you ran since the last round (commands and results), prior blockers to verify, and any changed approach; self-contained for fresh mode; bounded to 32 KiB"),
+			"paths":        tools.StrArrProp(reviewPathsDescription),
 		}, "task_id"),
 		Call: func(ctx context.Context, params any) (*gollama.ToolResult, error) {
 			id, _ := tools.GetString(params, "task_id")
@@ -1618,10 +1641,17 @@ func reReview(d *Deps) *gollama.Tool {
 			if holder := d.claimFocus(t.ID); holder != "" {
 				return heldError("re_review", t.ID, holder), nil
 			}
-			currentDiff := d.reviewDiff(id)
+			reviewPaths := d.currentReviewPaths()
+			if m, ok := params.(map[string]any); ok && m["paths"] != nil {
+				reviewPaths = normalizePaths(tools.GetStringSlice(params, "paths"))
+			}
+			currentDiff := d.reviewDiff(id, reviewPaths...)
 			if currentDiff.Err != nil {
 				return tools.ErrResult("re_review: changeset evidence failed: %v", currentDiff.Err), nil
 			}
+			d.mu.Lock()
+			d.reviewPaths = reviewPaths
+			d.mu.Unlock()
 			currentEvidence := compactReviewDiffEvidence(currentDiff)
 			retainedPrompt := reReviewPrompt
 			if evidence := coordinatorReviewEvidence(d, handoff); evidence != "" {
@@ -1663,7 +1693,7 @@ func reReview(d *Deps) *gollama.Tool {
 				h.round++
 			}
 			results := runReviewers(ctx, d, handles, id, "")
-			return tools.OkResultView(aggregateReviews(results)+reviewedOtherChangesNote(handles), aggregateReviewsView(results)), nil
+			return tools.OkResultView(aggregateReviews(results)+reviewedOtherChangesNote(handles)+namedReviewPathsNote(reviewPaths), aggregateReviewsView(results)), nil
 		},
 	}
 }
@@ -1977,7 +2007,7 @@ func runReviewers(ctx context.Context, d *Deps, handles []*reviewerHandle, taskI
 			// same-slot retry, even if the failed loop performed inspection tool calls.
 			if err != nil && engine.IsContextLengthError(err) && ctx.Err() == nil {
 				if t, getErr := d.Docs.Get(taskID); getErr == nil {
-					currentDiff := d.reviewDiff(taskID)
+					currentDiff := d.reviewDiff(taskID, h.evidence.Named...)
 					if currentDiff.Err != nil {
 						err = fmt.Errorf("refresh scoped review evidence: %w", currentDiff.Err)
 					} else {
@@ -2169,6 +2199,10 @@ func changesetHandoff(changes *git.Changeset) string {
 		len(changes.Diff), sha256Text(changes.Diff), command, attributionNote(changes), boundedDiffExcerpt(changes.Diff, 4096))
 }
 
+// untouchedLabel describes git.Changeset.Untouched in change manifests and
+// commit results.
+const untouchedLabel = "Excluded — backlog/memory changes this session did not make (an ended session's lines, or a shell, client or hand edit); they stay in the worktree for the next commit of a session that edits the file, or name one in the commit tool's paths to take it whole"
+
 // attributionNote explains how a shared worktree shaped this changeset: which
 // paths other sessions/agents wrote (excluded, or included because this session
 // wrote them too) and which earlier dirty state rides along or was left out.
@@ -2182,10 +2216,11 @@ func attributionNote(changes *git.Changeset) string {
 	}
 	line("SHARED WORKTREE — also written by another session (included; their edits to these files ride along; commit refuses them while that session is live unless named in paths)", changes.Shared)
 	line("Excluded — written only by another session", changes.Foreign)
-	line("UNATTRIBUTED — excluded: changed by a shell while another session's shell also ran in this worktree, so either may have written it; if it is this session's work, name it in the commit tool's paths", changes.Unattributed)
+	line("UNATTRIBUTED — excluded: changed by a shell while another session's shell also ran in this worktree, so either may have written it; if it is this session's work, name it in the commit tool's paths (and in spawn_reviewers or re_review paths to review it)", changes.Unattributed)
 	line("Included line by line — only this session's lines; other sessions' uncommitted lines stay in the worktree", changes.Partial)
 	line("Included — already dirty before this session; earlier changes ride along", changes.Preexisting)
 	line("Excluded — dirty before this session and since written by another session", changes.Deferred)
+	line(untouchedLabel, changes.Untouched)
 	if changes.MovedFrom != "" {
 		fmt.Fprintf(&b, "HEAD moved outside the baseline's history (from %s); the baseline was re-anchored on HEAD, so verify every path belongs\n", shortCommit(changes.MovedFrom))
 	}

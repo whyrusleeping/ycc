@@ -1,6 +1,6 @@
 // Ambient workstream status under the work-loop lines: one quiet, labelled line
-// while any workstream in the sidebar's scope is in flight, so parallel work is
-// visible without finding the section icon.
+// (a single link) while any workstream in the sidebar's scope is in flight, so
+// parallel work is visible without finding the section icon.
 import { Link } from "react-router";
 import { useWorkstreams } from "../../api/queries";
 import { paths } from "../../app/paths";
@@ -15,22 +15,11 @@ export function WorkstreamsSidebarLine({ scope }: { scope: string | null }) {
   const to = paths.workstreams(scope || inFlightProject(workstreams.data));
   return (
     <div className="loop-status ws-status">
-      <section className="loop-status-card" aria-label="Workstreams">
-        <div className="loop-status-head">
-          <span className={`row-gutter loop-mark tone-${indicator.tone}`} aria-hidden="true" />
-          <Link to={to} className="loop-status-title" data-track="sidebar.workstreams_status.open">
-            Workstreams
-          </Link>
-          <Link
-            to={to}
-            className={indicator.tone === "attention" ? "loop-status-attention" : "loop-status-done"}
-            title={indicator.title}
-            data-track="sidebar.workstreams_status.state"
-          >
-            {indicator.title}
-          </Link>
-        </div>
-      </section>
+      <Link to={to} className="loop-status-head loop-status-link" title={`Workstreams: ${indicator.title}`} data-track="sidebar.workstreams_status.open">
+        <span className={`row-gutter loop-mark tone-${indicator.tone}`} aria-hidden="true" />
+        <span className="loop-status-title">Workstreams</span>
+        <span className={indicator.tone === "attention" ? "loop-status-attention" : "loop-status-done"}>{indicator.title}</span>
+      </Link>
     </div>
   );
 }

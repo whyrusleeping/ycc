@@ -113,6 +113,12 @@ type Changeset struct {
 	// while another scope's shell also ran, so no scope is their known writer
 	// (naming one adopts it).
 	Unattributed []string
+	// Untouched lists changed bookkeeping paths (with Attribution.Lines) left
+	// out because no live scope's line change is recorded there and this
+	// scope recorded none: an ended session's lines, or a shell, client or
+	// hand edit. The next commit of a scope that edits the file takes them
+	// along; naming one adopts it whole.
+	Untouched []string
 	// MovedFrom is the baseline commit when HEAD has since moved outside its
 	// history (reset, rebase, checkout). The baseline was re-anchored on the
 	// current HEAD, so files the move left differing from HEAD count as changes.
@@ -535,7 +541,7 @@ func (r *Repo) inspectIncluding(b *Baseline, adopted []string, attr *Attribution
 	}
 	bookkeepingOnly := attr != nil && attr.BookkeepingOnly
 	explicit := adopted
-	var preexisting, deferred, reported, unattributed []string
+	var preexisting, deferred, reported, unattributed, untouched []string
 	isAdopted := make(map[string]bool, len(adopted))
 	for _, path := range adopted {
 		isAdopted[path] = true
@@ -566,6 +572,10 @@ func (r *Repo) inspectIncluding(b *Baseline, adopted []string, attr *Attribution
 		// bookkeeping, unclaimed shell output or hand edits — rides along
 		// whole, with the same staged-variant safety checks below.
 		switch {
+		case attr.untouchedBookkeeping(path):
+			// Line attribution left it undecided: this scope recorded no
+			// line of it, so its changes are someone else's.
+			untouched = append(untouched, path)
 		case !attr.leftOut(path) || attr.Bookkeeping != nil && attr.Bookkeeping(path):
 			preexisting = append(preexisting, path)
 		case attr.Foreign[path]:
@@ -667,6 +677,10 @@ func (r *Repo) inspectIncluding(b *Baseline, adopted []string, attr *Attribution
 		if bookkeepingOnly || dirtyAtBaseline && !owned[path] {
 			continue
 		}
+		if !owned[path] && attr.untouchedBookkeeping(path) {
+			untouched = append(untouched, path)
+			continue
+		}
 		if !owned[path] && attr.leftOut(path) {
 			if attr.Foreign[path] {
 				foreign = append(foreign, path)
@@ -688,6 +702,7 @@ func (r *Repo) inspectIncluding(b *Baseline, adopted []string, attr *Attribution
 	sort.Strings(shared)
 	sort.Strings(unclaimed)
 	sort.Strings(unattributed)
+	sort.Strings(untouched)
 	tree, _, err := r.writeWorktreeTree(head, paths)
 	if err != nil {
 		return nil, fmt.Errorf("build scoped changeset: %w", err)
@@ -717,7 +732,7 @@ func (r *Repo) inspectIncluding(b *Baseline, adopted []string, attr *Attribution
 	return &Changeset{
 		ID: id, BaselineID: b.ID, BaselineOrigin: b.Origin(), BaseCommit: head, Tree: tree, Paths: paths, Diff: diff,
 		ExcludedDirtyPaths: excluded, Foreign: foreign, Shared: shared, Preexisting: reported, Deferred: deferred,
-		Partial: partial, Unclaimed: unclaimed, Unattributed: unattributed, MovedFrom: movedFrom, Oversized: oversized,
+		Partial: partial, Unclaimed: unclaimed, Unattributed: unattributed, Untouched: untouched, MovedFrom: movedFrom, Oversized: oversized,
 		baseline: b, adopted: append([]string(nil), explicit...), attr: attr,
 	}, nil
 }

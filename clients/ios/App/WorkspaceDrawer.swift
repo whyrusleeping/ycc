@@ -202,6 +202,9 @@ struct WorkspaceDrawer: View {
     /// The detail column's current root destination when shown inside the
     /// two-pane sidebar, so Usage and Settings reflect active selection.
     var activeDestination: HomeDestination? = nil
+    /// The subscription allowance at a glance, under the server name; nil
+    /// (no subscription accounts, or not loaded yet) leaves it out.
+    var allowance: SubscriptionAllowanceSummary? = nil
     /// Shown in the two-pane sidebar header to step straight back to the
     /// current scope's session list without changing projects.
     var onReturnToSessions: (() -> Void)? = nil
@@ -267,6 +270,22 @@ struct WorkspaceDrawer: View {
     }
 
     private var header: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            headerTitle
+            if let allowance {
+                AllowanceMeter(summary: allowance) {
+                    Analytics.action("usage.allowance_meter", attrs: ["from": "drawer"])
+                    onOpen(.usage(project: ""))
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 18)
+        .padding(.top, 10)
+        .padding(.bottom, 14)
+    }
+
+    private var headerTitle: some View {
         HStack(alignment: .center, spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("ycc")
@@ -299,10 +318,6 @@ struct WorkspaceDrawer: View {
                 .accessibilityLabel("Back to \(model.selectedProject ?? "Recent") sessions")
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 18)
-        .padding(.top, 10)
-        .padding(.bottom, 14)
     }
 
     private var footer: some View {

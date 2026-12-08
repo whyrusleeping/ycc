@@ -12,6 +12,14 @@ type ShellRun struct {
 	key, scope string
 	background bool
 	others     map[*ShellRun]bool // other scopes' runs in key that overlapped this one
+	// started is set by ShellStarted once the run's first snapshot is taken
+	// (its command runs only after that); start is that snapshot's dirty set
+	// without bookkeeping paths, nil when unknown; seq orders the starts of
+	// runs; gen is the claim generation the snapshot began at.
+	started bool
+	start   map[string]PathStamp
+	seq     uint64
+	gen     uint64
 }
 
 // PathStamp identifies one state of a dirty path for shell attribution: a
@@ -25,9 +33,11 @@ type PathStamp struct {
 
 // BeginShell registers a shell command of token's scope in canonical worktree
 // key; background marks a background job. Call it before the command's first
-// snapshot and EndShell after its last one. It returns nil for an unscoped
-// command. Foreground commands and background jobs overlap alike: a path
-// changed while another scope's shell ran has no single likely writer.
+// snapshot, ShellStarted after it, and EndShell after its last one. It returns
+// nil for an unscoped command. Foreground commands overlap each other, and a
+// background job overlaps every other scope's shell when it ends; a foreground
+// command counts another scope's background job only once the job has
+// changed the worktree (see EndShell).
 func (s *Service) BeginShell(key string, token *Token, background bool) *ShellRun {
 	if s == nil || key == "" || token.Scope() == "" {
 		return nil
@@ -44,6 +54,22 @@ func (s *Service) BeginShell(key string, token *Token, background bool) *ShellRu
 	}
 	s.shells[run] = struct{}{}
 	return run
+}
+
+// ShellStarted records run's starting dirty set (repository-relative paths
+// with their stamps, bookkeeping paths left out; nil when unknown) and the
+// claim generation its snapshot began at. Call it once the first snapshot is
+// taken and before the command runs. A run never started has not run its
+// command yet; one started with a nil set (an oversized dirty set, or a job
+// recovered after a daemon restart) is assumed to write.
+func (s *Service) ShellStarted(run *ShellRun, entries map[string]PathStamp, gen uint64) {
+	if s == nil || run == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.shellSeq++
+	run.started, run.start, run.seq, run.gen = true, entries, s.shellSeq, gen
 }
 
 // ShellOverlap names, each sorted, the other scopes whose shells, foreground
@@ -68,8 +94,13 @@ func (s *Service) AttributeShell(fn func()) {
 }
 
 // EndShell unregisters run and reports the other scopes whose shells ran in
-// its worktree at any time while it was registered. Call it within
-// AttributeShell.
+// its worktree at any time while it was registered. For a foreground run,
+// another scope's background job counts only when it may have written: when
+// its starting dirty set is unknown, or when a path changed after the job
+// started and before this run did that no claim or unattributed mark recorded
+// since the job started accounts for (jobWroteLocked). A job that only reads
+// (a remote ssh, a soak timer, a monitor) therefore leaves the foreground
+// command's writes to it. Call it within AttributeShell.
 func (s *Service) EndShell(run *ShellRun) ShellOverlap {
 	if s == nil || run == nil {
 		return ShellOverlap{}
@@ -79,6 +110,9 @@ func (s *Service) EndShell(run *ShellRun) ShellOverlap {
 	delete(s.shells, run)
 	ran, jobs := map[string]bool{}, map[string]bool{}
 	for other := range run.others {
+		if !run.background && other.background && !s.jobWroteLocked(other, run) {
+			continue
+		}
 		ran[other.scope] = true
 		if other.background {
 			jobs[other.scope] = true
@@ -89,6 +123,42 @@ func (s *Service) EndShell(run *ShellRun) ShellOverlap {
 	// the earlier commands it overlapped.
 	run.others = nil
 	return ShellOverlap{Ran: sortedKeys(ran), Jobs: sortedKeys(jobs)}
+}
+
+// jobWroteLocked reports whether background job may have written in the
+// worktree before foreground run started, as far as their starting dirty
+// sets show. A job whose command has not started yet, or that started after
+// run did, has shown no write (a write landing in run's own window goes to
+// run: the narrower window wins). Unknown starting sets count as a write. A
+// path whose state differs from the job's start is accounted for by a claim
+// or unattributed mark recorded since (a file-tool write, an attributed
+// shell write, any scope's); otherwise, a hand edit included, the job may
+// have made it. Paths that left the dirty set (committed or reverted) do not
+// count. Callers hold s.mu.
+func (s *Service) jobWroteLocked(job, run *ShellRun) bool {
+	switch {
+	case !job.started:
+		return false
+	case job.start == nil || !run.started || run.start == nil:
+		return true
+	case job.seq > run.seq:
+		return false
+	}
+	byPath := s.claimsLocked(job.key)
+	marks := s.unattributed[job.key]
+	for rel, stamp := range run.start {
+		if prior, ok := job.start[rel]; ok && prior == stamp {
+			continue
+		}
+		explained := marks[rel] > job.gen
+		for _, claim := range byPath[rel] {
+			explained = explained || claim.gen > job.gen
+		}
+		if !explained {
+			return true
+		}
+	}
+	return false
 }
 
 func sortedKeys(set map[string]bool) []string {

@@ -203,3 +203,70 @@ func TestChangesForIncludesUnclaimedChangeToPreexistingPath(t *testing.T) {
 		t.Fatalf("unclaimed change to a baseline-dirty path = %+v, %v", c, err)
 	}
 }
+
+// Bookkeeping files that line attribution leaves undecided (no live scope's
+// line change recorded: an ended session's lines, or a shell, client or hand
+// edit) are not this scope's, whether dirty at the baseline and changed since
+// or dirtied after it: the changeset leaves them out and lists them as
+// Untouched, while this scope's own lines still commit. Naming one adopts it
+// whole.
+func TestChangesForLeavesUntouchedBookkeepingOut(t *testing.T) {
+	r, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedTracked(t, r, map[string]string{
+		"backlog/0001.md": "id: 1\n", "backlog/0002.md": "id: 2\n", "memory.md": "# Memory\n", "x.go": "x0\n",
+	})
+	writeFile(t, filepath.Join(r.Dir, "backlog/0001.md"), "id: 1\nearlier edit\n")
+	base, err := r.CaptureBaseline()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Another (since ended) session edits the baseline-dirty task file again,
+	// and memory.md; this scope edits its own task file and code.
+	writeFile(t, filepath.Join(r.Dir, "backlog/0001.md"), "id: 1\nearlier edit\nended session's edit\n")
+	writeFile(t, filepath.Join(r.Dir, "memory.md"), "# Memory\n- someone else's note\n")
+	writeFile(t, filepath.Join(r.Dir, "backlog/0002.md"), "id: 2\nmine\n")
+	writeFile(t, filepath.Join(r.Dir, "x.go"), "x1\n")
+	attr := func(whole ...string) *Attribution {
+		return &Attribution{
+			Mine: map[string]bool{"x.go": true}, Foreign: map[string]bool{},
+			Bookkeeping: func(path string) bool { return path == "memory.md" || strings.HasPrefix(path, "backlog/") },
+			Lines: func(head, path string, record bool) ([]byte, bool, bool, bool, error) {
+				if path == "backlog/0002.md" {
+					return []byte("id: 2\nmine\n"), true, true, true, nil
+				}
+				return nil, false, false, false, nil
+			},
+			Whole: whole,
+		}
+	}
+	c, err := r.ChangesFor(base, attr())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"backlog/0002.md", "x.go"}; !reflect.DeepEqual(c.Paths, want) {
+		t.Fatalf("paths = %v, want %v", c.Paths, want)
+	}
+	if want := []string{"backlog/0001.md", "memory.md"}; !reflect.DeepEqual(c.Untouched, want) || len(c.Preexisting) != 0 || len(c.Unclaimed) != 0 {
+		t.Fatalf("untouched=%v preexisting=%v unclaimed=%v", c.Untouched, c.Preexisting, c.Unclaimed)
+	}
+	// Naming one takes it whole, earlier changes and all.
+	named, err := r.ChangesFor(base, attr("memory.md"), "memory.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"backlog/0002.md", "memory.md", "x.go"}; !reflect.DeepEqual(named.Paths, want) || !reflect.DeepEqual(named.Untouched, []string{"backlog/0001.md"}) {
+		t.Fatalf("named: paths=%v untouched=%v", named.Paths, named.Untouched)
+	}
+	if _, err := r.Commit(c, "own work"); err != nil {
+		t.Fatal(err)
+	}
+	if got := gitAt(t, r.Dir, "status", "--porcelain"); got != "M backlog/0001.md\n M memory.md" {
+		t.Fatalf("status after commit = %q", got)
+	}
+	if got := gitAt(t, r.Dir, "show", "--name-only", "--format=", "HEAD"); got != "backlog/0002.md\nx.go" {
+		t.Fatalf("committed = %q", got)
+	}
+}

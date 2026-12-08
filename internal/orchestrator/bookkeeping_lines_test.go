@@ -608,3 +608,94 @@ func TestReadOnlyInspectionsKeepThePublishedVersion(t *testing.T) {
 		t.Fatalf("HEAD after an unrelated commit:\n%s", got)
 	}
 }
+
+// A commit takes only the committing session's own bookkeeping lines: task
+// files it never edited stay uncommitted in the worktree, whether another
+// live session, an ended one, or an unrecorded (client) write changed them,
+// before or during the session. An ended session's lines in a file the
+// committing session also edited still ride along with it.
+func TestCommitLeavesUntouchedDirtyBookkeepingFilesAlone(t *testing.T) {
+	ws := t.TempDir()
+	if _, err := git.Open(ws); err != nil {
+		t.Fatal(err)
+	}
+	seed := docs.NewStore(ws)
+	for _, title := range []string{"A's task", "C's task", "B's task", "client-edited task"} {
+		if _, err := seed.Create(title, "## Acceptance\n- done\n\n## Work log\n", 1, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := seed.AppendMemory("seed note", "lesson"); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, ws, "add", "-A")
+	gitRun(t, ws, "commit", "-m", "seed")
+	taskPath := func(id string) string {
+		task, err := seed.Get(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rel, _ := filepath.Rel(ws, task.Path)
+		return filepath.ToSlash(rel)
+	}
+	must := func(_ any, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	ownership := workspacelease.NewService()
+	ended := map[string]bool{}
+	ownership.SetLiveScopes(func(scope string) bool { return !ended[scope] })
+
+	// Dirty before A's session starts: C's recorded edit and a client edit
+	// nobody recorded.
+	_, storeC := bookkeepingSession(t, ws, ownership, "s_c")
+	must(storeC.AppendWorkLog("0002", "C before A"))
+	must(seed.AppendWorkLog("0004", "client before A"))
+
+	dA, storeA := bookkeepingSession(t, ws, ownership, "s_a")
+	_, storeB := bookkeepingSession(t, ws, ownership, "s_b")
+	must(storeC.AppendWorkLog("0002", "C during A"))
+	must(storeC.AppendMemory("C lesson", "lesson"))
+	ended["s_c"] = true
+	must(seed.AppendWorkLog("0004", "client during A"))
+	must(storeB.AppendWorkLog("0003", "B progress"))
+	must(storeB.AppendMemory("B lesson", "lesson"))
+	must(storeA.AppendWorkLog("0001", "A progress"))
+	must(storeA.AppendMemory("A lesson", "lesson"))
+	if err := os.WriteFile(filepath.Join(ws, "a.go"), []byte("package a\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := commitTool(dA).Call(context.Background(), map[string]any{"task_id": "0001", "message": "A work", "outcome": "Done."})
+	if err != nil || res.IsError {
+		t.Fatalf("A commit: %v %+v", err, res)
+	}
+	committed := gitRun(t, ws, "show", "--name-only", "--format=", "HEAD")
+	for _, id := range []string{"0002", "0003", "0004"} {
+		if strings.Contains(committed, taskPath(id)) {
+			t.Fatalf("A's commit swept in task %s:\n%s", id, committed)
+		}
+	}
+	if !strings.Contains(committed, taskPath("0001")) || !strings.Contains(committed, "a.go") || !strings.Contains(committed, "memory.md") {
+		t.Fatalf("A's commit lacks its own work:\n%s", committed)
+	}
+	if got := headFile(t, ws, "memory.md"); !strings.Contains(got, "A lesson") || !strings.Contains(got, "C lesson") || strings.Contains(got, "B lesson") {
+		t.Fatalf("memory in HEAD (A's and the ended C's lines, not live B's):\n%s", got)
+	}
+	if !strings.Contains(res.Content, "did not make") || !strings.Contains(res.Content, taskPath("0002")) || !strings.Contains(res.Content, taskPath("0004")) {
+		t.Fatalf("A's commit result does not name the left-out task files:\n%s", res.Content)
+	}
+	status := gitRun(t, ws, "status", "--porcelain")
+	for _, id := range []string{"0002", "0003", "0004"} {
+		if !strings.Contains(status, taskPath(id)) {
+			t.Fatalf("task %s's edits did not stay in the worktree:\n%s", id, status)
+		}
+	}
+	for id, want := range map[string]string{"0002": "C during A", "0003": "B progress", "0004": "client during A"} {
+		if data, _ := os.ReadFile(filepath.Join(ws, taskPath(id))); !strings.Contains(string(data), want) {
+			t.Fatalf("task %s lost %q:\n%s", id, want, data)
+		}
+	}
+}

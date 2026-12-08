@@ -82,7 +82,7 @@ func (m *Manager) listSessionsFor(absWS, self, path string, now time.Time) (stri
 	if lines == "" {
 		return "No other session in this project has been active in the last hour. Use path= to find who claims a file, including ended sessions.\n" + board, nil
 	}
-	out := "Other sessions in this project (sessions idle for over an hour are omitted unless they set a session notice; path= finds any claimant). " +
+	out := "Other sessions in this project (sessions idle for over an hour are omitted unless they hold a lease or set a session notice, which lapses after 2 hours idle; path= finds any claimant). " +
 		"Claims are uncommitted writes, not reservations.\n" + lines
 	if len(out) > listSessionsMaxBytes {
 		out = clipText(out, listSessionsMaxBytes) + "\n[truncated]\n"

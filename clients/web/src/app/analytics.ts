@@ -51,9 +51,11 @@ export const VIEW_NAMES = [
   "watch",
   "files",
   "file",
+  "history",
   "memory",
   "plans",
   "plan",
+  "live",
   "usage",
   "not_found",
   "palette",
@@ -130,31 +132,38 @@ export function errorCode(cause: unknown): string {
   return name.replace(/([a-z])([A-Z])/g, "$1_$2").toLowerCase();
 }
 
-/** The shared view name of a route, without ids (docs/design/usage-analytics.md). */
+/**
+ * The shared view name of a route, without ids (docs/design/usage-analytics.md).
+ * Mirrors the route table in router.tsx: a path the router sends to its
+ * not-found page is "not_found" here too (test/analytics.test.ts checks both).
+ */
 export function routeView(pathname: string): string {
   const parts = pathname.split("/").filter(Boolean);
   // Project-scoped routes (/p/:project/...) name the same surfaces as unscoped ones.
-  if (parts[0] === "p") {
+  const scoped = parts[0] === "p";
+  if (scoped) {
     if (parts.length < 2) return "not_found";
     if (parts.length === 2) return "project";
     parts.splice(0, 2);
   }
   const [head, ...rest] = parts;
+  // A surface whose route takes no further segments.
+  const leaf = (view: string) => (rest.length ? "not_found" : view);
   switch (head) {
     case undefined:
       return "home";
     case "new":
-      return rest.length ? "not_found" : "new_session";
+      return leaf("new_session");
     case "s":
       return rest.length === 1 ? "session" : "not_found";
     case "settings":
-      return "settings";
+      return scoped ? "not_found" : leaf("settings");
     case "backlog":
-      return rest.length ? "task" : "backlog";
+      return rest.length === 0 ? "backlog" : rest.length === 1 ? "task" : "not_found";
     case "loop":
-      return "workloop";
+      return leaf("workloop");
     case "workstreams":
-      return "workstreams";
+      return leaf("workstreams");
     case "watches":
       return rest.length === 0 ? "watches" : rest.length === 1 ? "watch" : "not_found";
     case "files": {
@@ -162,14 +171,20 @@ export function routeView(pathname: string): string {
       const last = rest[rest.length - 1] ?? "";
       return /.\.[A-Za-z0-9]{1,8}$/.test(last) ? "file" : "files";
     }
+    case "history":
+      return leaf("history");
     case "memory":
-      return "memory";
+      return leaf("memory");
     case "plans":
-      return rest.length ? "plan" : "plans";
+      // The plan library exists per project only.
+      return !scoped || rest.length > 1 ? "not_found" : rest.length ? "plan" : "plans";
+    case "live":
+      // Live sessions and the notice board (session coordination), per project only.
+      return scoped ? leaf("live") : "not_found";
     case "projects":
-      return "projects";
+      return scoped ? "not_found" : leaf("projects");
     case "usage":
-      return "usage";
+      return leaf("usage");
     default:
       return "not_found";
   }

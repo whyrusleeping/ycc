@@ -8,7 +8,7 @@ import { useInspector } from "../features/inspector/inspector";
 import { SessionFilterSelect, SessionList } from "../features/sessions/SessionList";
 import { reconnectActiveSessions } from "../features/session/useSession";
 import { Toasts, toast } from "../ui/toast";
-import { PROJECT_SECTIONS, paths, sectionPath } from "./paths";
+import { PROJECT_SECTIONS, paths, sectionPath, type ProjectSection } from "./paths";
 import { scopeAfterNavigation, useScope } from "./scope";
 import { authStore, getToken } from "../api/auth";
 import { useQueryClient } from "@tanstack/react-query";
@@ -47,6 +47,7 @@ import { backlogIntentKey } from "../features/backlog/BacklogPage";
 import { memoryIntentKey } from "../features/memory/MemoryPage";
 import type { FeedRow } from "../features/sessions/feed";
 import { HealthBanner } from "../features/health/HealthPanel";
+import { SidebarUsageNavItem } from "../features/usage/SidebarMeter";
 
 /** Shell-owned shortcuts (Alt chords leave text fields alone on macOS, where Option types characters). */
 const SHORTCUTS = {
@@ -70,6 +71,12 @@ const SECTION_ICONS: Record<(typeof PROJECT_SECTIONS)[number]["key"], IconName> 
   history: "history",
   memory: "memory",
 };
+
+/**
+ * Rarely used sections live in the footer's More menu rather than the icon row
+ * (the palette and their routes reach them as before).
+ */
+const OVERFLOW_SECTIONS: ReadonlySet<ProjectSection> = new Set(["watches", "history"]);
 
 const PALETTE_LABEL = shortcutLabel(SHORTCUTS.palette);
 const NEW_SESSION_LABEL = shortcutLabel(SHORTCUTS.newSession);
@@ -207,6 +214,10 @@ function Sidebar() {
   const loopBadge = loopIndicator(loops.filter((l) => scope === null || l.project === scope).map((l) => l.loop));
   const wsBadge = workstreamIndicator(workstreams.data);
   const sidebarFilter = useSidebarFilter();
+  const navigate = useNavigate();
+  const overflow = PROJECT_SECTIONS.filter((s) => OVERFLOW_SECTIONS.has(s.key));
+  // The More button reads as active while one of its sections is open.
+  const overflowActive = overflow.some((s) => new RegExp(`^(/p/[^/]+)?/${s.key}(/|$)`).test(location.pathname));
   return (
     <nav className="sidebar" aria-label="Sidebar">
       <div className="sidebar-top">
@@ -275,13 +286,15 @@ function Sidebar() {
       <HealthBanner />
       {/* One row of labelled icons: the session list keeps the height. */}
       <div className="sidebar-nav">
-        {PROJECT_SECTIONS.map((s) => {
+        {PROJECT_SECTIONS.filter((s) => !OVERFLOW_SECTIONS.has(s.key)).map((s) => {
           // Backlog, work loop, and workstreams ask for a project when unscoped; other sections need one.
           const to = sectionPath(s.key, scope);
           const badge = s.key === "loop" ? loopBadge : s.key === "workstreams" ? wsBadge : null;
           const label = badge ? `${s.label}: ${badge.title}` : s.label;
           // Memory & plans covers the plan library's routes too.
           const plansActive = s.key === "memory" && /^\/p\/[^/]+\/plans(\/|$)/.test(location.pathname);
+          // Usage carries the subscription allowance meter.
+          if (s.key === "usage" && to) return <SidebarUsageNavItem key={s.key} to={to} label={s.label} />;
           return to ? (
             <NavLink
               key={s.key}
@@ -307,8 +320,21 @@ function Sidebar() {
         <MenuButton
           label={<Icon name="more" size={17} />}
           ariaLabel="More"
-          className="btn ghost nav-item nav-more"
+          title="More: watches, history, keyboard shortcuts"
+          className={`btn ghost nav-item nav-more${overflowActive ? " active" : ""}`}
           items={[
+            ...overflow.map((s) => {
+              const to = sectionPath(s.key, scope);
+              return {
+                id: `sidebar.${s.key}`,
+                label: s.label,
+                disabled: !to,
+                title: to ? undefined : `${s.label}: choose a project first`,
+                onSelect: () => {
+                  if (to) navigate(to);
+                },
+              };
+            }),
             { id: "help.open", label: "Keyboard shortcuts", shortcut: "?", onSelect: () => openHelp() },
             !!getToken() && {
               id: "auth.signOut",

@@ -119,8 +119,8 @@ func callCommit(t *testing.T, d *Deps) (string, bool) {
 }
 
 // A commit that finalizes a task reports the session's work done with the
-// canonical task id and lists its notes in the result; a failed commit and a
-// chat commit without a task report nothing.
+// canonical task id and lists its notes in the result; a chat commit without
+// a task reports work done with no task id, and a failed commit nothing.
 func TestCommitReportsWorkDone(t *testing.T) {
 	ws, repo, baseline, store := setupFinalizationRepo(t)
 	d := finalizationDeps(ws, repo, baseline, store, &captureRec{})
@@ -139,9 +139,13 @@ func TestCommitReportsWorkDone(t *testing.T) {
 	if res := commit(commitTool(d), map[string]any{"task_id": "0099", "message": "m", "outcome": "o"}); !res.IsError || len(calls) != 0 {
 		t.Fatalf("failed commit: %q, WorkDone calls %q", res.Content, calls)
 	}
-	if res := commit(chatCommitTool(d, docs.ChatCommit), map[string]any{"message": "no task", "paths": []any{"unrelated.txt"}}); res.IsError || len(calls) != 0 {
+	// Any commit completes work: a chat commit without a task reports it with
+	// no task id.
+	if res := commit(chatCommitTool(d, docs.ChatCommit), map[string]any{"message": "no task", "paths": []any{"unrelated.txt"}}); res.IsError ||
+		!strings.Contains(res.Content, "\n- session notice cleared") || len(calls) != 1 || calls[0] != "" {
 		t.Fatalf("chat commit without a task: %q, WorkDone calls %q", res.Content, calls)
 	}
+	calls = nil
 	res := commit(commitTool(d), map[string]any{"task_id": "1", "message": "finish safely", "outcome": "Implemented."})
 	if res.IsError || !strings.Contains(res.Content, "\n- session notice cleared") || len(calls) != 1 || calls[0] != "0001" {
 		t.Fatalf("task commit: %q, WorkDone calls %q", res.Content, calls)

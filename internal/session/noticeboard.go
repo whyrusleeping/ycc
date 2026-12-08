@@ -469,7 +469,7 @@ func (n Notice) line(now time.Time) string {
 		b.WriteString(" for " + strings.Join(n.To, ", "))
 	}
 	fmt.Fprintf(&b, " %q, posted by %s at %s, expires %s (%s)", n.Text, n.poster(),
-		n.PostedAt.UTC().Format("15:04 UTC"), n.ExpiresAt.UTC().Format("2006-01-02 15:04 UTC"), untilText(n.ExpiresAt, now))
+		setTimeText(n.PostedAt, now), n.ExpiresAt.UTC().Format("2006-01-02 15:04 UTC"), untilText(n.ExpiresAt, now))
 	return b.String()
 }
 
@@ -512,17 +512,60 @@ func (s *Session) intent() (string, time.Time) {
 	return s.intentText, s.intentAt
 }
 
-// sessionIntents lists the intents of primary's live sessions except exclude.
-func (m *Manager) sessionIntents(primary, exclude string) []SessionIntent {
+// intentIdleExpiry is how long a quiet session's notice stays shown: once a
+// session that is not working (no turn, running job, pending question or
+// pause) and holds no lease has had no activity for this long, its session
+// notice drops out of session listings, notice-board deliveries and
+// ListProjectNotices. It shows again if the session resumes.
+const intentIdleExpiry = 2 * time.Hour
+
+// intentLapsed reports whether a session notice has dropped out by idle
+// expiry (intentIdleExpiry): working is activelyWorking, leases the number of
+// leases the session holds, last its last activity (zero when unknown).
+func intentLapsed(working bool, leases int, last, now time.Time) bool {
+	return !working && leases == 0 && !last.IsZero() && now.Sub(last) > intentIdleExpiry
+}
+
+// lastActivity is when the session's log last changed (zero when empty).
+func (s *Session) lastActivity() time.Time {
+	if ev, ok := s.Log().Last(); ok {
+		return ev.TS
+	}
+	return time.Time{}
+}
+
+// setTimeText formats when a notice was set or posted: the time of day while
+// it is recent and from the current UTC day, and with the date once it is 12
+// hours old or from an earlier day, so an old notice does not look recent.
+func setTimeText(at, now time.Time) string {
+	at, now = at.UTC(), now.UTC()
+	if now.Sub(at) >= 12*time.Hour || at.Format("2006-01-02") != now.Format("2006-01-02") {
+		return at.Format("2006-01-02 15:04 UTC")
+	}
+	return at.Format("15:04 UTC")
+}
+
+// sessionIntents lists the intents of primary's live sessions except exclude,
+// leaving out those lapsed by idle expiry.
+func (m *Manager) sessionIntents(primary, exclude string, now time.Time) []SessionIntent {
 	primary = canonicalPath(primary)
 	var out []SessionIntent
+	var leases map[string][]Lease
 	for _, s := range m.List() {
 		if s.ID == exclude || canonicalPath(m.primaryTreeFor(s.Workspace)) != primary {
 			continue
 		}
-		if text, at := s.intent(); text != "" {
-			out = append(out, SessionIntent{SessionID: s.ID, Text: text, SetAt: at})
+		text, at := s.intent()
+		if text == "" {
+			continue
 		}
+		if leases == nil {
+			leases = m.leasesBySession(primary, now)
+		}
+		if intentLapsed(s.activelyWorking(), len(leases[s.ID]), s.lastActivity(), now) {
+			continue
+		}
+		out = append(out, SessionIntent{SessionID: s.ID, Text: text, SetAt: at})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].SessionID < out[j].SessionID })
 	return out
@@ -539,7 +582,8 @@ func (m *Manager) ProjectNoticeBoard(project string) ([]Notice, []SessionIntent,
 		return nil, nil, nil
 	}
 	primary := m.primaryTreeFor(ws)
-	return m.activeNotices(primary, time.Now()), m.sessionIntents(primary, ""), nil
+	now := time.Now()
+	return m.activeNotices(primary, now), m.sessionIntents(primary, "", now), nil
 }
 
 // ProjectLiveSessions returns a registered project's live sessions as
@@ -628,12 +672,12 @@ func (s *Session) declareIntent(text string) (string, error) {
 	}
 	if clipped {
 		return fmt.Sprintf("Session notice set (clipped from %d to %d characters; call notice again to shorten). "+
-			"Other sessions see it in list_sessions and list_backlog until you replace or clear it, commit finalizes a task, "+
-			"a work session finishes, or this session ends.",
+			"Other sessions see it in list_sessions and list_backlog until you replace or clear it, a commit succeeds, "+
+			"a work session finishes, this session stays quiet for 2 hours without a running job or held lease, or it ends.",
 			origLen, intentMaxText), nil
 	}
 	return "Session notice set. Other sessions see it in list_sessions and list_backlog until you replace or clear it, " +
-		"commit finalizes a task, a work session finishes, or this session ends.", nil
+		"a commit succeeds, a work session finishes, this session stays quiet for 2 hours without a running job or held lease, or it ends.", nil
 }
 
 // workDone runs when this session's work completes (Deps.WorkDone): after
@@ -836,7 +880,7 @@ func (s *Session) drainBoardDigest(now time.Time) ([]string, error) {
 		return nil, nil
 	}
 	records := s.board.m.boardRecords(s.board.primary, now)
-	currentIntents := s.board.m.sessionIntents(s.board.primary, s.ID)
+	currentIntents := s.board.m.sessionIntents(s.board.primary, s.ID, now)
 	// The focus is read (outside noticeMu) only when an addressed notice
 	// needs it.
 	var focus map[string]bool
@@ -943,7 +987,7 @@ func (s *Session) drainBoardDigest(now time.Time) ([]string, error) {
 				change = "updated"
 			}
 			intentChanges = append(intentChanges, map[string]any{"session": in.SessionID, "change": change})
-			intentLines = append(intentLines, fmt.Sprintf("- session notice %s by %s: %q (set %s)", change, in.SessionID, in.Text, in.SetAt.UTC().Format("15:04 UTC")))
+			intentLines = append(intentLines, fmt.Sprintf("- session notice %s by %s: %q (set %s)", change, in.SessionID, in.Text, setTimeText(in.SetAt, now)))
 			s.intentSeen[in.SessionID] = in.Text
 		}
 		// Clearing an intent or ending a session is silent.
@@ -984,7 +1028,7 @@ func (s *Session) drainBoardDigest(now time.Time) ([]string, error) {
 	if len(openingIntents) > 0 {
 		b.WriteString("Session notices of other live sessions:\n")
 		for _, in := range openingIntents {
-			fmt.Fprintf(&b, "- %s: %q (set %s)\n", in.SessionID, in.Text, in.SetAt.UTC().Format("15:04 UTC"))
+			fmt.Fprintf(&b, "- %s: %q (set %s)\n", in.SessionID, in.Text, setTimeText(in.SetAt, now))
 		}
 	}
 	b.WriteString(boardFraming)

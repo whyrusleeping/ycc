@@ -2,6 +2,7 @@ package tools
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"reflect"
@@ -82,14 +83,16 @@ func validateSchemaValue(path string, value any, schema map[string]any) error {
 		minimum, hasMinimum := jsonNumber(schema["minimum"])
 		maximum, hasMaximum := jsonNumber(schema["maximum"])
 		if hasMinimum && number < minimum || hasMaximum && number > maximum {
+			var msg string
 			switch {
 			case hasMinimum && hasMaximum:
-				return fmt.Errorf("%s must be between %s and %s, got %s", argumentName(path), formatNumber(minimum), formatNumber(maximum), formatNumber(number))
+				msg = fmt.Sprintf("%s must be between %s and %s, got %s", argumentName(path), formatNumber(minimum), formatNumber(maximum), formatNumber(number))
 			case hasMinimum:
-				return fmt.Errorf("%s must be at least %s, got %s", argumentName(path), formatNumber(minimum), formatNumber(number))
+				msg = fmt.Sprintf("%s must be at least %s, got %s", argumentName(path), formatNumber(minimum), formatNumber(number))
 			default:
-				return fmt.Errorf("%s must be at most %s, got %s", argumentName(path), formatNumber(maximum), formatNumber(number))
+				msg = fmt.Sprintf("%s must be at most %s, got %s", argumentName(path), formatNumber(maximum), formatNumber(number))
 			}
+			return &boundsError{path: path, above: hasMaximum && number > maximum, msg: msg}
 		}
 	}
 
@@ -130,6 +133,58 @@ func validateSchemaValue(path string, value any, schema map[string]any) error {
 		}
 	}
 	return nil
+}
+
+// boundsError is a numeric argument outside its schema's minimum/maximum.
+type boundsError struct {
+	path  string // argument path, e.g. "timeout_s"
+	above bool   // over the maximum (rather than under the minimum)
+	msg   string
+}
+
+func (e *boundsError) Error() string { return e.msg }
+
+// Out-of-range advice for arguments whose cap has a better alternative than
+// retrying just under it. The tool handlers check the same bounds and append
+// the same advice when called without schema validation.
+var searchContextHint = fmt.Sprintf("Search shows at most %d context lines around each match; for more "+
+	"surrounding text, Read the file with offset/limit around the reported line.", maxSearchContext)
+
+func bashTimeoutHint(background bool) string {
+	if !background {
+		return ""
+	}
+	return fmt.Sprintf("timeout_s cannot exceed %d seconds; for longer work, set run_in_background: true and "+
+		"omit timeout_s — a background job has no runtime limit.", maxBashTimeoutSeconds)
+}
+
+// boundsHint returns advice to append to err when it is a known argument's
+// out-of-range error for tool t, or "".
+func boundsHint(t *gollama.Tool, err error) string {
+	var be *boundsError
+	if !errors.As(err, &be) || !be.above {
+		return ""
+	}
+	switch {
+	case t.Name == "Bash" && be.path == "timeout_s":
+		return bashTimeoutHint(schemaHasProperty(t.Params, "run_in_background"))
+	case t.Name == "Search" && be.path == "context":
+		return searchContextHint
+	}
+	return ""
+}
+
+func schemaHasProperty(schema any, name string) bool {
+	root, ok := toolSchemaMap(schema)
+	if !ok {
+		return false
+	}
+	switch props := root["properties"].(type) {
+	case map[string]any:
+		_, ok := props[name]
+		return ok
+	}
+	return false
 }
 
 func valueHasSchemaType(value any, want string) bool {

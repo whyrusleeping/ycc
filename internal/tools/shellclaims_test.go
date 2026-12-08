@@ -92,30 +92,36 @@ func claimSummary(ownership *workspacelease.Service, root, rel string) string {
 	return strings.Join(parts, ",")
 }
 
-// A short foreground write while another session's background job runs has
-// no single likely writer: it is left unattributed, claimed by neither session
-// during the job or after it exits, and the command's result says so, naming
-// the job.
-func TestShortForegroundWriteDuringAnotherSessionsJobIsUnattributed(t *testing.T) {
+// A foreground command's writes and deletions while another session's
+// background job runs that has changed nothing in the worktree (a remote ssh,
+// a soak timer, a monitor) are the command's: claimed definitely, with no
+// attribution notice, and still its own after the job exits.
+func TestForegroundWritesBesideANonWritingJobAreClaimed(t *testing.T) {
 	root, syncDir, ownership, open := newClaimTestTree(t)
+	if err := os.WriteFile(filepath.Join(root, "tracked.txt"), []byte("tracked\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"add", "tracked.txt"}, {"-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "seed"}} {
+		if out, err := exec.Command("git", append([]string{"-C", root}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
 	fg, bg := open("s_fg"), open("s_bg")
 	bg.startJob(t, syncDir, "job", fmt.Sprintf("touch %[1]s/job.started; while test ! -f %[1]s/job.stop; do sleep 0.02; done", syncDir))
-	res := dispatch(t, fg.reg, "Bash", `{"command":"echo fg > fg.txt"}`)
-	if res.IsError || !strings.Contains(res.Content, "[shell attribution]") || !strings.Contains(res.Content, "s_bg (background job)") ||
-		!strings.Contains(res.Content, "left unattributed (1): fg.txt") || strings.Contains(res.Content, "release_claim") {
+	res := dispatch(t, fg.reg, "Bash", `{"command":"echo fg > fg.txt; rm tracked.txt"}`)
+	if res.IsError || strings.Contains(res.Content, "[shell attribution]") {
 		t.Fatalf("foreground Bash: %s", res.Content)
 	}
-	if got := claimSummary(ownership, root, "fg.txt"); got != "unattributed" {
-		t.Fatalf("fg.txt claims while the job runs = %s", got)
+	for _, rel := range []string{"fg.txt", "tracked.txt"} {
+		if got := claimSummary(ownership, root, rel); got != "s_fg:definite" {
+			t.Fatalf("%s claims while the job runs = %s", rel, got)
+		}
 	}
 	touch(t, filepath.Join(syncDir, "job.stop"))
 	bg.waitJobs(t)
-	if got := claimSummary(ownership, root, "fg.txt"); got != "unattributed" {
-		t.Fatalf("fg.txt claims after the job = %s", got)
-	}
-	for _, scope := range []string{"s_fg", "s_bg"} {
-		if mine, foreign := ownership.Split(root, scope); len(mine)+len(foreign) != 0 {
-			t.Fatalf("%s: mine=%v foreign=%v", scope, mine, foreign)
+	for _, rel := range []string{"fg.txt", "tracked.txt"} {
+		if got := claimSummary(ownership, root, rel); got != "s_fg:definite" {
+			t.Fatalf("%s claims after the job = %s", rel, got)
 		}
 	}
 }
@@ -126,7 +132,7 @@ func TestShortForegroundWriteDuringAnotherSessionsJobIsUnattributed(t *testing.T
 func TestBackgroundJobExitClaimsUnclaimedChanges(t *testing.T) {
 	root, syncDir, ownership, open := newClaimTestTree(t)
 	fg, first, second := open("s_fg"), open("s_first"), open("s_second")
-	first.startJob(t, syncDir, "first", fmt.Sprintf("touch %[1]s/first.started; echo first > first.txt; while test ! -f %[1]s/first.stop; do sleep 0.02; done", syncDir))
+	first.startJob(t, syncDir, "first", fmt.Sprintf("echo first > first.txt; touch %[1]s/first.started; while test ! -f %[1]s/first.stop; do sleep 0.02; done", syncDir))
 	second.startJob(t, syncDir, "second", fmt.Sprintf("touch %[1]s/second.started; while test ! -f %[1]s/second.stop; do sleep 0.02; done", syncDir))
 	if res := dispatch(t, fg.reg, "Bash", `{"command":"echo fg > fg.txt"}`); res.IsError {
 		t.Fatalf("foreground Bash: %s", res.Content)
@@ -152,25 +158,26 @@ func TestBackgroundJobExitClaimsUnclaimedChanges(t *testing.T) {
 	}
 }
 
-// A file another session's background job writes during a short foreground
-// command is not claimed by the command's session, neither when the command
-// ends nor when the job exits: it is left unattributed. A path this session
-// already claims definitely stays its own.
-func TestShortCommandGetsNoClaimOnAnotherSessionsJobWrite(t *testing.T) {
+// Once another session's background job has changed the worktree, a
+// foreground command overlapping it gets no claim on what changed during the
+// command, which may be the job's write: it is left unattributed, also after
+// the job exits, and the result names the job. A path this session already
+// claims definitely stays its own.
+func TestForegroundCommandBesideAWritingJobLeavesChangesUnattributed(t *testing.T) {
 	root, syncDir, ownership, open := newClaimTestTree(t)
 	fg, bg := open("s_fg"), open("s_bg")
 	if res := dispatch(t, fg.reg, "Write", `{"file_path":"mine.txt","content":"mine\n"}`); res.IsError {
 		t.Fatalf("Write: %s", res.Content)
 	}
-	bg.startJob(t, syncDir, "job", fmt.Sprintf("touch %[1]s/job.started; while test ! -f %[1]s/fg.running; do sleep 0.02; done; "+
+	bg.startJob(t, syncDir, "job", fmt.Sprintf("echo early > early.txt; touch %[1]s/job.started; while test ! -f %[1]s/fg.running; do sleep 0.02; done; "+
 		"echo job > out.txt; touch %[1]s/job.wrote; while test ! -f %[1]s/job.stop; do sleep 0.02; done", syncDir))
 	res := dispatch(t, fg.reg, "Bash", fmt.Sprintf(`{"command":%q}`, fmt.Sprintf(
 		"touch %[1]s/fg.running; echo again >> mine.txt; while test ! -f %[1]s/job.wrote; do sleep 0.02; done", syncDir)))
-	if res.IsError || !strings.Contains(res.Content, "left unattributed (1): out.txt") {
+	if res.IsError || !strings.Contains(res.Content, "s_bg (background job)") || !strings.Contains(res.Content, "left unattributed (1): out.txt") {
 		t.Fatalf("foreground Bash: %s", res.Content)
 	}
 	if got := claimSummary(ownership, root, "out.txt"); got != "unattributed" {
-		t.Fatalf("out.txt claims after the short command = %s", got)
+		t.Fatalf("out.txt claims after the command = %s", got)
 	}
 	touch(t, filepath.Join(syncDir, "job.stop"))
 	bg.waitJobs(t)
@@ -180,11 +187,37 @@ func TestShortCommandGetsNoClaimOnAnotherSessionsJobWrite(t *testing.T) {
 	if got := claimSummary(ownership, root, "mine.txt"); got != "s_fg:definite" {
 		t.Fatalf("mine.txt claims = %s", got)
 	}
+	// The job overlapped another session's shell, so its own write is left
+	// unattributed too.
+	if got := claimSummary(ownership, root, "early.txt"); got != "unattributed" {
+		t.Fatalf("early.txt claims = %s", got)
+	}
+}
+
+// The narrower window wins: a job's first change to the worktree, landing
+// while another session's foreground command runs, is claimed by that
+// command, and the job's exit leaves it to that claimant.
+func TestJobsFirstWriteDuringAForegroundCommandGoesToTheCommand(t *testing.T) {
+	root, syncDir, ownership, open := newClaimTestTree(t)
+	fg, bg := open("s_fg"), open("s_bg")
+	bg.startJob(t, syncDir, "job", fmt.Sprintf("touch %[1]s/job.started; while test ! -f %[1]s/fg.running; do sleep 0.02; done; "+
+		"echo job > out.txt; touch %[1]s/job.wrote; while test ! -f %[1]s/job.stop; do sleep 0.02; done", syncDir))
+	res := dispatch(t, fg.reg, "Bash", fmt.Sprintf(`{"command":%q}`, fmt.Sprintf(
+		"touch %[1]s/fg.running; while test ! -f %[1]s/job.wrote; do sleep 0.02; done", syncDir)))
+	if res.IsError || strings.Contains(res.Content, "[shell attribution]") {
+		t.Fatalf("foreground Bash: %s", res.Content)
+	}
+	touch(t, filepath.Join(syncDir, "job.stop"))
+	bg.waitJobs(t)
+	if got := claimSummary(ownership, root, "out.txt"); got != "s_fg:definite" {
+		t.Fatalf("out.txt claims = %s", got)
+	}
 }
 
 // A job ending while a short command is attributing its writes waits for it,
 // so it sees the command's run or its attribution rather than neither: the
-// command's write is left unattributed, not claimed by either session.
+// command's write stays the command's (the job changed nothing, so it does
+// not overlap the command), and the job does not claim it.
 func TestBackgroundJobExitWaitsForForegroundAttribution(t *testing.T) {
 	root, syncDir, ownership, open := newClaimTestTree(t)
 	bg := open("s_bg")
@@ -216,7 +249,7 @@ func TestBackgroundJobExitWaitsForForegroundAttribution(t *testing.T) {
 	close(allow)
 	<-done
 	bg.waitJobs(t)
-	if got := claimSummary(ownership, root, "fg.txt"); got != "unattributed" {
+	if got := claimSummary(ownership, root, "fg.txt"); got != "s_fg:definite" {
 		t.Fatalf("fg.txt claims = %s", got)
 	}
 }

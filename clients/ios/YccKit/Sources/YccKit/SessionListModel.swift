@@ -292,10 +292,13 @@ public final class SessionListModel {
         retryDelays: [TimeInterval] = [0.4, 1.2],
         staleAfter: TimeInterval = 10,
         partialPublishDelay: TimeInterval? = 1.5,
-        clock: @escaping @Sendable () -> TimeInterval = { SessionListModel.continuousSeconds() }
+        clock: @escaping @Sendable () -> TimeInterval = { SessionListModel.continuousSeconds() },
+        pinsDefaults: UserDefaults? = nil
     ) {
         self.source = source
         self.selectedProject = selectedProject
+        self.pinsDefaults = pinsDefaults
+        self.pinnedProjects = pinsDefaults?.stringArray(forKey: Self.pinnedProjectsKey) ?? []
         self.readMarks = readMarks ?? .ephemeral()
         self.retryDelays = retryDelays
         self.staleAfter = staleAfter
@@ -378,6 +381,76 @@ public final class SessionListModel {
 
     /// Project names offered by the Recent Sessions new-chat prompt.
     public var newSessionProjectChoices: [String] { projects.map(\.name) }
+
+    /// The project an action started from the unscoped feed (New chat,
+    /// Backlog) can open straight into, with its project chip to switch,
+    /// instead of a chooser sheet first; nil when no project is a confident
+    /// guess and the chooser should ask. In order: the selected scope; the
+    /// `preferred` project (the one last browsed) while registered; the
+    /// project of the most recent loaded activity; a sole project.
+    public func confidentProject(preferred: String? = nil) -> String? {
+        if let selectedProject, projects.contains(where: { $0.name == selectedProject }) {
+            return selectedProject
+        }
+        if let preferred, !preferred.isEmpty, projects.contains(where: { $0.name == preferred }) {
+            return preferred
+        }
+        if let recent = projectsByRecency.first, latestActivity(forProject: recent.name) != nil {
+            return recent.name
+        }
+        return projects.count == 1 ? projects[0].name : nil
+    }
+
+    // MARK: Pinned scope chips
+
+    /// Projects pinned to the front of the scope chips, in the order they
+    /// were pinned. Persisted in ``pinsDefaults`` when the app supplies one.
+    /// A pinned name that is no longer registered is kept (it comes back if
+    /// the project is re-added) but never shown.
+    public private(set) var pinnedProjects: [String] = []
+    /// Where pins persist (`UserDefaults.standard` in the app; nil keeps them
+    /// in memory, for tests and previews).
+    @ObservationIgnored private let pinsDefaults: UserDefaults?
+    public nonisolated static let pinnedProjectsKey = "ycc.pinnedProjects"
+
+    /// The scope chips' project order: pinned projects first, in a fixed
+    /// order that never shuffles while triaging, then the rest most recently
+    /// active first. ⌘1…⌘9 and the chooser sheets follow the same order.
+    public var scopeChipProjects: [Ycc_V1_ProjectInfo] {
+        Self.chipOrder(projectsByRecency, pinned: pinnedProjects)
+    }
+
+    public func isPinned(_ project: String) -> Bool { pinnedProjects.contains(project) }
+
+    /// Pin `project` to the end of the pinned run, or unpin it.
+    public func togglePin(_ project: String) {
+        setPinned(Self.toggling(project, in: pinnedProjects))
+    }
+
+    private func setPinned(_ pins: [String]) {
+        guard pins != pinnedProjects else { return }
+        pinnedProjects = pins
+        pinsDefaults?.set(pins, forKey: Self.pinnedProjectsKey)
+    }
+
+    public nonisolated static func toggling(_ project: String, in pins: [String]) -> [String] {
+        pins.contains(project) ? pins.filter { $0 != project } : pins + [project]
+    }
+
+    /// `byRecency` with the registered `pinned` projects moved to the front
+    /// in pin order.
+    public nonisolated static func chipOrder(
+        _ byRecency: [Ycc_V1_ProjectInfo], pinned: [String]
+    ) -> [Ycc_V1_ProjectInfo] {
+        guard !pinned.isEmpty else { return byRecency }
+        let byName = Dictionary(byRecency.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
+        var pinnedSet: Set<String> = []
+        let front = pinned.compactMap { name -> Ycc_V1_ProjectInfo? in
+            guard pinnedSet.insert(name).inserted else { return nil }
+            return byName[name]
+        }
+        return front + byRecency.filter { !pinnedSet.contains($0.name) }
+    }
 
     /// The daemon-wide home feed pins follow-up-flagged rows in a "Follow up"
     /// section above the remaining "Recent" rows (a single untitled section
@@ -1277,6 +1350,12 @@ public final class SessionListModel {
                 projects[index] = renamed
             }
             if selectedProject == name { selectedProject = renamed.name }
+            // A pin follows its project to the new name, keeping its place.
+            if let index = pinnedProjects.firstIndex(of: name) {
+                var pins = pinnedProjects
+                pins[index] = renamed.name
+                setPinned(pins)
+            }
             await refresh()
             return true
         } catch YccError.unauthorized {

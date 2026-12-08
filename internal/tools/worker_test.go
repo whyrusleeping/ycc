@@ -164,6 +164,7 @@ func TestWritePoliciesRevisionsAndReceipts(t *testing.T) {
 		{"missing revision", `{"file_path":"existing.txt","content":"new","policy":"overwrite"}`, "requires expected_revision"},
 		{"invalid revision", `{"file_path":"existing.txt","content":"new","policy":"overwrite","expected_revision":"nope"}`, "requires expected_revision"},
 		{"stale revision", `{"file_path":"existing.txt","content":"new","policy":"overwrite","expected_revision":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}`, "revision conflict"},
+		{"placeholder revision", `{"file_path":"existing.txt","content":"new","policy":"overwrite","expected_revision":"` + strings.Repeat("0", 64) + `"}`, "all-zero placeholder"},
 		{"invalid policy", `{"file_path":"existing.txt","content":"new","policy":"replace"}`, "invalid arguments"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

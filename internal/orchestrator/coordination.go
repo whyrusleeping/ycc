@@ -26,7 +26,8 @@ func listSessions(d *Deps) *gollama.Tool {
 			"session notice, title, worktree, running jobs, exclusive leases, and the paths each has claimed with claim age, " +
 			"followed by the project notice board. With path, list the sessions that claim that file, including ended ones. " +
 			"A claim records an uncommitted write; it is evidence of past work, not a reservation or lock. While the " +
-			"project's session coordination is off, only sessions holding leases are listed.",
+			"project's session coordination is off, it lists only other sessions holding exclusive leases (path is " +
+			"not answered) and says so when there are none.",
 		Params: tools.Obj(map[string]any{
 			"path": tools.StrProp("optional file path (workspace-relative or absolute) whose claimants to list"),
 		}),
@@ -34,7 +35,7 @@ func listSessions(d *Deps) *gollama.Tool {
 			path, _ := tools.GetString(params, "path")
 			out, err := d.ListSessions(path)
 			if errors.Is(err, ErrCoordinationDisabled) {
-				return tools.OkResult("list_sessions: " + err.Error() + "; nothing to report."), nil
+				return tools.OkResult(coordinationOffListing(path)), nil
 			}
 			if err != nil {
 				return tools.ErrResult("list_sessions: %v", err), nil
@@ -42,6 +43,18 @@ func listSessions(d *Deps) *gollama.Tool {
 			return tools.OkResult(out), nil
 		},
 	}
+}
+
+// coordinationOffListing is list_sessions' informational answer while the
+// project's session coordination is off and there is nothing it may list: no
+// file claimants (path), or no other session holding an exclusive lease.
+func coordinationOffListing(path string) string {
+	if strings.TrimSpace(path) != "" {
+		return "Session coordination is off for this project, so list_sessions does not report who claims a file. " +
+			"This is not an error; there is nothing to list."
+	}
+	return "Session coordination is off for this project, and no other session holds an exclusive lease. " +
+		"This is not an error; there is nothing to list."
 }
 
 // coordinationTools returns the session-awareness tools for a coordinator or
@@ -126,7 +139,8 @@ const (
 	sessionNoticeDesc = "Without expires_in, set or replace this session's one-line session notice: what it is doing that " +
 		"others should know (e.g. \"deploying normalize-v2 to cubey; avoid restarts until about 05:30\"). Other sessions " +
 		"see it on this session's row in list_sessions and list_backlog until you replace it or clear it with empty text, " +
-		"commit finalizes a task, a work session calls finish, or this session ends."
+		"a commit succeeds, a work session calls finish, this session stays quiet for 2 hours with no running job or " +
+		"held lease, or this session ends."
 	noticeTextDesc = "the notice, one line: a session notice is at most 300 characters, a timed notice at most 500 " +
 		"(longer text is clipped); empty without expires_in clears this session's notice"
 )
@@ -303,13 +317,16 @@ func leaseTools(d *Deps) []*gollama.Tool {
 		{
 			Name: "acquire_lease",
 			Description: "Take this project's exclusive lease on a named target, such as a deploy target or a shared " +
-				"service (\"deploy-prod\", \"restart normalize-v2\"), before changing it. Fails at once, naming the holder, " +
-				"when another session holds it; there is no waiting, so do other work and look again later (the list_backlog " +
-				"footer shows held leases). " +
+				"service, before changing it. Name the target, not the action, concisely and the same way every time: " +
+				"\"<host>:<service>\" or \"<service>\" (\"cubey:normalize-v2\", \"web-dist\"), not \"restart normalize-v2\". " +
+				"Fails at once, naming the holder, when another session holds it; there is no waiting, so do other work and " +
+				"look again later (the list_backlog footer shows held leases). When other sessions hold leases whose names " +
+				"share a target word with yours, the result warns, naming them: if one is the same target, release yours " +
+				"and wait. " +
 				"Calling it again for a lease you hold renews it. With job_id it is also released when that background " +
 				"job exits, so it can outlive this turn. Otherwise it lasts until release_lease, ttl, or this session's end.",
 			Params: tools.Obj(map[string]any{
-				"name":   tools.StrProp("the target, one line of at most 80 characters (case-insensitive)"),
+				"name":   tools.StrProp("the target as <host>:<service> or <service>, one line of at most 80 characters (case-insensitive)"),
 				"reason": tools.StrProp("what you are doing to it (one line, at most 200 characters)"),
 				"ttl":    tools.StrProp("how long at most to hold it, as a duration such as 30m or 2h (1m to 24h)"),
 				"job_id": tools.StrProp("optional running background job of this session the lease ends with, e.g. job_3"),
@@ -331,8 +348,9 @@ func leaseTools(d *Deps) []*gollama.Tool {
 			},
 		},
 		{
-			Name:        "release_lease",
-			Description: "Release an exclusive lease this session holds, as soon as the work on its target is done.",
+			Name: "release_lease",
+			Description: "Release an exclusive lease this session holds, as soon as the work on its target is done. " +
+				"A lease that already ended (expired, or released with its job) needs no release; the result says so.",
 			Params: tools.Obj(map[string]any{
 				"name": tools.StrProp("the lease name"),
 			}, "name"),

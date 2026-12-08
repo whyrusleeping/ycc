@@ -2,13 +2,17 @@ import SwiftUI
 import YccKit
 
 /// One-tap scope switching for the home session list: "Recent" plus every
-/// registered project, most recently active first, each carrying the drawer's
-/// live-activity cues. Usage analytics showed the drawer was mostly used as a
+/// registered project — pinned ones first in a fixed order, then the rest
+/// most recently active first — each carrying the drawer's live-activity
+/// cues. Long-press a project chip to pin or unpin it, so the projects being
+/// triaged keep their place instead of shuffling by recency. Usage analytics showed the drawer was mostly used as a
 /// project switcher (open → pick → close), so the common switch lives here and
 /// the drawer keeps the rarer project management. Tapping the selected chip
 /// again toggles that scope between its latest sessions and its live ones.
 struct ScopeChipBar: View {
     let model: SessionListModel
+    /// Pin or unpin a project chip (its context menu).
+    var onTogglePin: ((String) -> Void)?
     /// Select the daemon-wide feed (`nil`) or a project; `position` is the
     /// chip's index (0 = Recent), recorded so analytics can tell whether the
     /// recency order puts the wanted project within reach.
@@ -18,7 +22,7 @@ struct ScopeChipBar: View {
     private static let recentID = ""
 
     var body: some View {
-        let projects = model.projectsByRecency
+        let projects = model.scopeChipProjects
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
@@ -31,13 +35,28 @@ struct ScopeChipBar: View {
                     ) { onSelect(nil, 0) }
                         .id(Self.recentID)
                     ForEach(Array(projects.enumerated()), id: \.element.name) { index, project in
+                        let pinned = model.isPinned(project.name)
                         ScopeChip(
                             title: project.name,
                             isSelected: model.selectedProject == project.name,
                             isLive: model.selectedProject == project.name && model.showsLiveOnly,
+                            isPinned: pinned,
                             activity: model.activity(forProject: project.name)
                         ) { onSelect(project.name, index + 1) }
                             .id(project.name)
+                            .contextMenu {
+                                if let onTogglePin {
+                                    Button {
+                                        onTogglePin(project.name)
+                                    } label: {
+                                        if pinned {
+                                            Label("Unpin chip", systemImage: "pin.slash")
+                                        } else {
+                                            Label("Pin chip", systemImage: "pin")
+                                        }
+                                    }
+                                }
+                            }
                     }
                 }
                 .padding(.horizontal, 16)
@@ -64,6 +83,8 @@ private struct ScopeChip: View {
     let isSelected: Bool
     /// The selected scope shows its live view (a second tap toggles it).
     var isLive = false
+    /// Pinned to the front of the bar: a small pin before the title.
+    var isPinned = false
     let activity: ProjectActivity
     let action: () -> Void
 
@@ -75,6 +96,12 @@ private struct ScopeChip: View {
                 if let systemImage {
                     Image(systemName: systemImage)
                         .font(.caption)
+                } else if isPinned {
+                    Image(systemName: "pin.fill")
+                        .font(.system(size: 9, weight: .semibold))
+                        .rotationEffect(.degrees(45))
+                        .opacity(isSelected ? 1 : 0.55)
+                        .accessibilityHidden(true)
                 }
                 Text(title)
                     .font(.subheadline.monospaced())
@@ -89,11 +116,14 @@ private struct ScopeChip: View {
             .background(shape.fill(isLive ? Theme.live : isSelected ? Color.primary : Color.clear))
             .overlay(shape.strokeBorder(isSelected ? Color.clear : Color(.separator), lineWidth: 1))
             .contentShape(shape)
+            // The pin menu lifts just the chip.
+            .contentShape(.contextMenuPreview, shape)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(accessibilityLabel)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
-        .accessibilityValue(isLive ? "live sessions" : "")
+        .accessibilityValue([isPinned ? "pinned" : "", isLive ? "live sessions" : ""]
+            .filter { !$0.isEmpty }.joined(separator: ", "))
         .accessibilityHint(isSelected ? (isLive ? "Shows the latest sessions" : "Shows only live sessions") : "")
     }
 

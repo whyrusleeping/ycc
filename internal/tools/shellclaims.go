@@ -21,10 +21,13 @@ import (
 // are claimed for the shell's scope — unless another scope already claims
 // them, since a concurrent session's writes can land in the same window.
 // Running shells are registered with the ownership service, so a command
-// knows which other scopes' shells, foreground or background, ran in its
-// worktree meanwhile; a changed path nobody definitely claims is then left
-// unattributed rather than claimed by whichever finishes first: it is in no
-// session's changeset unless a session names it in a commit. Attribution stays
+// knows which other scopes' shells ran in its worktree meanwhile: other
+// foreground commands, and background jobs that have changed the worktree
+// (a job that only reads, such as a remote ssh or a monitor, does not count
+// for a foreground command; a job counts every other shell when it exits). A
+// changed path nobody definitely claims is then left unattributed rather than
+// claimed by whichever finishes first: it is in no session's changeset unless
+// a session names it in a commit or review. Attribution stays
 // approximate (a concurrent hand edit can still be picked up), but codegen,
 // formatters, and `go mod tidy` output belong to the session that ran them
 // instead of whoever commits next.
@@ -69,9 +72,30 @@ func (w *Workspace) snapshotShell(command string, background bool) *shellSnapsho
 	if snap == nil {
 		// Outside a git worktree only the worktrees command targets are watched.
 		snap = &shellSnapshot{}
+	} else if snap.run != nil {
+		w.Ownership.ShellStarted(snap.run, w.startEntries(snap), snap.gen)
 	}
 	snap.heads = w.watchHeads(snap.top, gitDir, command)
 	return snap
+}
+
+// startEntries is snap's dirty set without shared bookkeeping paths (never
+// claimed, so they say nothing about a shell's writes), or nil when the dirty
+// set is unknown.
+func (w *Workspace) startEntries(snap *shellSnapshot) map[string]fileStamp {
+	if !snap.dirty {
+		return nil
+	}
+	if w.SharedBookkeeping == nil {
+		return snap.entries
+	}
+	entries := make(map[string]fileStamp, len(snap.entries))
+	for rel, stamp := range snap.entries {
+		if !w.SharedBookkeeping(filepath.Join(snap.top, filepath.FromSlash(rel))) {
+			entries[rel] = stamp
+		}
+	}
+	return entries
 }
 
 // snapshotDirty captures the worktree's dirty set and returns its git
@@ -160,8 +184,9 @@ func (w *Workspace) claimShellChanges(before *shellSnapshot) string {
 
 // claimDirtyChanges is claimShellChanges' attribution of the dirty set. It
 // returns the overlaps to notify and the paths left unattributed. overlap names
-// the other scopes whose shells, foreground or background, ran in the worktree
-// while the command did. Only ordinary (definite) claims decide a path:
+// the other scopes whose shells ran in the worktree while the command did (for
+// a foreground command, background jobs only once they changed the worktree;
+// see workspacelease.Service.EndShell). Only ordinary (definite) claims decide a path:
 //   - with none from another scope, the path is claimed for this scope when no
 //     other scope's shell ran or this scope already claims it definitely, and
 //     otherwise left unattributed;
@@ -252,8 +277,9 @@ func (w *Workspace) dirtyNotices(overlaps []workspacelease.Overlap, unattributed
 		}
 		note := fmt.Sprintf("[shell attribution] Shells of other sessions ran in this worktree while this command did (%s), so these "+
 			"changed paths may be either session's work and are left unattributed (%d): %s. They are in no session's changeset and "+
-			"block no commit; if one is this session's work, name it in the commit tool's paths. A later file-tool write, or a "+
-			"shell write while no other session's shell runs, attributes a path to its writer.",
+			"block no commit; if one is this session's work, name it in the commit tool's paths (and in spawn_reviewers or re_review "+
+			"paths to review it). A later file-tool write, or a shell write while no other session's shell runs, attributes "+
+			"a path to its writer.",
 			strings.Join(others, ", "), len(unattributed), boundedPaths(unattributed, 20))
 		notices = strings.TrimPrefix(notices+"\n"+note, "\n")
 	}
@@ -288,8 +314,10 @@ func (w *Workspace) recoveredShell() *shellSnapshot {
 	if err != nil {
 		return nil
 	}
-	return &shellSnapshot{top: strings.TrimSpace(string(out)), key: key,
-		run: w.Ownership.BeginShell(key, w.MutationToken, true)}
+	run := w.Ownership.BeginShell(key, w.MutationToken, true)
+	// Its starting state is unknown, so it counts as a writer.
+	w.Ownership.ShellStarted(run, nil, 0)
+	return &shellSnapshot{top: strings.TrimSpace(string(out)), key: key, run: run}
 }
 
 // boundedPaths joins at most limit paths, noting how many more there are.

@@ -8,8 +8,9 @@ import YccProto
 /// choice stays explicit — but a likely project comes preselected, so the
 /// common case is a single tap on the action button.
 ///
-/// Projects are listed most recently active first (the scope chips' order),
-/// each with its branch, sync badge, last-activity age, and activity counts.
+/// Projects are listed in the scope chips' order (pinned, then most recently
+/// active first), each with its branch, sync badge, last-activity age, and
+/// activity counts.
 /// The order is snapshotted when the sheet opens so a background refresh can't
 /// reorder rows under the user's thumb.
 struct ProjectChoiceSheet: View {
@@ -45,7 +46,7 @@ struct ProjectChoiceSheet: View {
         self.actionPrefix = actionPrefix
         self.flow = flow
         self.onChoose = onChoose
-        let projects = model.projectsByRecency
+        let projects = model.scopeChipProjects
         _projects = State(initialValue: projects)
         let initial = projects.first(where: { $0.name == preferred }) ?? projects.first
         _selection = State(initialValue: initial?.name ?? "")

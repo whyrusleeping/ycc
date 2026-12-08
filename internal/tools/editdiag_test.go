@@ -84,17 +84,38 @@ func TestEditHintNoSimilarText(t *testing.T) {
 	}
 }
 
-// A no-op edit (old_string == new_string) is rejected instead of reporting a
-// misleading success.
-func TestEditIdenticalStringsRejected(t *testing.T) {
+// An edit whose old_string and new_string are equal succeeds without writing
+// when old_string matches once (the file already reads as requested), and
+// fails like any Edit when it is missing or ambiguous.
+func TestEditIdenticalStrings(t *testing.T) {
 	root := t.TempDir()
-	reg := workerReg(root)
-	dispatch(t, reg, "Write", `{"file_path":"a.txt","content":"hello world"}`)
+	var writes []string
+	reg := New()
+	reg.Add(Worker(&Workspace{Root: root, OnWrite: func(path string) string { writes = append(writes, path); return "" }})...)
+	dispatch(t, reg, "Write", `{"file_path":"a.txt","content":"hello world\nbye bye\n"}`)
+	path := filepath.Join(root, "a.txt")
+	before, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writes = nil
 
-	res := dispatch(t, reg, "Edit",
-		`{"file_path":"a.txt","old_string":"hello","new_string":"hello"}`)
-	if !res.IsError || !strings.Contains(res.Content, "identical") {
-		t.Fatalf("expected identical-strings rejection, got %q (err=%v)", res.Content, res.IsError)
+	res := dispatch(t, reg, "Edit", `{"file_path":"a.txt","old_string":"hello","new_string":"hello"}`)
+	if res.IsError || !strings.Contains(res.Content, "no change") || !strings.Contains(res.Content, "already contains") {
+		t.Fatalf("identical unique edit = %q (err=%v), want a no-op success", res.Content, res.IsError)
+	}
+	for args, want := range map[string]string{
+		`{"file_path":"a.txt","old_string":"howdy","new_string":"howdy"}`: "not found",
+		`{"file_path":"a.txt","old_string":"bye","new_string":"bye"}`:     "not unique",
+		`{"file_path":"b.txt","old_string":"x","new_string":"x"}`:         "no such file",
+	} {
+		if res := dispatch(t, reg, "Edit", args); !res.IsError || !strings.Contains(res.Content, want) {
+			t.Fatalf("identical edit %s = %q (err=%v), want %q error", args, res.Content, res.IsError, want)
+		}
+	}
+	after, err := os.Stat(path)
+	if err != nil || !after.ModTime().Equal(before.ModTime()) || len(writes) != 0 {
+		t.Fatalf("identical edits touched the file: mtime %v -> %v, OnWrite %v (err=%v)", before.ModTime(), after.ModTime(), writes, err)
 	}
 }
 

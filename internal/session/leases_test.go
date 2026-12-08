@@ -279,3 +279,107 @@ func TestLeaseHoldersListedWithCoordinationOff(t *testing.T) {
 		t.Fatalf("list_sessions without other lease holders: %v", err)
 	}
 }
+
+// Lease names are compared by target words: punctuation and action-verb
+// variants of one target overlap, unrelated targets do not.
+func TestLeaseTokensMatchTargetVariants(t *testing.T) {
+	overlap := func(a, b string) bool {
+		want := leaseTokens(a)
+		for w := range leaseTokens(b) {
+			if want[w] {
+				return true
+			}
+		}
+		return false
+	}
+	for _, tc := range []struct {
+		a, b string
+		want bool
+	}{
+		{"web-dist", "web dist", true},
+		{"cubey normalize-v2", "restart normalize-v2", true},
+		{"deploy-jam", "deploy jam.why.earth", true},
+		{"cubey-normalize-v2", "normalize-v2", true},
+		{"wheeler-meme-app", "cloverleaf meme-app", true},
+		{"cubey:normalize_v2", "Restart NORMALIZE/v2", true},
+		{"web-dist", "ios-build", false},
+		{"restart normalize-v2", "deploy dedupe-v2", false},
+		{"deploy-prod", "restart staging", false},
+		{"gpu", "deploy-cubey", false},
+		{"run tests", "test db", false},
+		{"deploy jam.why.earth", "sync docs", false},
+	} {
+		if got := overlap(tc.a, tc.b); got != tc.want {
+			t.Errorf("overlap(%q, %q) = %v (tokens %v, %v), want %v", tc.a, tc.b, got, leaseTokens(tc.a), leaseTokens(tc.b), tc.want)
+		}
+	}
+}
+
+// acquire_lease warns, naming the lease, holder, reason and expiry, when
+// another session holds a lease on what may be the same target under another
+// name, and stays quiet for unrelated names and the session's own leases.
+// release_lease of a lease that already ended is not an error.
+func TestLeaseOverlapWarningAndIdempotentRelease(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	ws := t.TempDir()
+	sessionGitAt(t, ws, "init", "-q")
+	sessionGitAt(t, ws, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "init")
+	stub, _ := writeStub(t, ws)
+	m := NewManager(stubRegistry(t, stub.URL), ws)
+	m.SetProjects(project.NewMemory())
+	if _, err := m.AddProject(ws, "proj"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(m.ReclaimAll)
+	start := func() *Session {
+		s, err := m.Start(Config{Project: "proj", Mode: "chat", Prompt: "hello"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitIdleCount(t, s, 1)
+		return s
+	}
+	a, b := start(), start()
+	if out, err := a.leases.Acquire("cubey normalize-v2", "rolling out the dedupe fix", time.Hour, ""); err != nil || strings.Contains(out, "WARNING") {
+		t.Fatalf("first acquire = %q, %v", out, err)
+	}
+	out, err := b.leases.Acquire("restart normalize-v2", "restarting after config change", time.Hour, "")
+	if err != nil || !strings.HasPrefix(out, "WARNING") || !strings.Contains(out, `lease "cubey normalize-v2": session `+a.ID) ||
+		!strings.Contains(out, `"rolling out the dedupe fix"`) || !strings.Contains(out, "expiring") ||
+		!strings.Contains(out, `release_lease("restart normalize-v2")`) || !strings.Contains(out, `Acquired lease "restart normalize-v2"`) {
+		t.Fatalf("overlapping acquire = %q, %v", out, err)
+	}
+	for _, name := range []string{"web-dist", "deploy dedupe-v2"} {
+		if out, err := b.leases.Acquire(name, "unrelated", time.Hour, ""); err != nil || strings.Contains(out, "WARNING") {
+			t.Fatalf("acquire %q = %q, %v", name, out, err)
+		}
+	}
+	// A's own lease does not warn, B's overlapping one does.
+	out, err = a.leases.Acquire("cubey-normalize-v2", "same rollout", time.Hour, "")
+	if err != nil || !strings.Contains(out, `lease "restart normalize-v2"`) || strings.Contains(out, `lease "cubey normalize-v2"`) {
+		t.Fatalf("acquire beside own lease = %q, %v", out, err)
+	}
+	if out, err := b.leases.Acquire("web dist", "second name", time.Hour, ""); err != nil || strings.Contains(out, "WARNING") {
+		t.Fatalf("acquire of a variant of b's own lease = %q, %v", out, err)
+	}
+
+	// Releasing twice, an expired lease, or one never held is not an error.
+	if out, err := b.leases.Release("web-dist"); err != nil || out != `Released lease "web-dist".` {
+		t.Fatalf("release = %q, %v", out, err)
+	}
+	if out, err := b.leases.Release("Web-Dist"); err != nil || !strings.Contains(out, "already released (released)") || !strings.Contains(out, "Nothing to release") {
+		t.Fatalf("second release = %q, %v", out, err)
+	}
+	if _, _, err := m.acquireLease(b, ws, "gpu", "benchmark", time.Minute, "", time.Now().Add(-2*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := b.leases.Release("gpu"); err != nil || !strings.Contains(out, "already released (expired)") {
+		t.Fatalf("release of an expired lease = %q, %v", out, err)
+	}
+	if out, err := b.leases.Release("never-held"); err != nil || !strings.Contains(out, "is not held") || !strings.Contains(out, "never acquired") {
+		t.Fatalf("release of a lease never held = %q, %v", out, err)
+	}
+	if _, err := b.leases.Release("cubey normalize-v2"); err == nil || !strings.Contains(err.Error(), "not this session") {
+		t.Fatalf("release of another session's lease err = %v", err)
+	}
+}

@@ -40,6 +40,18 @@ public final class UsageAnalytics: @unchecked Sendable {
     private var catalog: [Ycc_V1_UiCatalogEntry] = []
     private var catalogPending = true
     private var foreground = false
+    /// The app is in the background (set by ``enterBackground()``, cleared by
+    /// ``enterForeground(attrs:)``). Unlike `!foreground` this is false at
+    /// launch, so a failure before the first `.active` still counts.
+    private var backgrounded = false
+    /// Bumped on every move to the background. A request records the epoch it
+    /// started in, so one that fails after the app was suspended under it
+    /// (the system tears the connection down) is not blamed on the user's
+    /// foreground session.
+    private var backgroundEpoch: UInt64 = 0
+    /// The last coalesced action (``action(_:via:attrs:coalescingWithin:)``)
+    /// and when it was last pressed, for collapsing held-key repeats.
+    private var lastCoalesced: (key: String, at: TimeInterval)?
     private var timer: Task<Void, Never>?
     private var flushing = false
     private var flows: [String: Bool] = [:] // open flow -> submitted
@@ -101,6 +113,7 @@ public final class UsageAnalytics: @unchecked Sendable {
         lock.lock()
         guard !foreground else { lock.unlock(); return }
         foreground = true
+        backgrounded = false
         visitID = UsageAnalytics.newVisitID()
         catalogPending = true
         appendLocked(kind: "visit", name: "start", attrs: attrs)
@@ -119,6 +132,9 @@ public final class UsageAnalytics: @unchecked Sendable {
                 closeCurrentLocked()
                 foreground = false
             }
+            backgrounded = true
+            backgroundEpoch &+= 1
+            lastCoalesced = nil
             timer?.cancel()
             timer = nil
         }
@@ -228,6 +244,33 @@ public final class UsageAnalytics: @unchecked Sendable {
         flushIfFull()
     }
 
+    /// Held-key auto-repeats arrive several times a second; presses of the
+    /// same action closer together than this count once.
+    public static let repeatWindow: TimeInterval = 0.5
+
+    /// An action that can fire in rapid repeats (a held hardware key): a
+    /// press of the same action, view and attrs within `window` of the
+    /// previous one is dropped. The window slides with each press, so a key
+    /// held for seconds records one event; a fresh press after a pause
+    /// records again.
+    public func action(
+        _ name: String, via: Via = .tap, attrs: [String: String] = [:],
+        coalescingWithin window: TimeInterval
+    ) {
+        lock.lock()
+        let view = overlays.last ?? screen
+        let key = ([name, view, via.rawValue] + attrs.sorted(by: { $0.key < $1.key }).map { "\($0.key)=\($0.value)" })
+            .joined(separator: "\u{1F}")
+        let now = uptime()
+        let repeated = lastCoalesced.map { $0.key == key && now - $0.at < window } ?? false
+        lastCoalesced = (key, now)
+        if !repeated {
+            appendLocked(kind: "action", name: name, view: view, via: via.rawValue, attrs: attrs)
+        }
+        lock.unlock()
+        if !repeated { flushIfFull() }
+    }
+
     /// A user-visible failure of operation `name` with a short code.
     public func error(_ name: String, code: String) {
         lock.lock()
@@ -236,11 +279,30 @@ public final class UsageAnalytics: @unchecked Sendable {
         flushIfFull()
     }
 
+    /// The background epoch now; a transport interceptor stamps each request
+    /// with it (see ``rpcFailed(procedure:code:startedIn:)``).
+    var requestEpoch: UInt64 {
+        lock.withLock { backgroundEpoch }
+    }
+
+    /// Whether the app is in the background (tests, diagnostics).
+    public var isBackgrounded: Bool {
+        lock.withLock { backgrounded }
+    }
+
     /// A failed unary RPC, from the transport layer. Cancellations are the
     /// client's own doing and are ignored, as are the analytics RPC's own
     /// failures (which would otherwise feed themselves).
-    func rpcFailed(procedure path: String, code: String) {
+    ///
+    /// So is a failure while the app is in the background, or of a request
+    /// that started before the app last went there (`startedIn` is its
+    /// ``requestEpoch``): the system suspends the app and drops its
+    /// connections, so those are lifecycle noise the user never saw, and
+    /// counting them buried the real foreground failures in the error table.
+    func rpcFailed(procedure path: String, code: String, startedIn epoch: UInt64? = nil) {
         guard code != "ok", code != "canceled", !path.hasSuffix("/RecordUiEvents") else { return }
+        let background = lock.withLock { backgrounded || (epoch.map { $0 != backgroundEpoch } ?? false) }
+        guard !background else { return }
         let method = path.split(separator: "/").last.map(String.init) ?? path
         error("rpc.\(method)", code: code)
     }

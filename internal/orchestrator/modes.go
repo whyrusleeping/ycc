@@ -205,7 +205,7 @@ func assemble(base string, unattended bool, root string, editing bool) string {
 	if editing {
 		hint += " " + editHint
 	}
-	s := base + "\n\n" + hint + "\n" + batchHint + "\n" + workspaceNote(root)
+	s := projectDocRefs(base, root) + "\n\n" + hint + "\n" + batchHint + "\n" + workspaceNote(root)
 	if unattended {
 		s += "\n\n" + unattendedGuidance
 	}
@@ -261,7 +261,7 @@ func createTask(d *Deps) *gollama.Tool {
 	return &gollama.Tool{
 		Name: "create_task",
 		Description: "Create a backlog task; returns its id. Unaccepted ideas must be proposed: only user " +
-			"acceptance promotes them to work. Follow the backlog-task rules in docs/design/doc-style.md if present.",
+			"acceptance promotes them to work." + backlogRulesNote(d.Workspace, "Follow the backlog-task rules in "+docStyleFile+"."),
 		Params: tools.Obj(map[string]any{
 			"title":       tools.StrProp("short title"),
 			"description": tools.StrProp("markdown description and acceptance criteria"),

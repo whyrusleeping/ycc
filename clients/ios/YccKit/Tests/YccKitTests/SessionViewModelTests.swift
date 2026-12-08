@@ -1730,3 +1730,88 @@ final class SessionViewModelTests: XCTestCase {
         vm.stop()
     }
 }
+
+// MARK: - Background suspension
+
+extension SessionViewModelTests {
+    func testBackgroundSuspendStopsLiveStreamAndActiveReconnectResumes() async {
+        let source = ScriptedFailureSource(view: failureView())
+        let vm = SessionViewModel(source: source, sessionID: "bg-live", mode: .live,
+                                  backoff: .init(initial: 1_000_000, maximum: 1_000_000), publishInterval: 0)
+        vm.start()
+        await waitUntil { source.isHoldingOpen && vm.state == .streaming }
+        XCTAssertEqual(source.snapshots, 1)
+
+        vm.suspendForBackground()
+        XCTAssertTrue(vm.isSuspendedForBackground)
+        XCTAssertEqual(vm.state, .idle, "a suspended stream does not claim to stream")
+        XCTAssertEqual(vm.durableRows.map(\.id), ["seq-2"], "the transcript stays for the return")
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertEqual(source.snapshots, 1)
+        XCTAssertEqual(source.fromSeqs.count, 1, "nothing re-subscribes in the background")
+        vm.suspendForBackground() // idempotent: nothing is running
+
+        vm.reconnect()
+        XCTAssertFalse(vm.isSuspendedForBackground)
+        await waitUntil { source.fromSeqs.count == 2 && vm.state == .streaming }
+        XCTAssertEqual(vm.state, .streaming)
+        XCTAssertEqual(source.snapshots, 2)
+        XCTAssertEqual(source.fromSeqs, [3, 3])
+        vm.stop()
+    }
+
+    func testBackgroundSuspendStopsRetryingFailingSnapshots() async {
+        let source = ScriptedFailureSource(view: failureView())
+        let unavailable = YccClient.mapSessionTransport(
+            ConnectError(code: .unavailable, message: "network down"))
+        source.snapshotErrors = Array(repeating: unavailable, count: 10_000)
+        let vm = SessionViewModel(source: source, sessionID: "bg-retry", mode: .live,
+                                  backoff: .init(initial: 1_000_000, maximum: 1_000_000), publishInterval: 0)
+        vm.start()
+        await waitUntil { source.snapshots >= 3 }
+        vm.suspendForBackground()
+        let attempts = source.snapshots
+        try? await Task.sleep(nanoseconds: 60_000_000)
+        XCTAssertLessThanOrEqual(source.snapshots, attempts + 1,
+                                 "the backoff loop stops instead of retrying GetSessionView in the background")
+
+        source.snapshotErrors = []
+        vm.reconnect()
+        await waitUntil { source.isHoldingOpen && vm.state == .streaming }
+        XCTAssertEqual(vm.state, .streaming)
+        XCTAssertEqual(vm.durableRows.map(\.id), ["seq-2"])
+        vm.stop()
+    }
+
+    func testBackgroundSuspendResumesInterruptedPersistedLoad() async {
+        let source = ScriptedFailureSource(view: failureView())
+        let unavailable = YccClient.mapSessionTransport(
+            ConnectError(code: .unavailable, message: "network down"))
+        source.snapshotErrors = Array(repeating: unavailable, count: 10_000)
+        let vm = SessionViewModel(source: source, sessionID: "bg-persisted", mode: .persisted,
+                                  backoff: .init(initial: 1_000_000, maximum: 1_000_000), publishInterval: 0)
+        vm.start()
+        await waitUntil { source.snapshots >= 2 }
+        vm.suspendForBackground()
+        let attempts = source.snapshots
+        try? await Task.sleep(nanoseconds: 60_000_000)
+        XCTAssertLessThanOrEqual(source.snapshots, attempts + 1)
+
+        source.snapshotErrors = []
+        vm.reconnect()
+        await waitUntil { vm.state == .finished }
+        XCTAssertEqual(vm.state, .finished)
+        XCTAssertEqual(vm.durableRows.map(\.id), ["seq-2"])
+        XCTAssertTrue(source.fromSeqs.isEmpty, "a persisted session never subscribes")
+
+        // A finished persisted transcript has nothing to suspend, and the
+        // next foregrounding fetches nothing.
+        let loads = source.snapshots
+        vm.suspendForBackground()
+        XCTAssertFalse(vm.isSuspendedForBackground)
+        vm.reconnect()
+        try? await Task.sleep(nanoseconds: 20_000_000)
+        XCTAssertEqual(source.snapshots, loads)
+        vm.stop()
+    }
+}

@@ -925,9 +925,24 @@ struct BacklogView: View {
                 }
             }
         } label: {
-            Label(
-                model.selectedProject.isEmpty ? "Choose project" : model.selectedProject,
-                systemImage: "line.3.horizontal.decrease.circle")
+            // The project by name, not an icon-only Label (toolbars drop a
+            // Label's title): home opens Backlog straight in a likely
+            // project, so which one must show, one tap from switching.
+            HStack(spacing: 4) {
+                Image(systemName: "folder")
+                    .font(.caption)
+                Text(model.selectedProject.isEmpty ? "Choose project" : model.selectedProject)
+                    .font(.subheadline.monospaced().weight(.semibold))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .frame(maxWidth: 160)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Project")
+            .accessibilityValue(model.selectedProject.isEmpty ? "None chosen" : model.selectedProject)
         }
         .onChange(of: model.selectedProject) { _, _ in
             Task { await model.refresh() }

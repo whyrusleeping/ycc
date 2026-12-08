@@ -6,11 +6,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/whyrusleeping/gollama"
 	"github.com/whyrusleeping/ycc/internal/docs"
+	"github.com/whyrusleeping/ycc/internal/engine"
 	"github.com/whyrusleeping/ycc/internal/event"
 	"github.com/whyrusleeping/ycc/internal/git"
 	"github.com/whyrusleeping/ycc/internal/jobs"
@@ -147,15 +149,21 @@ func TestTwoSessionsShareAWorktreeAndCommitIndependently(t *testing.T) {
 	if res := doA("Edit", `{"file_path":"a.go","old_string":"package a","new_string":"package a // edited"}`); res.IsError {
 		t.Fatalf("A edit after B's commit: %s", res.Content)
 	}
-	if res := commit(commitA, "0001", "session A work"); res.IsError {
+	res = commit(commitA, "0001", "session A work")
+	if res.IsError {
 		t.Fatalf("A commit after B moved HEAD: %s", res.Content)
 	}
 	got := gitRun(t, ws, "show", "--name-only", "--format=", "HEAD")
 	if !strings.Contains(got, "a.go") || !strings.Contains(got, "a2.go") || strings.Contains(got, "b.go") || strings.Contains(got, "shared.go") {
 		t.Fatalf("A's commit holds the wrong files:\n%s", got)
 	}
-	if status := gitRun(t, ws, "status", "--porcelain"); strings.TrimSpace(status) != "" {
-		t.Fatalf("worktree not clean after both commits:\n%s", status)
+	// memory.md holds only unrecorded notes neither session wrote: no commit
+	// sweeps it in, and it stays in the worktree.
+	if status := gitRun(t, ws, "status", "--porcelain"); strings.TrimSpace(status) != "?? memory.md" {
+		t.Fatalf("worktree after both commits:\n%s", status)
+	}
+	if !strings.Contains(res.Content, "memory.md") || !strings.Contains(res.Content, "did not make") {
+		t.Fatalf("A's commit result does not name the left-out memory.md:\n%s", res.Content)
 	}
 	if data, _ := os.ReadFile(filepath.Join(ws, "a.go")); !strings.Contains(string(data), "edited") {
 		t.Fatalf("a.go = %q", data)
@@ -519,13 +527,13 @@ func TestUnattributedPathRetiresWhenReverted(t *testing.T) {
 	}
 }
 
-// A short foreground write while another session's background job runs is
-// not claimed by the command's session: it is left out of that session's
-// default commit, and the session commits it by naming it, unrefused, while
-// the job still runs.
-func TestShortShellWriteDuringAnotherSessionsJobIsCommittedByName(t *testing.T) {
+// A short foreground write while another session's background job runs that
+// has already changed the worktree is not claimed by the command's session:
+// it is left out of that session's changeset, and the session commits it by
+// naming it, unrefused, while the job still runs.
+func TestShortShellWriteDuringAnotherSessionsWritingJobIsCommittedByName(t *testing.T) {
 	ws, ownership, open := claimLifecycleFixture(t)
-	_, a := open("s_a")
+	dA, a := open("s_a")
 	repo, err := git.Open(ws)
 	if err != nil {
 		t.Fatal(err)
@@ -538,23 +546,24 @@ func TestShortShellWriteDuringAnotherSessionsJobIsCommittedByName(t *testing.T) 
 	started, stop := filepath.Join(ws, ".git", "job-started"), filepath.Join(ws, ".git", "job-stop")
 	defer os.WriteFile(stop, nil, 0o644)
 	if got := regB.Dispatch(context.Background(), gollama.ToolCall{Function: gollama.ToolCallFunction{Name: "Bash",
-		Arguments: `{"command":"touch .git/job-started; while test ! -f .git/job-stop; do sleep 0.02; done","run_in_background":true}`}}); got.IsError {
+		Arguments: `{"command":"echo job > job.txt; touch .git/job-started; while test ! -f .git/job-stop; do sleep 0.02; done","run_in_background":true}`}}); got.IsError {
 		t.Fatalf("B background Bash: %s", got.Content)
 	}
 	waitFor(t, func() bool { _, err := os.Stat(started); return err == nil })
-	if got := a("Bash", `{"command":"echo a > a.txt"}`); got.IsError || !strings.Contains(got.Content, "left unattributed (1): a.txt") {
+	if got := a("Bash", `{"command":"echo a > a.txt"}`); got.IsError || !strings.Contains(got.Content, "left unattributed (1): a.txt") ||
+		!strings.Contains(got.Content, "s_b (background job)") {
 		t.Fatalf("A Bash: %s", got.Content)
 	}
 	if claims := ownership.ClaimDetails(ws)["a.txt"]; len(claims) != 0 {
 		t.Fatalf("a.txt claims = %+v", claims)
 	}
-	if got := a("commit", `{"message":"A work"}`); !got.IsError {
-		t.Fatalf("A's default commit took the unattributed file: %s", got.Content)
+	if changes, err := dA.sessionChangeset(); err != nil || slices.Contains(changes.Paths, "a.txt") || !slices.Contains(changes.Unattributed, "a.txt") {
+		t.Fatalf("A's changeset: %+v, %v", changes, err)
 	}
 	if got := a("commit", `{"message":"A work","paths":["a.txt"]}`); got.IsError {
 		t.Fatalf("A's commit naming a.txt while B's job runs: %s", got.Content)
 	}
-	if got := gitRun(t, ws, "show", "--name-only", "--format=", "HEAD"); strings.TrimSpace(got) != "a.txt" {
+	if got := gitRun(t, ws, "show", "--name-only", "--format=", "HEAD"); !strings.Contains(got, "a.txt") {
 		t.Fatalf("A committed %q", got)
 	}
 }
@@ -620,5 +629,122 @@ func TestBaselineDirtyUnattributedPathIsListed(t *testing.T) {
 	}
 	if got := call("commit", `{"message":"A work","paths":["already-dirty.txt"]}`); got.IsError {
 		t.Fatalf("commit naming the path: %s", got.Content)
+	}
+}
+
+// A session's foreground shell writes and deletions while another session runs
+// a background job that changes nothing are the writing session's: in its
+// changeset, not unattributed. Writes during a genuinely concurrent foreground
+// shell of another session are unattributed and so out of the review
+// snapshot until the coordinator names them in spawn_reviewers' paths, which
+// re_review keeps until given other paths.
+func TestShellWritesBesideAJobAreAttributedAndUnattributedOnesCanBeReviewed(t *testing.T) {
+	ws := t.TempDir()
+	if _, err := git.Open(ws); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"old.go", "legacy.go"} {
+		if err := os.WriteFile(filepath.Join(ws, name), []byte("package old\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gitRun(t, ws, "add", "-A")
+	gitRun(t, ws, "commit", "-m", "seed")
+	store := docs.NewStore(ws)
+	if _, err := store.Create("A's task", "## Acceptance\n- done\n", 1, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	ownership := workspacelease.NewService()
+	reviewer := &scripted{resp: []*gollama.ResponseMessageGenerate{
+		call("submit_review", `{"verdict":"accept","summary":"ok"}`),
+		call("submit_review", `{"verdict":"accept","summary":"ok"}`),
+		call("submit_review", `{"verdict":"accept","summary":"ok"}`),
+	}}
+	type session struct {
+		d    *Deps
+		call func(string, string) *gollama.ToolResult
+	}
+	open := func(id string) session {
+		repo, err := git.Open(ws)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d := finalizationDeps(ws, repo, repo.OpenBaseline(), store, &captureRec{})
+		d.Asker = noopAsker{}
+		d.Ownership = ownership
+		d.CoordinatorToken = ownership.NewScopedToken(id, id)
+		d.Jobs = jobs.NewRegistry()
+		t.Cleanup(func() { _ = d.Jobs.KillAll() })
+		d.ReviewTier = func(string) ReviewPlan {
+			return ReviewPlan{Tier: "standard", Specs: []AgentSpec{{Name: "review", Model: "m",
+				NewClient: func(string) engine.Turner { return reviewer }}}}
+		}
+		reg, _ := BuildMode("chat", d, false)
+		return session{d, func(name, args string) *gollama.ToolResult {
+			return reg.Dispatch(context.Background(), gollama.ToolCall{Function: gollama.ToolCallFunction{Name: name, Arguments: args}})
+		}}
+	}
+	a, b := open("s_a"), open("s_b")
+
+	// B's background job only waits (a remote ssh or a monitor).
+	if got := b.call("Bash", `{"command":"touch .git/job-started; while test ! -f .git/job-stop; do sleep 0.02; done","run_in_background":true}`); got.IsError {
+		t.Fatalf("B background Bash: %s", got.Content)
+	}
+	defer os.WriteFile(filepath.Join(ws, ".git", "job-stop"), nil, 0o644)
+	waitFor(t, func() bool { _, err := os.Stat(filepath.Join(ws, ".git", "job-started")); return err == nil })
+	if got := a.call("Bash", `{"command":"echo a > a.go; rm old.go"}`); got.IsError || strings.Contains(got.Content, "[shell attribution]") {
+		t.Fatalf("A foreground Bash beside B's job: %s", got.Content)
+	}
+	changes, err := a.d.changeset("0001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(changes.Paths, "a.go") || !slices.Contains(changes.Paths, "old.go") || len(changes.Unattributed) != 0 {
+		t.Fatalf("A's changeset beside a non-writing job: paths=%v unattributed=%v", changes.Paths, changes.Unattributed)
+	}
+
+	// A and B foreground shells overlap: A's write and deletion are unattributed.
+	results := make(chan *gollama.ToolResult, 2)
+	go func() {
+		results <- b.call("Bash", `{"command":"touch .git/b-running; while test ! -f .git/a-done; do sleep 0.02; done"}`)
+	}()
+	waitFor(t, func() bool { _, err := os.Stat(filepath.Join(ws, ".git", "b-running")); return err == nil })
+	go func() {
+		results <- a.call("Bash", `{"command":"echo gen > gen.go; rm legacy.go; touch .git/a-done"}`)
+	}()
+	for range 2 {
+		if got := <-results; got.IsError {
+			t.Fatalf("overlapping Bash: %s", got.Content)
+		}
+	}
+	if changes, err = a.d.changeset("0001"); err != nil || strings.Join(changes.Unattributed, ",") != "gen.go,legacy.go" {
+		t.Fatalf("A's changeset after the overlap: %+v, %v", changes, err)
+	}
+
+	ctx := context.Background()
+	reviewed := func() []string {
+		a.d.mu.Lock()
+		defer a.d.mu.Unlock()
+		return a.d.reviewers[0].evidence.Paths
+	}
+	res, _ := spawnReviewers(a.d).Call(ctx, map[string]any{"task_id": "0001"})
+	if res.IsError || slices.Contains(reviewed(), "gen.go") || slices.Contains(reviewed(), "legacy.go") {
+		t.Fatalf("default review snapshot %v: %s", reviewed(), res.Content)
+	}
+	res, _ = spawnReviewers(a.d).Call(ctx, map[string]any{"task_id": "0001", "paths": []any{"gen.go", "legacy.go"}})
+	if res.IsError || !slices.Contains(reviewed(), "gen.go") || !slices.Contains(reviewed(), "legacy.go") ||
+		!strings.Contains(res.Content, "Named in paths and reviewed whole (2): gen.go, legacy.go") {
+		t.Fatalf("review snapshot naming the unattributed paths %v: %s", reviewed(), res.Content)
+	}
+	if !strings.Contains(reviewer.messages[0].Content+reviewer.messages[len(reviewer.messages)-1].Content, "gen.go") {
+		t.Fatalf("the reviewer was not shown gen.go")
+	}
+	res, _ = reReview(a.d).Call(ctx, map[string]any{"task_id": "0001"})
+	if res.IsError || !slices.Contains(reviewed(), "gen.go") || !strings.Contains(res.Content, "Named in paths") {
+		t.Fatalf("re_review dropped the named paths %v: %s", reviewed(), res.Content)
+	}
+	res, _ = reReview(a.d).Call(ctx, map[string]any{"task_id": "0001", "paths": []any{}})
+	if res.IsError || slices.Contains(reviewed(), "gen.go") || strings.Contains(res.Content, "Named in paths") {
+		t.Fatalf("re_review with paths [] kept them %v: %s", reviewed(), res.Content)
 	}
 }

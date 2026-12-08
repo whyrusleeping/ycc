@@ -257,18 +257,81 @@ func TestShellRunsReportConcurrentScopes(t *testing.T) {
 	}
 }
 
-// A background job overlaps a short foreground command like any other shell,
-// from either side, and is reported as a job.
-func TestBackgroundJobsOverlapShortCommands(t *testing.T) {
-	s := NewService()
-	job := s.BeginShell("/w", s.NewScopedToken("s_job", "test"), true)
-	short := s.BeginShell("/w", s.NewScopedToken("s_short", "test"), false)
-	if got := s.EndShell(short); !reflect.DeepEqual(got, ShellOverlap{Ran: []string{"s_job"}, Jobs: []string{"s_job"}}) {
-		t.Fatalf("short command saw %+v", got)
+// A background job overlaps a foreground command, and is reported as a job,
+// only when it may have written before the command started: its starting
+// state is unknown, or a path changed after it started that no claim or mark
+// recorded since accounts for. A job that has changed nothing, or that
+// started after the command, leaves the command alone. The job itself, when
+// it exits, counts every other scope's shell.
+func TestBackgroundJobsOverlapForegroundCommandsOnceTheyWrite(t *testing.T) {
+	root := t.TempDir()
+	if out, err := exec.Command("git", "-C", root, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v: %s", err, out)
 	}
-	running := s.BeginShell("/w", s.NewScopedToken("s_running", "test"), false)
+	key, err := Canonical(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := NewService()
+	stamp := func(size int64) PathStamp { return PathStamp{Exists: true, Size: size, Mtime: size, Mode: 0o644} }
+	start := func(run *ShellRun, entries map[string]PathStamp) {
+		s.ShellStarted(run, entries, s.Generation())
+	}
+	foreground := func(scope string, entries map[string]PathStamp) ShellOverlap {
+		run := s.BeginShell(key, s.NewScopedToken(scope, "test"), false)
+		start(run, entries)
+		return s.EndShell(run)
+	}
+	none := ShellOverlap{Ran: []string{}, Jobs: []string{}}
+	job := s.BeginShell(key, s.NewScopedToken("s_job", "test"), true)
+	if got := foreground("s_fg", map[string]PathStamp{}); !reflect.DeepEqual(got, none) {
+		t.Fatalf("command beside a job that has not started saw %+v", got)
+	}
+	start(job, map[string]PathStamp{"old.go": stamp(1)})
+	if got := foreground("s_fg", map[string]PathStamp{"old.go": stamp(1)}); !reflect.DeepEqual(got, none) {
+		t.Fatalf("command beside a job that changed nothing saw %+v", got)
+	}
+	// Paths that left the dirty set (committed, reverted) say nothing.
+	if got := foreground("s_fg", map[string]PathStamp{}); !reflect.DeepEqual(got, none) {
+		t.Fatalf("command after a commit saw %+v", got)
+	}
+	// Changes accounted for by claims or marks recorded since the job started.
+	s.RecordWrites(root, []string{"claimed.go"}, s.NewScopedToken("s_other", "test"))
+	s.RecordUnattributed(root, []string{"marked.go"})
+	explained := map[string]PathStamp{"old.go": stamp(2), "claimed.go": stamp(1), "marked.go": stamp(1)}
+	s.RecordWrites(root, []string{"old.go"}, s.NewScopedToken("s_job", "test"))
+	if got := foreground("s_fg", explained); !reflect.DeepEqual(got, none) {
+		t.Fatalf("command after accounted-for changes saw %+v", got)
+	}
+	// A change nobody accounts for may be the job's.
+	written := map[string]PathStamp{"old.go": stamp(2), "job.go": stamp(1)}
+	want := ShellOverlap{Ran: []string{"s_job"}, Jobs: []string{"s_job"}}
+	if got := foreground("s_fg", written); !reflect.DeepEqual(got, want) {
+		t.Fatalf("command after the job wrote saw %+v", got)
+	}
+	// A command that started before the job did has no evidence of it.
+	early := s.BeginShell(key, s.NewScopedToken("s_early", "test"), false)
+	start(early, written)
+	later := s.BeginShell(key, s.NewScopedToken("s_later", "test"), true)
+	start(later, written)
+	written2 := map[string]PathStamp{"old.go": stamp(2), "job.go": stamp(1), "later.go": stamp(1)}
+	if got := foreground("s_fg", written2); !reflect.DeepEqual(got, ShellOverlap{Ran: []string{"s_early", "s_job", "s_later"}, Jobs: []string{"s_job", "s_later"}}) {
+		t.Fatalf("command after both jobs wrote saw %+v", got)
+	}
+	if got := s.EndShell(early); !reflect.DeepEqual(got, ShellOverlap{Ran: []string{"s_fg", "s_job"}, Jobs: []string{"s_job"}}) {
+		t.Fatalf("command that started before the later job saw %+v", got)
+	}
+	// Unknown starting states count as writes.
+	unknown := s.BeginShell(key, s.NewScopedToken("s_unknown", "test"), true)
+	s.ShellStarted(unknown, nil, 0)
+	if got := foreground("s_fg", map[string]PathStamp{}); !reflect.DeepEqual(got.Ran, []string{"s_unknown"}) {
+		t.Fatalf("command beside a job of unknown start saw %+v", got)
+	}
+	s.EndShell(unknown)
+	s.EndShell(later)
+	running := s.BeginShell(key, s.NewScopedToken("s_running", "test"), false)
 	defer s.EndShell(running)
-	if got := s.EndShell(job); !reflect.DeepEqual(got, ShellOverlap{Ran: []string{"s_running", "s_short"}, Jobs: []string{}}) {
+	if got := s.EndShell(job); !reflect.DeepEqual(got.Ran, []string{"s_early", "s_fg", "s_later", "s_running", "s_unknown"}) {
 		t.Fatalf("job saw %+v", got)
 	}
 }

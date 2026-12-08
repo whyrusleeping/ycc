@@ -133,6 +133,9 @@ func (r *Registry) Dispatch(ctx context.Context, call gollama.ToolCall) *gollama
 		return errResult("tool %q has invalid arguments: %v", call.Function.Name, err)
 	}
 	if err := validateToolArguments(call.Function.Arguments, t.Params); err != nil {
+		if hint := boundsHint(t, err); hint != "" {
+			return errResult("tool %q has invalid arguments: %v. %s", call.Function.Name, err, hint)
+		}
 		return errResult("tool %q has invalid arguments: %v", call.Function.Name, err)
 	}
 	res, err := gollama.HandleToolCall(withToolCallID(ctx, call.ID), []*gollama.Tool{t}, call)

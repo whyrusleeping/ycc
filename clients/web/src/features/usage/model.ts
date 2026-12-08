@@ -477,6 +477,76 @@ export function capMarks(a: SubscriptionUsageAccount, w: SubscriptionUsageWindow
   return { soft, hard, legend };
 }
 
+// ---- Sidebar allowance meter --------------------------------------------------
+
+/** A window this full (in %) turns the sidebar meter to a warning. */
+export const ALLOWANCE_WARN_PERCENT = 80;
+
+/** Pool states that need the user to sign the account in (again). */
+const NEEDS_LOGIN = new Set(["auth_failed", "no_credentials"]);
+
+export interface AllowanceSummary {
+  /** The most used live window across the accounts in use (0..100); null when none reports one. */
+  percent: number | null;
+  /** That window's account and label ("Anthropic · Work", "7-day"). */
+  account: string;
+  window: string;
+  /** ok below ALLOWANCE_WARN_PERCENT, warn from it, over at 100%. */
+  tone: "ok" | "warn" | "over";
+  /** Accounts that need a (re)login, by title. */
+  needsLogin: string[];
+  /** Whether the meter asks for attention (a full window or a signed-out account). */
+  alert: boolean;
+  /** One-line tooltip / accessible description. */
+  title: string;
+}
+
+/**
+ * The sidebar's glanceable allowance: the most constrained window across the
+ * subscription accounts in use, and any account that needs a login. Disabled
+ * accounts are ignored, as is a window whose reset time has passed (its
+ * percentage is from before the reset). Null when there is nothing to show
+ * (no accounts, or none reporting a window or needing a login).
+ */
+export function allowanceSummary(accounts: readonly SubscriptionUsageAccount[] | undefined, now: number = Date.now()): AllowanceSummary | null {
+  if (!accounts?.length) return null;
+  let top: { percent: number; account: string; window: string; resetsAt: bigint } | null = null;
+  const needsLogin: string[] = [];
+  for (const a of accounts) {
+    if (a.poolStatus === "disabled") continue;
+    const title = accountTitle(a);
+    if (NEEDS_LOGIN.has(a.poolStatus)) {
+      needsLogin.push(title);
+      // Its windows are the last ones seen before the login failed.
+      continue;
+    }
+    for (const w of a.windows) {
+      const resetsAt = Number(w.resetsAtUnix) * 1000;
+      if (resetsAt > 0 && resetsAt <= now) continue;
+      const percent = windowPercent(w);
+      if (!top || percent > top.percent) top = { percent, account: title, window: w.label || w.id, resetsAt: w.resetsAtUnix };
+    }
+  }
+  if (!top && !needsLogin.length) return null;
+  const percent = top ? top.percent : null;
+  const tone = percent === null || percent < ALLOWANCE_WARN_PERCENT ? "ok" : percent >= 100 ? "over" : "warn";
+  const parts: string[] = [];
+  if (top) {
+    const reset = resetText(top.resetsAt, now);
+    parts.push(`${top.account}${top.window ? ` ${top.window}` : ""}: ${Math.round(top.percent)}% used${reset ? `, ${reset}` : ""}`);
+  }
+  if (needsLogin.length) parts.push(`${needsLogin.join(", ")} ${needsLogin.length === 1 ? "needs" : "need"} a login`);
+  return {
+    percent,
+    account: top?.account ?? "",
+    window: top?.window ?? "",
+    tone,
+    needsLogin,
+    alert: tone !== "ok" || needsLogin.length > 0,
+    title: `Subscription allowance — ${parts.join(" · ")}`,
+  };
+}
+
 // ---- Budget (spend guard) ----------------------------------------------------
 
 export function costCap(cost: number): string {

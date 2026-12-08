@@ -867,6 +867,7 @@ public final class SessionViewModel {
     /// cached cursor (see ``defaultResumeWindow``).
     public func start(reopen: Bool = false) {
         stoppedByOwner = false
+        isSuspendedForBackground = false
         hasStarted = true
         if let parkedAt {
             self.parkedAt = nil
@@ -957,6 +958,7 @@ public final class SessionViewModel {
     /// Stop any open stream. Safe to call repeatedly.
     public func stop() {
         stoppedByOwner = true
+        isSuspendedForBackground = false
         halt()
         cancelEarlierPrefetch()
         resetLiveReveal()
@@ -1000,7 +1002,7 @@ public final class SessionViewModel {
     public func probeListedLive() {
         guard hasStarted, parkedAt == nil, mode == .persisted, streamTask == nil,
               hasCompletedInitialReplay, !stoppedByOwner, !unauthorized,
-              source.supportsIndexedSessionView else { return }
+              !isSuspendedForBackground, source.supportsIndexedSessionView else { return }
         startIndexedLoop(stream: false, revalidate: true, probeLive: true)
     }
 
@@ -1043,14 +1045,59 @@ public final class SessionViewModel {
 
     /// Re-establish the live stream from the last persisted seq — call on app
     /// foregrounding (`scenePhase` → `.active`). No-op for persisted sessions
-    /// and for parked models (no screen shows them; they resume when shown).
+    /// and for parked models (no screen shows them; they resume when shown),
+    /// except that a persisted load ``suspendForBackground()`` cut short
+    /// resumes too.
     public func reconnect() {
-        guard mode == .live, !unauthorized, parkedAt == nil else { return }
+        let suspended = isSuspendedForBackground
+        isSuspendedForBackground = false
+        guard !unauthorized, parkedAt == nil else { return }
+        guard mode == .live else {
+            guard suspended, !stoppedByOwner else { return }
+            // A persisted load the background interrupted: finish it (a
+            // revalidation keeps whatever was already installed).
+            if hasCompletedInitialReplay, source.supportsIndexedSessionView {
+                startIndexedLoop(stream: false, revalidate: true, probeLive: true)
+            } else {
+                startLoading()
+            }
+            return
+        }
         stoppedByOwner = false
         halt()
         if source.supportsIndexedSessionView { startIndexedLoop(stream: true) }
         else { startLiveLoop() }
     }
+
+    /// The app moved to the background (`scenePhase` → `.background`): cancel
+    /// the open stream or load so nothing keeps retrying `GetSessionView` /
+    /// `SubscribeSessionView` while iOS suspends the app (each retry failing
+    /// with a dead connection). The projection, cursor and loaded pages stay;
+    /// ``reconnect()`` on `.active` resumes. Only `.background`, not
+    /// `.inactive`: Control Center, a notification or the app switcher pass
+    /// through `.inactive` while the transcript is still on screen.
+    public func suspendForBackground() {
+        guard hasStarted, parkedAt == nil, streamTask != nil else { return }
+        isSuspendedForBackground = true
+        halt()
+        cancelEarlierPrefetch()
+        resetLiveReveal()
+        publishProjection()
+        // Frozen stream output would otherwise greet the return; the live
+        // stream re-sends each actor's full snapshot with its next delta.
+        if !projection.liveTails.isEmpty {
+            projection.clearLiveTails()
+            transcriptRevision &+= 1
+        }
+        switch state {
+        case .streaming, .reconnecting, .loading: state = .idle
+        default: break
+        }
+    }
+
+    /// Streaming was cut by ``suspendForBackground()`` and waits for
+    /// ``reconnect()``. Not observed: no view renders it.
+    @ObservationIgnored public private(set) var isSuspendedForBackground = false
 
     /// Start over after the stream ended in ``ConnectionState/failed(_:)``
     /// (the user tapped Retry): a fresh snapshot and a fresh retry budget, for
@@ -1779,7 +1826,8 @@ public final class SessionViewModel {
     /// instead of being refetched.
     private func promoteToLive() {
         mode = .live
-        guard !stoppedByOwner, !unauthorized else { return }
+        // Suspended in the background: `reconnect()` on return streams it.
+        guard !stoppedByOwner, !unauthorized, !isSuspendedForBackground else { return }
         guard source.supportsIndexedSessionView else {
             // Legacy/test full-transcript sources: restart as a live tail
             // (startLiveLoop only refetches when no cursor exists yet).

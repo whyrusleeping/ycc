@@ -224,7 +224,8 @@ Therefore:
      `execution_unknown` shell — whether owned by a reopened session or a passive resource holder
      — is registered as an active background `ShellRun` in `workspacelease.Ownership` for its
      worktree, participating in the existing overlap rules (another session's shell that overlaps
-     it leaves its changed paths unattributed, `workspacelease.EndShell`).
+     it leaves its changed paths unattributed, `workspacelease.EndShell`). Its starting dirty set
+     is unknown, so foreground commands count it as a job that may have written.
   2. Automatic post-restart `claimShellChanges` for the re-attached or downtime-harvested shell
      itself is skipped conservatively: its writes remain unclaimed dirty paths (surfaced in the
      change manifest under `docs/design/async-jobs.md`), and its recovered report notes that

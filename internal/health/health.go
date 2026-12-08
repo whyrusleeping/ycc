@@ -1,6 +1,7 @@
 // Package health periodically checks the daemon's external dependencies —
 // model providers, the Exa web API, and free disk space — and keeps the latest
 // result of each check so clients can alert the user when one starts failing.
+// An informational check also reports the running daemon's build and uptime.
 package health
 
 import (
@@ -37,6 +38,10 @@ type Target struct {
 	Label    string
 	Interval time.Duration
 	Run      func(ctx context.Context) Check
+	// Live marks a cheap local check that cannot fail (e.g. the daemon's
+	// build and uptime): Snapshot runs it on every read instead of the
+	// monitor scheduling it, so it is never pending or stale.
+	Live bool
 }
 
 const (
@@ -108,6 +113,9 @@ func (m *Monitor) runDue(ctx context.Context) time.Duration {
 	var due []Target
 	m.mu.Lock()
 	for _, t := range targets {
+		if t.Live {
+			continue
+		}
 		at := m.dueAtLocked(t)
 		if !at.After(now) {
 			due = append(due, t)
@@ -146,6 +154,9 @@ func (m *Monitor) dueAtLocked(t Target) time.Time {
 func (m *Monitor) runAll(ctx context.Context, targets []Target) {
 	var wg sync.WaitGroup
 	for _, t := range targets {
+		if t.Live {
+			continue // computed by Snapshot
+		}
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -211,6 +222,12 @@ func (m *Monitor) Snapshot() []Check {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, t := range targets {
+		if t.Live {
+			c := t.Run(context.Background())
+			c.ID, c.Label, c.CheckedAt = t.ID, t.Label, m.now()
+			out = append(out, c)
+			continue
+		}
 		c, ok := m.results[t.ID]
 		if !ok {
 			c = Check{ID: t.ID, Status: StatusPending}

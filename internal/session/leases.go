@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/whyrusleeping/ycc/internal/event"
@@ -533,7 +534,12 @@ func (m *Manager) endLease(e *leaseEntry, why string) {
 	m.emitLeaseNotes(notes)
 }
 
-// releaseLease gives up s's lease name in project primary.
+// errLeaseNotHeld reports a release of a lease nobody holds: already
+// released (by release_lease, expiry, its job's exit) or never acquired.
+var errLeaseNotHeld = errors.New("lease is not held")
+
+// releaseLease gives up s's lease name in project primary. A lease nobody
+// holds returns errLeaseNotHeld with the normalized name.
 func (m *Manager) releaseLease(s *Session, primary, name string, now time.Time) (Lease, error) {
 	name = normalizeLeaseName(name)
 	key := canonicalPath(primary)
@@ -546,7 +552,7 @@ func (m *Manager) releaseLease(s *Session, primary, name string, now time.Time) 
 	e := m.leases[key][name]
 	switch {
 	case e == nil:
-		return Lease{}, fmt.Errorf("no lease %q is held (it may have expired or ended with its job)", name)
+		return Lease{Name: name}, errLeaseNotHeld
 	case e.SessionID != s.ID:
 		return Lease{}, fmt.Errorf("lease %q is held by %s, not this session", name, e.Lease.describe(now))
 	}
@@ -1020,7 +1026,7 @@ func (l Lease) describe(now time.Time) string {
 	if len(l.Tasks) > 0 {
 		s += " (task " + strings.Join(l.Tasks, ", ") + ")"
 	}
-	return fmt.Sprintf("%s for %q since %s, expiring %s (%s)%s", s, l.Reason, l.AcquiredAt.UTC().Format("15:04 UTC"),
+	return fmt.Sprintf("%s for %q since %s, expiring %s (%s)%s", s, l.Reason, setTimeText(l.AcquiredAt, now),
 		l.ExpiresAt.UTC().Format("2006-01-02 15:04 UTC"), untilText(l.ExpiresAt, now), l.jobNote())
 }
 
@@ -1058,16 +1064,123 @@ func (t *sessionLeaseTools) Acquire(name, reason string, ttl time.Duration, jobI
 		end = "on release_lease, at expiry, or when " + l.JobID + " exits (ending this session stops it); " +
 			"while the job may still be running it stays held, even across a daemon restart"
 	}
-	return fmt.Sprintf("%s lease %q until %s. Other sessions cannot acquire it; it is released %s. "+
-		"Release it as soon as the work on the target is done.", verb, l.Name, l.ExpiresAt.Format("2006-01-02 15:04 UTC"), end), nil
+	out := fmt.Sprintf("%s lease %q until %s. Other sessions cannot acquire it; it is released %s. "+
+		"Release it as soon as the work on the target is done.", verb, l.Name, l.ExpiresAt.Format("2006-01-02 15:04 UTC"), end)
+	now := time.Now()
+	if warning := overlapWarning(l.Name, t.m.overlappingLeases(t.s, t.primary, l.Name, now), now); warning != "" {
+		out = warning + "\n\n" + out
+	}
+	return out, nil
 }
 
 func (t *sessionLeaseTools) Release(name string) (string, error) {
 	l, err := t.m.releaseLease(t.s, t.primary, name, time.Now())
+	if errors.Is(err, errLeaseNotHeld) {
+		// Releasing is idempotent: a lease that already ended (often with its
+		// job) needs nothing more.
+		if why, at, ok := lastLeaseRelease(t.s, l.Name); ok {
+			return fmt.Sprintf("Lease %q is not held: this session's lease was already released (%s) at %s. Nothing to release.",
+				l.Name, why, setTimeText(at, time.Now())), nil
+		}
+		return fmt.Sprintf("Lease %q is not held (it expired, ended with its job, or was never acquired). Nothing to release.", l.Name), nil
+	}
 	if err != nil {
 		return "", err
 	}
 	return fmt.Sprintf("Released lease %q.", l.Name), nil
+}
+
+// lastLeaseRelease finds the latest lease_released event for name in s's log.
+func lastLeaseRelease(s *Session, name string) (why string, at time.Time, ok bool) {
+	evs := s.Log().Snapshot()
+	for i := len(evs) - 1; i >= 0; i-- {
+		if ev := evs[i]; ev.Type == event.LeaseReleased && ev.Data["name"] == name {
+			return fmt.Sprint(ev.Data["why"]), ev.TS, true
+		}
+	}
+	return "", time.Time{}, false
+}
+
+// leaseStopwords are words of a lease name that say what is done to a
+// target, or join words, rather than which target it is (leaseTokens).
+var leaseStopwords = func() map[string]bool {
+	out := map[string]bool{}
+	for _, w := range strings.Fields("restart restarts restarting deploy deploys deploying deployment redeploy " +
+		"build builds building rebuild run runs running check checks checking test tests testing sync syncing " +
+		"update updates updating upgrade start starts starting stop stops stopping reload release rollout install fix " +
+		"the a an and or of on in at to for with from via") {
+		out[w] = true
+	}
+	return out
+}()
+
+// leaseTokens are the target words of a lease name: lowercase runs of
+// letters and digits (split on spaces and on -, _, /, :, . and other
+// punctuation), without stopwords (leaseStopwords), single characters,
+// numbers and version tags such as v2, which name no target by themselves.
+func leaseTokens(name string) map[string]bool {
+	out := map[string]bool{}
+	for _, w := range strings.FieldsFunc(strings.ToLower(name), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
+		if utf8.RuneCountInString(w) < 2 || leaseStopwords[w] || isVersionToken(w) {
+			continue
+		}
+		out[w] = true
+	}
+	return out
+}
+
+// isVersionToken reports a number or a version tag such as v2.
+func isVersionToken(w string) bool {
+	digits := strings.TrimPrefix(w, "v")
+	if digits == "" {
+		return false
+	}
+	for _, r := range digits {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// overlappingLeases returns the leases other sessions than s hold in project
+// primary whose names share a target word with name (leaseTokens) without
+// being name itself, ordered by name: perhaps the same target named
+// differently.
+func (m *Manager) overlappingLeases(s *Session, primary, name string, now time.Time) []Lease {
+	name = normalizeLeaseName(name)
+	want := leaseTokens(name)
+	if len(want) == 0 {
+		return nil
+	}
+	var out []Lease
+	for _, l := range m.projectLeases(primary, now) {
+		if l.SessionID == s.ID || l.Name == name {
+			continue
+		}
+		for w := range leaseTokens(l.Name) {
+			if want[w] {
+				out = append(out, l)
+				break
+			}
+		}
+	}
+	return out
+}
+
+// overlapWarning is the acquire_lease result's warning about leases that may
+// hold the same target under another name, or "" when there are none.
+func overlapWarning(name string, leases []Lease, now time.Time) string {
+	if len(leases) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "WARNING: other sessions hold leases whose names share a target word with %q, so they may hold the same target under another name:\n", name)
+	for _, l := range leases {
+		fmt.Fprintf(&b, "- lease %q: %s\n", l.Name, l.describe(now))
+	}
+	fmt.Fprintf(&b, "If yours is the same target, do not change it: release_lease(%q) now and wait for theirs to end. If it is a different target, carry on.", name)
+	return b.String()
 }
 
 // releaseLeases releases the session's leases at session end. Nil-safe for

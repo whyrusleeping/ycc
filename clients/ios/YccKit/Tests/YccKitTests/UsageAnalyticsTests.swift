@@ -160,4 +160,66 @@ final class UsageAnalyticsTests: XCTestCase {
         XCTAssertEqual(actions.map(\.view), ["new_session", "new_session", "quick_capture", "quick_capture"])
         XCTAssertEqual(actions.last?.via, "auto")
     }
+
+    func testBackgroundRpcFailuresAreNotRecordedAsUserErrors() async {
+        let (recorder, _, sink) = makeRecorder()
+        // Backgrounding flushes: read what was sent as well as what is buffered.
+        let recorded = { sink.all.flatMap(\.events) + recorder.pendingEvents }
+        // Before the first foregrounding (launch) a failure still counts.
+        recorder.rpcFailed(procedure: "/ycc.v1.SessionService/ListProjects", code: "unavailable")
+        recorder.enterForeground()
+        let startedBefore = recorder.requestEpoch
+        recorder.rpcFailed(procedure: "/ycc.v1.SessionService/GetSessionView", code: "unavailable",
+                           startedIn: startedBefore)
+        await recorder.enterBackground()
+        XCTAssertTrue(recorder.isBackgrounded)
+        // In the background: suspension noise.
+        recorder.rpcFailed(procedure: "/ycc.v1.SessionService/GetSessionView", code: "unavailable")
+        recorder.rpcFailed(procedure: "/ycc.v1.SessionService/ListHomeSessions", code: "deadline_exceeded",
+                           startedIn: recorder.requestEpoch)
+        recorder.enterForeground()
+        XCTAssertFalse(recorder.isBackgrounded)
+        // Back in the foreground, a request the app was suspended under is
+        // still noise; one started since is a real failure.
+        recorder.rpcFailed(procedure: "/ycc.v1.SessionService/GetSessionView", code: "unavailable",
+                           startedIn: startedBefore)
+        recorder.rpcFailed(procedure: "/ycc.v1.SessionService/GetBacklog", code: "internal",
+                           startedIn: recorder.requestEpoch)
+        let errors = recorded().filter { $0.kind == "error" }
+        XCTAssertEqual(errors.map(\.name), ["rpc.ListProjects", "rpc.GetSessionView", "rpc.GetBacklog"])
+        XCTAssertEqual(errors.map { $0.attrs["code"] ?? "" }, ["unavailable", "unavailable", "internal"])
+        // Explicit user-visible errors are recorded whatever the phase.
+        await recorder.enterBackground()
+        recorder.error("backlog.update", code: "unavailable")
+        XCTAssertEqual(recorded().filter { $0.kind == "error" }.last?.name, "backlog.update")
+    }
+
+    func testHeldKeyRepeatsCollapseToOneEvent() {
+        let (recorder, clock, _) = makeRecorder()
+        recorder.setScreen("session")
+        // A held arrow: an auto-repeat every 0.1 s for two seconds.
+        for _ in 0..<20 {
+            recorder.action("keyboard.shortcut", via: .keyboard, attrs: ["id": "sessions.next"],
+                            coalescingWithin: UsageAnalytics.repeatWindow)
+            clock.advance(0.1)
+        }
+        // Another shortcut in between ends the run.
+        recorder.action("keyboard.shortcut", via: .keyboard, attrs: ["id": "nav.back"],
+                        coalescingWithin: UsageAnalytics.repeatWindow)
+        clock.advance(0.1)
+        recorder.action("keyboard.shortcut", via: .keyboard, attrs: ["id": "sessions.next"],
+                        coalescingWithin: UsageAnalytics.repeatWindow)
+        // A fresh press after a pause counts again.
+        clock.advance(0.6)
+        recorder.action("keyboard.shortcut", via: .keyboard, attrs: ["id": "sessions.next"],
+                        coalescingWithin: UsageAnalytics.repeatWindow)
+        // Plain actions are never coalesced.
+        recorder.action("composer.send")
+        recorder.action("composer.send")
+        let actions = recorder.pendingEvents.filter { $0.kind == "action" }
+        XCTAssertEqual(actions.map { $0.attrs["id"] ?? $0.name },
+                       ["sessions.next", "nav.back", "sessions.next", "sessions.next", "composer.send", "composer.send"])
+        XCTAssertEqual(actions.first?.via, "keyboard")
+        XCTAssertEqual(actions.first?.view, "session")
+    }
 }

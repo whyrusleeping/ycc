@@ -1364,7 +1364,7 @@ type LiveSession struct {
 // liveSessions lists the live sessions of project primary except exclude,
 // ordered by id. Only a session that is still working holds its focused
 // tasks; one quiet for over quietSessionAge without a declared intent is
-// omitted. detail adds each session's title and the paths it claims in its
+// omitted, and an intent lapses by idle expiry (intentLapsed). detail adds each session's title and the paths it claims in its
 // worktree.
 func (m *Manager) liveSessions(primary, exclude string, now time.Time, detail bool) []LiveSession {
 	// Intent lines are part of experimental session coordination, except
@@ -1392,7 +1392,11 @@ func (m *Manager) liveSessions(primary, exclude string, now time.Time, detail bo
 			ls.LastActivity = evs[len(evs)-1].TS
 		}
 		ls.Leases = leases[s.ID]
-		// A declared intent or a held lease keeps a quiet session listed.
+		if ls.Intent != "" && intentLapsed(ls.Held, len(ls.Leases), ls.LastActivity, now) {
+			ls.Intent, ls.IntentAt = "", time.Time{}
+		}
+		// A declared intent (until it lapses) or a held lease keeps a quiet
+		// session listed.
 		if !ls.Held && ls.Intent == "" && len(ls.Leases) == 0 && len(evs) > 0 && now.Sub(ls.LastActivity) > quietSessionAge {
 			continue
 		}
@@ -1478,7 +1482,11 @@ func liveSessionText(sessions []LiveSession, now time.Time, detail bool) string 
 		}
 		b.WriteString("\n")
 		if s.Intent != "" {
-			fmt.Fprintf(&b, "    notice: %q\n", s.Intent)
+			fmt.Fprintf(&b, "    notice: %q", s.Intent)
+			if !s.IntentAt.IsZero() {
+				b.WriteString(" (set " + setTimeText(s.IntentAt, now) + ")")
+			}
+			b.WriteString("\n")
 		}
 		for _, l := range s.Leases {
 			b.WriteString("    " + l.line(now) + "\n")

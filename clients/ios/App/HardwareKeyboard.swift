@@ -187,8 +187,9 @@ final class KeyboardHub {
                $0.spec.id == winner.spec.id && $0.spec.chords.contains(chord)
            }) {
             // One name for every shortcut, so an action that records itself
-            // (a send) is not counted twice under its own name.
-            Analytics.action("keyboard.shortcut", via: .keyboard, attrs: ["id": winner.spec.id])
+            // (a send) is not counted twice under its own name. A held key
+            // auto-repeats several times a second: one event per hold.
+            Analytics.repeatableAction("keyboard.shortcut", attrs: ["id": winner.spec.id])
             action.run()
         }
         // Keys can arrive with nothing focused (iOS then asks the root

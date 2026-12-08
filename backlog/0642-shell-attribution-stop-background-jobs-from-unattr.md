@@ -1,17 +1,17 @@
 ---
 id: "0642"
 title: 'Shell attribution: stop background jobs from unattributing foreground writes and allow review opt-in'
-status: proposed
+status: done
 priority: 2
 created: "2026-11-30"
-updated: "2026-11-30"
+updated: "2026-12-08"
 depends_on: []
 spec_refs:
     - spec.md#7.3
 ---
 
 ## Description
-Current state: proposed on 2026-11-30 from the parallel agent communication audit (session s_gilded-caribou-3126; the user asked to file the audit recommendations, event 94: "File these please"). Not yet accepted.
+Current state: done on 2026-12-08 (accepted during the cross-project concurrency & usage audit follow-up).
 
 After 0627 (drop `release_claim`; unattributed concurrent shell writes), `internal/workspacelease/shells.go` (`BeginShell`/`EndShell`) treats any other session's running background job as an overlapping shell in the worktree (`internal/tools/shellclaims.go`). On `wheeler`, where `max_waiting = 8` keeps remote SSH/monitoring/soak background jobs running nearly continuously, 141 of 143 post-0627 `[shell attribution]` warnings were triggered by `(background job)` overlaps, producing 30 `UNATTRIBUTED — excluded` hits across 28 sessions.
 
@@ -23,6 +23,6 @@ Because unattributed paths are omitted from review snapshots as well as default 
 - Tests cover foreground shell writes and deletions while another session runs a background job, genuine concurrent foreground shell overlap, and opting unattributed paths into review.
 - Spec §7.3 is updated to match.
 
-## Work log
+## Outcome
 
-- 2026-11-30 groom: added the session event for the user's request to file the audit recommendations.
+Shell runs now record their starting dirty set so another session's background job counts as a co-writer for foreground shells only once it has dirtied the worktree (or its start state is unknown/recovered), and `spawn_reviewers` / `re_review` accept an explicit `paths` list to opt unattributed shell-written or deleted files into the review snapshot. Updated `spec.md` §7.3 and `docs/design/daemon-restart.md`, verified with `go test -race ./internal/workspacelease/... ./internal/tools/... ./internal/orchestrator/...`.

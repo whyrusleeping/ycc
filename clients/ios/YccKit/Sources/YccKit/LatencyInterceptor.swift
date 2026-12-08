@@ -15,6 +15,9 @@ final class LatencyInterceptor: UnaryInterceptor, StreamInterceptor, @unchecked 
     private let lock = NSLock()
     private var procedure = ""
     private var started = ProcessInfo.processInfo.systemUptime
+    /// The analytics background epoch the request started in (see
+    /// ``UsageAnalytics/rpcFailed(procedure:code:startedIn:)``).
+    private var epoch: UInt64?
     private var decodeSpan: LatencyDiagnostics.Span?
     private var firstMessageMS: Double?
     private var messages = 0
@@ -35,9 +38,11 @@ final class LatencyInterceptor: UnaryInterceptor, StreamInterceptor, @unchecked 
         _ request: HTTPRequest<Message>,
         proceed: @escaping @Sendable (Result<HTTPRequest<Message>, ConnectError>) -> Void
     ) {
+        let startEpoch = analytics.requestEpoch
         lock.lock()
         procedure = request.url.path
         started = ProcessInfo.processInfo.systemUptime
+        epoch = startEpoch
         lock.unlock()
         var headers = request.headers
         headers[Self.headerName] = [id]
@@ -73,12 +78,16 @@ final class LatencyInterceptor: UnaryInterceptor, StreamInterceptor, @unchecked 
         let span = decodeSpan
         decodeSpan = nil
         let path = procedure
+        let startEpoch = epoch
         lock.unlock()
         // Failed requests feed usage analytics: which operations fail, and how.
         // Use the error's decoded code: the response code of a daemon error is
         // derived from its HTTP status, which reads invalid_argument (400) as
         // `internal` and not_found (404) as `unimplemented`.
-        analytics.rpcFailed(procedure: path, code: (response.error?.code ?? response.code).name)
+        // A request the app was suspended under is lifecycle noise, not a
+        // failure the user saw.
+        analytics.rpcFailed(procedure: path, code: (response.error?.code ?? response.code).name,
+                            startedIn: startEpoch)
         if let span {
             var events = 0
             var rows = 0

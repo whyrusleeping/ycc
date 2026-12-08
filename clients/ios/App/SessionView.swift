@@ -632,6 +632,11 @@ struct SessionView: View {
                     // Backgrounding may be the last thing that happens to this view;
                     // don't leave what is on screen counted as unread.
                     markRead()
+                    // Stop streaming once really in the background (not while
+                    // merely inactive: Control Center, a banner, the app
+                    // switcher), so the stream does not keep retrying while
+                    // iOS suspends the app; `.active` reconnects above.
+                    if phase == .background { model.suspendForBackground() }
                 }
             }
     }

@@ -508,6 +508,9 @@ func changesetNotes(changes *git.Changeset) []string {
 	if len(changes.Unattributed) > 0 {
 		notes = append(notes, fmt.Sprintf("left out, unattributed: changed by a shell while another session's shell also ran, so either may have written them; name any that are this session's work in paths (%d): %s", len(changes.Unattributed), boundedPathList(changes.Unattributed, 1024)))
 	}
+	if len(changes.Untouched) > 0 {
+		notes = append(notes, fmt.Sprintf("left out, backlog/memory changes this session did not make (an ended session's lines, or a shell, client or hand edit); name any to commit in paths (%d): %s", len(changes.Untouched), boundedPathList(changes.Untouched, 1024)))
+	}
 	if len(changes.Oversized) > 0 {
 		notes = append(notes, fmt.Sprintf("left out, untracked and over %d MiB (add to .gitignore, or commit by hand if they belong in git) (%d): %s", git.MaxUntrackedSnapshotMiB(), len(changes.Oversized), boundedPathList(changes.Oversized, 1024)))
 	}

@@ -453,7 +453,9 @@ so it cannot widen scope or access or bypass confirmation and review gates. Unli
 not advisory. Injection is capped at 32 KiB with a visible truncation marker. A missing, empty,
 unreadable, or non-regular file, or a symlink resolving outside the workspace, adds nothing and
 is not an error. `ycc doctor` names the file it picked up. Nested per-directory files and
-user-global instructions are not read.
+user-global instructions are not read. The shared prompts (and the `create_task` descriptions and
+automatic backlog groom) name `CONTRIBUTING.md` and `docs/design/doc-style.md` only when the
+workspace has that file, so agents elsewhere do not probe for them.
 
 ## 7. Agent engine
 
@@ -705,29 +707,38 @@ delegates to) is an attribution scope. Writes record a claim on the path for tha
   meanwhile, gets an overlap claim instead:
   it stays out of the shell session's changeset but counts as that session's claim for every other
   scope, so the earlier claimant's commit sees it (below). Background shells claim when they exit.
-- Running shells are registered per worktree, so a command knows which other scopes' shells,
-  foreground or background, ran there while it did. A changed path that no scope claims definitely
-  (overlap claims do not count) is claimed definitely for the command's scope when no other scope's
-  shell ran, or when this scope already claims it definitely. Otherwise it has no single likely
-  writer, rather than going to whichever shell finished first: it is left unattributed. Nobody
-  claims it, it is in no session's changeset (a session takes it by naming it in the commit tool's
-  `paths`), and it blocks no commit. The Bash result lists the paths it left unattributed and names
-  the other sessions whose shells ran, marking background jobs. So a short foreground command (`git
-  status`, `ssh`) never gains a claim on a file another session's background job writes meanwhile, and
-  a job, when it exits, claims the unclaimed paths that changed during its run only when no other
-  session's shell overlapped it. Shells attribute one at a time, so one that ends sees another
-  either still running or with its claims recorded. An unattributed path is settled on a scope by
+- Running shells are registered per worktree, with the dirty set each started on (bookkeeping
+  paths left out), so a command knows which other scopes' shells ran there while it did. Foreground
+  commands overlap each other. A foreground command overlaps another scope's background job only
+  once the job may have written: its starting dirty set is unknown (an oversized dirty set, a job
+  recovered after a daemon restart), or a path changed after the job started and before the
+  command did that no claim or unattributed mark recorded since then accounts for (a hand edit
+  counts against every running job). A job that only reads, such as a remote `ssh`, a soak timer
+  or a monitor, therefore leaves other sessions' foreground writes and deletions to them, and a
+  job's change landing during a foreground command it had not yet overlapped goes to that command:
+  the narrower window wins. A job, when it exits, overlaps every other scope's shell that ran
+  during it. A changed path that no scope claims definitely (overlap claims do not count) is claimed
+  definitely for the command's scope when no overlapping shell ran, or when this scope already
+  claims it definitely. Otherwise it has no single likely writer, rather than going to whichever
+  shell finished first: it is left unattributed. Nobody claims it, it is in no session's changeset
+  (a session takes it by naming it in the commit tool's `paths`, and has it reviewed by naming it
+  in `spawn_reviewers` or `re_review` `paths`), and it blocks no commit. The Bash result lists the
+  paths it left unattributed and names the other sessions whose shells ran, marking background
+  jobs. A job claims the unclaimed paths that changed during its run only when no other session's
+  shell overlapped it. Shells attribute one at a time, so one that ends sees another either still
+  running or with its claims recorded. An unattributed path is settled on a scope by
   that scope's file-tool write or its shell write while no other scope's shell runs, and is retired
   when it is committed or reverted. The mark does not depend on which sessions are live: their
   ending says nothing about who wrote the path. A path that another scope claims definitely,
   changed while any other scope's shell also ran, is left to its claimant with no overlap claim or
   notice: the change is as likely that shell's write (the claimant's own, or a third scope's), and
   this command may only have read.
-- The cost of the rule: while another session's shell runs, a long background job in particular,
-  this session's shell writes stay unattributed until it names them in a commit or writes them with
-  a file tool or a lone shell; and a job whose run overlapped any other session's shell, even one
-  that ended long before the job wrote, leaves all its writes unattributed, since a snapshot cannot
-  tell when during the run a path changed.
+- The cost of the rule: while another session's foreground command, or a job that has changed the
+  worktree, runs, this session's shell writes stay unattributed until it names them in a commit or
+  writes them with a file tool or a lone shell; a job's first write can be claimed by another
+  session's foreground command that started before it; and a job whose run overlapped any other
+  session's shell, even one that ended long before the job wrote, leaves all its writes
+  unattributed, since a snapshot cannot tell when during the run a path changed.
 
 Session logs may hold calls to `release_claim`, a former tool that released a session's claims, and
 the `claim_released` events it recorded; they replay unchanged.
@@ -738,11 +749,16 @@ file-tool Edit/Write (both under the docs store lock), is recorded as that sessi
 against the file's HEAD content, persisted per worktree in its git directory
 (`ycc/bookkeeping-lines.json`). Changes nobody recorded (shell edits, client writes, hand edits) are
 unattributed, as are the lines of a session that is no longer live, so a finished session's
-leftovers ride along with the next commit of that file. Where another live session's line changes
-are recorded in a bookkeeping file, the changeset takes HEAD plus only this session's and
-unattributed lines, listing the file as partial, or leaves the file out when this session changed
-none of it. A session that deletes or replaces another's inserted lines, or edits a file another
-session created, takes that session's change along so the result stays well-formed; a list item,
+leftovers ride along with the next commit of a session that edits that file. Where another live
+session's line changes are recorded in a bookkeeping file, the changeset takes HEAD plus only this
+session's and unattributed lines, listing the file as partial. A bookkeeping file in which this
+session recorded no change, other than the committed task's own file, is left out, whoever changed
+it (another live session, an ended one, or a shell, client or hand edit) and whether it was dirty
+before this session or became so since: the change manifest and commit result list it, and naming
+it in `paths` takes it whole. A session idle-reclaimed and reopened under the same id is live
+again and gets its lines back. A session that deletes or replaces another's inserted lines, or
+edits a file another session created, takes that session's change along so the result stays
+well-formed; a list item,
 indented or blank line it adds under a heading or key line another session added keeps that line,
 and the line of the same heading or key it replaced, but not the rest of that session's change. A
 task file whose line version would still not parse as a task, or a file with a change that could not
@@ -754,11 +770,10 @@ out are recorded by line identity (read-only client inspections do not replace t
 commit takes one of them (or the whole content), the remaining sessions' lines, and this session's
 later ones, stay attributed on top of the new HEAD; any other HEAD change re-anchors the record with
 the remaining differences unattributed. Publishing a partial commit, or retrying it, leaves the
-file's index entry alone when something other than the old HEAD content was staged there.
-Bookkeeping files with no live session's recorded changes follow the rules below. Watch runs, which
-have no commit tool, commit their own bookkeeping lines when they report, so their notes do not
-linger for a later commit to sweep in; if that commit fails, the report is refused unless it is an
-alert naming the uncommitted edits.
+file's index entry alone when something other than the old HEAD content was staged there. Watch
+runs, which have no commit tool, commit their own bookkeeping lines when they report, so their
+notes do not linger for a later commit to sweep in; if that commit fails, the report is refused
+unless it is an alert naming the uncommitted edits.
 
 A session's changeset — reviewed, inspected by clients, and committed — then:
 
@@ -766,8 +781,8 @@ A session's changeset — reviewed, inspected by clients, and committed — then
   the unattributed ones (the change manifest, and the commit result or its "nothing to commit"
   refusal, say to name them in `paths`);
 - includes paths both claimed, reporting them as shared;
-- adopts baseline-dirty paths that changed since the baseline, whole, reporting the earlier changes
-  that ride along;
+- adopts baseline-dirty paths other than bookkeeping files that changed since the baseline,
+  whole, reporting the earlier changes that ride along;
 - leaves out baseline-dirty paths only another scope has written since.
 
 A commit (the `commit` tool, in work and chat modes) refuses a path in its changeset while another
@@ -875,11 +890,15 @@ keeps working and their session notices stay shown when the setting is off or tu
     one-line live status (at most 300 characters; longer agent text is clipped with a note in the
     tool result rather than rejected); empty text clears it. It lives only in the live session and
     ends with it, and a session notice keeps a quiet session in session listings. The session's
-    work completing also clears it: a `commit` that finalizes a task (work or chat mode), whose
-    result says so, and a work-mode `finish`. A chat turn that ends, waiting for the user, keeps
-    it. Timed notices are never cleared automatically; the commit result lists the session's own
-    active timed notices that name the committed task (in their tasks or `to`), so it can clear or
-    supersede them.
+    work completing also clears it: every `commit` that commits (work or chat mode, with or
+    without a task; a retry that only replays a completed finalization does not), whose result
+    says so, and a work-mode `finish`. A notice set after that stays. A chat turn that ends,
+    waiting for the user, keeps it. Idle expiry hides it: a session that is not working (no turn,
+    running job, pending question or pause) and holds no lease, with no activity for 2 hours, drops
+    its notice from session listings, notice-board deliveries and `ListProjectNotices`, and with it
+    the listing the notice kept, until it is active again. Timed notices are never cleared
+    automatically; the commit result lists the session's own active timed notices that name the
+    committed task (in their tasks or `to`), so it can clear or supersede them.
   - With `expires_in`, `notice(text, expires_in, subject?, supersedes?, to?)` posts a **timed
     notice** to the project board: one line of at most 500 characters, an optional subject of at
     most 60 (a service, or "master tests"), and an expiry from 1 minute to 24 hours. It outlives the
@@ -922,9 +941,11 @@ keeps working and their session notices stay shown when the setting is off or tu
   Notices persist per project in the daemon state directory (`<state>/ycc/notices/`, keyed by the
   primary tree), outside the worktree and git; the poster's log records `notice_posted` /
   `notice_cleared`.
-  `list_sessions` and the `list_backlog` footer show each session's session notice on its row and
-  the active timed notices in a board section; watch-run context lists session notices with the
-  live sessions. Every coordinator's first checkpoint, a watch run's
+  `list_sessions` and the `list_backlog` footer show each session's session notice on its row
+  with the time it was set, and the active timed notices in a board section. Set, post and lease
+  start times show the time of day (`01:41 UTC`) while recent and the date too (`2026-12-01 01:41
+  UTC`) once 12 hours old or from an earlier UTC day. Watch-run context lists session notices with
+  the live sessions. Every coordinator's first checkpoint, a watch run's
   included, delivers the current timed notices and other sessions' session notices as its opening
   context; later checkpoints deliver a digest of timed notices posted or cleared by other sessions
   since the last one, and the first checkpoint of each later run (a new message, a job wake-up, a
@@ -959,12 +980,23 @@ except for exclusive leases.
   project's leases in memory, keyed by the primary tree, and records the holder session, its
   focused tasks, the reason, and the acquired and expiry times. Acquiring a lease another
   session holds fails at once, naming the holder, its reason and the expiry. Nothing waits or polls.
+  The tool description asks for target names, not actions, in one concise form: `<host>:<service>`
+  or `<service>`. Because names still vary, a successful acquire compares the name's target words
+  with other sessions' held leases: lowercase runs of letters and digits (split on spaces, `-`,
+  `_`, `/`, `:`, `.` and other punctuation) without action verbs (`restart`, `deploy`, `build`,
+  `run`, `check`, `test`, `sync`, `update`, `start`, `stop` and similar), join words, single
+  characters, numbers and version tags such as `v2`. Leases sharing a word (`web-dist` and
+  `web dist`, `cubey normalize-v2` and `restart normalize-v2`) are listed in a warning at the top of
+  the result with holder, reason and expiry, asking the caller to release its lease and wait if
+  the target is the same. The lease is still granted: overlap is a guess, so it never refuses.
   Acquiring a lease the session already holds renews it with the new reason and ttl. A session may
   hold 8 leases. With `job_id`, a running background job of the session, the lease is also
   released when that job exits, so it outlives the turn; a renewal without `job_id` keeps the job.
-  A lease is released by `release_lease` (holder only), at expiry, when its job's execution has
-  stopped, and when the holder session ends (stopped or reclaimed, which also kills its jobs). A
-  lease belongs to the holder's session id: while its job may still run, it stays held for a
+  A lease is released by `release_lease` (holder only; for a lease nobody holds, such as one that
+  already expired or ended with its job, it reports that, and the session's last release of it,
+  rather than failing), at expiry, when its job's execution has stopped, and when the holder
+  session ends (stopped or reclaimed, which also kills its jobs). A lease belongs to the holder's
+  session id: while its job may still run, it stays held for a
   closed session, a reopen of that session takes it over, and job-bound leases survive a daemon
   restart or crash in `<state-dir>/leases.json` (`docs/design/async-jobs.md`). A job-bound
   acquire, renewal or release is acknowledged only once that file records it. A job whose
@@ -978,7 +1010,8 @@ except for exclusive leases.
   A refusal points to the `list_backlog` footer, which shows held leases under their holder, as
   `list_sessions` and `ListProjectNotices` sessions (as `leases`) do; a held lease keeps a quiet
   session listed. While session coordination is off, `list_sessions` is still offered and lists
-  only the other sessions holding leases (no claims, notices or `path=` queries), and
+  only the other sessions holding leases (no claims, notices or `path=` queries; with none, or for a
+  `path=`, it answers informationally that coordination is off and there is nothing to list), and
   `ListProjectNotices` lists the sessions holding leases without focus, intent or claims; the web
   and iOS Live sessions views show them below the coordination-off note, and the iOS More menu
   always offers that view (the web sidebar line appears only while a lease is held). A stopping
@@ -1033,7 +1066,9 @@ provide scope; `mode` is `literal` (default) or `regex`; `output` is `matches` (
 `count`; `context` adds 0–10 nearby lines to match output; and `limit` (default 100, maximum 500),
 `max_bytes` (default 32 KiB, maximum 64 KiB), and `offset` bound and continue results. Calls execute
 `rg` with direct argv—never shell interpolation or a fallback that changes semantics—and report an
-actionable error when the executable, arguments, path, or regular expression is invalid. Successful
+actionable error when the executable, arguments, path, or regular expression is invalid (an
+over-cap `context` points to Read with offset/limit; an over-cap Bash `timeout_s` points to
+`run_in_background`, whose jobs have no runtime limit). Successful
 results start with `status=ok`, `status=no_match`, or `status=end`, plus the effective mode/output,
 scope, offset, returned-record count, and truncation state. Truncated results include `next_offset`;
 repeating the same call with that offset retrieves the next deterministic path-sorted record range.
@@ -1069,7 +1104,10 @@ read daemon credentials or process state (proposed task 0432; not implemented).
 
 Write defaults to create-only; replacing an existing
 file requires an explicit overwrite policy and its current full-content SHA-256 revision. Missing,
-invalid, or stale preconditions leave existing content unchanged. Successful file mutations report
+invalid, or stale preconditions leave existing content unchanged; an all-zero revision is refused
+as a placeholder, with advice to Read the file for its real revision. An Edit whose `old_string`
+and `new_string` are identical writes nothing: it succeeds as a no-op when the text matches exactly
+once and fails like any Edit when it is missing or ambiguous. Successful file mutations report
 before/after size and line counts plus the resulting revision; Edit additionally reports a bounded,
 line-referenced changed-region excerpt while retaining exact-match semantics. Text Read accepts
 regular files, scans at most 8 MiB, retains at most 64 KiB per source line, renders at most 2,000
@@ -1674,6 +1712,10 @@ Checks are:
   reported as `off`, not as an alert.
 - **Disk**, every five minutes: free space on each filesystem holding daemon state or a registered
   project; warn below 20 GB, fail below 10 GB.
+- **Daemon build** (`daemon:build`), computed on every read: the running binary's short VCS revision
+  (and whether its tree had uncommitted changes), commit time, binary build time, start time and
+  uptime, and Go version, so operators can see which revision is live. It is informational and
+  always `ok`.
 
 Real traffic counts as evidence. A successful model turn or web-tool request marks its check healthy
 and postpones the next probe. A failed one triggers a confirming re-check shortly afterwards (at

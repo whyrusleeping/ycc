@@ -122,3 +122,32 @@ export function holderLabel(s: TaskHolder): string {
   if (s.loop) return `loop ${shortSessionId(s.sessionId)}`;
   return s.title.trim() || shortSessionId(s.sessionId);
 }
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/**
+ * The sidebar's one-line live-sessions strip, or null when there is nothing
+ * worth a line: with coordination on, live sessions, held leases and active
+ * notices ("3 live · 1 lease · 2 notices"), once the board has loaded and lists
+ * any; with it off, only sessions holding leases. The view stays reachable
+ * from the palette and the question screen's notices.
+ */
+export function coordinationLine(c: {
+  on: boolean;
+  /** The board has loaded (coordination on). */
+  loaded: boolean;
+  sessions: number;
+  notices: number;
+  leases: number;
+}): { state: string; tone: "waiting" | "idle" } | null {
+  if (!c.on) return c.leases > 0 ? { state: plural(c.leases, "lease", "leases"), tone: "idle" } : null;
+  if (!c.loaded || (c.sessions === 0 && c.notices === 0 && c.leases === 0)) return null;
+  const state = [
+    c.sessions ? `${c.sessions} live` : "",
+    c.leases ? plural(c.leases, "lease", "leases") : "",
+    c.notices ? plural(c.notices, "notice", "notices") : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return { state, tone: c.notices ? "waiting" : "idle" };
+}

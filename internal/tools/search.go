@@ -57,7 +57,7 @@ func search(ws *Workspace) *gollama.Tool {
 			},
 			"mode":              map[string]any{"type": "string", "enum": []string{"literal", "regex"}, "description": "default literal"},
 			"output":            map[string]any{"type": "string", "enum": []string{"matches", "files", "count"}, "description": "default matches"},
-			"context":           map[string]any{"type": "integer", "minimum": 0, "maximum": maxSearchContext, "description": "context lines (matches output only)"},
+			"context":           map[string]any{"type": "integer", "minimum": 0, "maximum": maxSearchContext, "description": "context lines before and after each match, 0-10 (matches output only)"},
 			"limit":             map[string]any{"type": "integer", "minimum": 1, "maximum": maxSearchLimit, "description": "records per page (default 100)"},
 			"max_bytes":         map[string]any{"type": "integer", "minimum": 1024, "maximum": maxSearchBytes, "description": "record byte budget (default 32768)"},
 			"offset":            map[string]any{"type": "integer", "minimum": 0, "description": "prior page's next_offset"},
@@ -196,7 +196,11 @@ func searchCall(ws *Workspace) func(context.Context, any) (*gollama.ToolResult, 
 		}
 		contextLines := getInt(params, "context", 0)
 		if contextLines < 0 || contextLines > maxSearchContext {
-			return errResult("Search: context must be between 0 and %d", maxSearchContext), nil
+			msg := fmt.Sprintf("Search: context must be between 0 and %d, got %d", maxSearchContext, contextLines)
+			if contextLines > maxSearchContext {
+				msg += ". " + searchContextHint
+			}
+			return errResult("%s", msg), nil
 		}
 		if contextLines != 0 && output != "matches" {
 			return errResult("Search: context is only valid with output=matches"), nil

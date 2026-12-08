@@ -13,6 +13,7 @@ import (
 
 	"github.com/whyrusleeping/ycc/internal/engine"
 	"github.com/whyrusleeping/ycc/internal/event"
+	"github.com/whyrusleeping/ycc/internal/jobs"
 	"github.com/whyrusleeping/ycc/internal/orchestrator"
 	"github.com/whyrusleeping/ycc/internal/project"
 )
@@ -903,5 +904,167 @@ func TestSessionNoticeClearedOnWorkFinishKeptOnChatIdle(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A quiet session's notice lapses after intentIdleExpiry: it drops out of
+// session listings, notice-board deliveries and ListProjectNotices' intents,
+// while a quiet session with a running job or a held lease keeps it shown.
+// Notices set on an earlier day or 12 hours ago show their date.
+func TestSessionNoticesLapseWhenQuietAndShowTheirDate(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	ws := t.TempDir()
+	sessionGitAt(t, ws, "init", "-q")
+	m := NewManager(nil, ws)
+	m.SetProjects(project.NewMemory())
+	if _, err := m.AddProject(ws, "proj"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(m.ReclaimAll)
+	if err := m.SetSessionCoordination("proj", true); err != nil {
+		t.Fatal(err)
+	}
+	mk := func(id, intent string) *Session {
+		s := newStopSession(t)
+		s.ID, s.Workspace, s.Mode = id, ws, "chat"
+		s.board = &sessionBoard{m: m, s: s, primary: ws}
+		s.coordinationOn = func() bool { return true }
+		s.deps = &orchestrator.Deps{Jobs: jobs.NewRegistry()}
+		m.mu.Lock()
+		m.sessions[id] = s
+		m.mu.Unlock()
+		s.emitter.Emit(event.Narration, map[string]any{"msg": "started"})
+		if intent != "" {
+			if _, err := s.declareIntent(intent); err != nil {
+				t.Fatal(err)
+			}
+		}
+		s.mu.Lock()
+		s.status = event.StatusIdle
+		s.mu.Unlock()
+		return s
+	}
+	quiet, leased, busy := mk("s_quiet", "quiet work"), mk("s_leased", "deploying"), mk("s_busy", "soaking")
+	viewer := mk("s_viewer", "")
+	if _, _, err := m.acquireLease(leased, ws, "cubey:normalize-v2", "deploy", 24*time.Hour, "", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	job, ok := busy.deps.Jobs.TryStartTracked("bash", "soak", "coordinator")
+	if !ok {
+		t.Fatal("job did not start")
+	}
+	t.Cleanup(func() {
+		job.Finish(jobs.Done, "done")
+		job.ExecutionComplete()
+	})
+	shown := func(now time.Time) (listed, intents []string) {
+		for _, ls := range m.liveSessions(ws, viewer.ID, now, false) {
+			if ls.Intent != "" {
+				listed = append(listed, ls.ID)
+			}
+		}
+		for _, in := range m.sessionIntents(ws, viewer.ID, now) {
+			intents = append(intents, in.SessionID)
+		}
+		return listed, intents
+	}
+	all := []string{"s_busy", "s_leased", "s_quiet"}
+	if listed, intents := shown(time.Now().Add(intentIdleExpiry - time.Minute)); !reflect.DeepEqual(listed, all) || !reflect.DeepEqual(intents, all) {
+		t.Fatalf("before the cutoff: listed %v, intents %v", listed, intents)
+	}
+	later := time.Now().Add(intentIdleExpiry + time.Minute)
+	kept := []string{"s_busy", "s_leased"}
+	if listed, intents := shown(later); !reflect.DeepEqual(listed, kept) || !reflect.DeepEqual(intents, kept) {
+		t.Fatalf("after the cutoff: listed %v, intents %v", listed, intents)
+	}
+	for _, ls := range m.liveSessions(ws, viewer.ID, later, false) {
+		if ls.ID == quiet.ID {
+			t.Fatalf("the quiet session with a lapsed notice is still listed: %+v", ls)
+		}
+	}
+	if footer := m.otherSessionsNote(ws, viewer.ID, later); strings.Contains(footer, "quiet work") || !strings.Contains(footer, "deploying") {
+		t.Fatalf("list_backlog footer after the cutoff:\n%s", footer)
+	}
+	digest, err := viewer.drainBoardDigest(later)
+	if err != nil || len(digest) != 1 || strings.Contains(digest[0], "quiet work") || !strings.Contains(digest[0], "soaking") {
+		t.Fatalf("opening digest after the cutoff: %q, %v", digest, err)
+	}
+	// Activity brings the notice back.
+	quiet.emitter.Emit(event.Narration, map[string]any{"msg": "back"})
+	if _, intents := shown(time.Now().Add(time.Minute)); !reflect.DeepEqual(intents, all) {
+		t.Fatalf("after new activity: intents %v", intents)
+	}
+
+	// Cross-day and old notices show their date; recent same-day ones the time.
+	now := time.Date(2026, 12, 2, 9, 30, 0, 0, time.UTC)
+	for at, want := range map[time.Time]string{
+		time.Date(2026, 12, 2, 1, 41, 0, 0, time.UTC):                  "01:41 UTC",
+		time.Date(2026, 12, 1, 23, 50, 0, 0, time.UTC):                 "2026-12-01 23:50 UTC",
+		time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC):                 "2026-11-30 10:00 UTC",
+		time.Date(2026, 12, 2, 21, 0, 0, 0, time.UTC):                  "21:00 UTC",
+		time.Date(2026, 12, 2, 23, 0, 0, 0, time.FixedZone("x", 3600)): "22:00 UTC",
+	} {
+		if got := setTimeText(at, now); got != want {
+			t.Errorf("setTimeText(%s) = %q, want %q", at, got, want)
+		}
+	}
+	if got := setTimeText(now.Add(-12*time.Hour-time.Minute), now.Add(23*time.Hour)); got != "2026-12-01 21:29 UTC" {
+		t.Errorf("12-hour-old notice = %q", got)
+	}
+	leased.noticeMu.Lock()
+	leased.intentAt = time.Now().Add(-26 * time.Hour)
+	leased.noticeMu.Unlock()
+	day := leased.intentAt.UTC().Format("2006-01-02")
+	if got := m.otherSessionsNote(ws, viewer.ID, time.Now()); !strings.Contains(got, `notice: "deploying" (set `+day) {
+		t.Fatalf("listing of a day-old notice lacks its date:\n%s", got)
+	}
+	fresh := mk("s_fresh", "")
+	if digest, err := fresh.drainBoardDigest(time.Now()); err != nil || len(digest) != 1 || !strings.Contains(digest[0], `"deploying" (set `+day) {
+		t.Fatalf("opening digest of a day-old notice: %q, %v", digest, err)
+	}
+}
+
+// Any successful commit clears the committing session's notice, a chat commit
+// without a task included, and the commit result says so; a notice set after
+// the commit stays.
+func TestChatCommitClearsSessionNoticeAndANewOneStays(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	ws := t.TempDir()
+	sessionGitAt(t, ws, "init", "-q")
+	sessionGitAt(t, ws, "config", "user.name", "t")
+	sessionGitAt(t, ws, "config", "user.email", "t@example.invalid")
+	sessionGitAt(t, ws, "commit", "-q", "--allow-empty", "-m", "init")
+	stub := scriptedToolStub(t, []*[2]string{
+		{"notice", `{"text":"Implementing the greeting"}`},
+		{"Write", `{"file_path":"greeting.txt","content":"hello\n"}`},
+		{"commit", `{"message":"add greeting"}`},
+		{"notice", `{"text":"Following up on the greeting"}`},
+		{"", "Committed."},
+	})
+	m := NewManager(stubRegistry(t, stub.URL), ws)
+	m.SetProjects(project.NewMemory())
+	if _, err := m.AddProject(ws, "proj"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(m.ReclaimAll)
+	if err := m.SetSessionCoordination("proj", true); err != nil {
+		t.Fatal(err)
+	}
+	s, err := m.Start(Config{Project: "proj", Mode: "chat", Prompt: "add a greeting"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitIdleCount(t, s, 1)
+	var commitResult string
+	for _, ev := range eventsOf(s, event.ToolResult) {
+		if ev.Data["name"] == "commit" {
+			commitResult = fmt.Sprint(ev.Data["result"])
+		}
+	}
+	if !strings.Contains(commitResult, "committed ") || !strings.Contains(commitResult, `session notice cleared (it was "Implementing the greeting")`) {
+		t.Fatalf("commit result = %q", commitResult)
+	}
+	if text, _ := s.intent(); text != "Following up on the greeting" {
+		t.Fatalf("session notice after the commit and a new notice = %q", text)
 	}
 }
