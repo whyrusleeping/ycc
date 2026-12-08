@@ -370,6 +370,23 @@ func (l *Loop) backend() (Turner, string, modelIdentity, Thinking) {
 	return l.Client, l.Model, id, Thinking{Thinking: l.Thinking, Effort: l.Effort, ThinkingDisplay: l.ThinkingDisplay}
 }
 
+// capRetryEffortFor returns the effort for retrying a turn that spent its whole
+// output cap without a tool call: medium from high or above, low from medium,
+// and "" (no retry) when thinking is off, already low, or the backend has no
+// effort levels.
+func capRetryEffortFor(backend string, think Thinking) string {
+	if think.Thinking == "" || strings.EqualFold(backend, "ollama") {
+		return ""
+	}
+	switch strings.ToLower(think.Effort) {
+	case "max", "xhigh", "high":
+		return "medium"
+	case "medium":
+		return "low"
+	}
+	return ""
+}
+
 // defaultMaxTurns is the per-Run backstop applied when Loop.MaxTurns is unset
 // (0). It is deliberately high (1000) so that normal multi-step work — the
 // implementer's read → edit → build → test → fix cycles across several files —
@@ -980,6 +997,10 @@ func (l *Loop) Run(ctx context.Context) (*Result, error) {
 		maxTurns = defaultMaxTurns
 	}
 
+	// capRetryEffort is the lowered effort for the one retry of a turn that spent
+	// its whole output cap without a tool call; "" when no retry is pending.
+	capRetryEffort := ""
+
 	// turn resets to 1 on every Run, so MaxTurns is a per-Run budget rather
 	// than a cumulative one across revise rounds (see defaultMaxTurns).
 	for turn := 1; turn <= maxTurns; turn++ {
@@ -1016,6 +1037,9 @@ func (l *Loop) Run(ctx context.Context) (*Result, error) {
 			Thinking:        think.Thinking,
 			Effort:          think.Effort,
 			ThinkingDisplay: think.ThinkingDisplay,
+		}
+		if capRetryEffort != "" {
+			opts.Effort = capRetryEffort
 		}
 		if l.MaxTok > 0 {
 			opts.Options = &gollama.Options{MaxTokens: l.MaxTok}
@@ -1201,9 +1225,22 @@ func (l *Loop) Run(ctx context.Context) (*Result, error) {
 		}
 
 		if len(msg.ToolCalls) == 0 {
-			// Leave the pending input unanswered. Retrying the same cap automatically
-			// just spends another turn; partial/unsigned output must not enter history.
+			// Leave the pending input unanswered: partial/unsigned output must not
+			// enter history. The whole cap usually went to one thinking block, so
+			// re-ask the same request once at lower effort before failing.
 			if truncated {
+				if capRetryEffort != "" {
+					return &Result{Report: msg.Content, Turns: turn, Truncated: true},
+						fmt.Errorf("turn %d truncated at the output token cap with no tool call, also when retried at effort %q; ask for smaller steps, lower the effort, or raise max_tokens, then retry", turn, capRetryEffort)
+				}
+				if lower := capRetryEffortFor(ident.Backend, think); lower != "" {
+					capRetryEffort = lower
+					l.Emitter.Emit(event.Narration, map[string]any{"msg": fmt.Sprintf("turn %d spent the whole output cap without a tool call; retrying once at effort %q", turn, lower)})
+					if err := l.durableEmitError(ctx); err != nil {
+						return nil, err
+					}
+					continue
+				}
 				return &Result{Report: msg.Content, Turns: turn, Truncated: true},
 					fmt.Errorf("turn %d truncated at the output token cap with no tool call; raise max_tokens or reduce thinking, then retry", turn)
 			}
@@ -1227,6 +1264,8 @@ func (l *Loop) Run(ctx context.Context) (*Result, error) {
 			l.history = append(l.history, msg)
 			return &Result{Report: msg.Content, Turns: turn, NoContent: noContentYield}, nil
 		}
+		// The model acted, so later turns return to the configured effort.
+		capRetryEffort = ""
 		// Keep tool arguments exactly as emitted; invalid calls get error results.
 		// Truncated reasoning blocks cannot be replayed safely.
 		if truncated {

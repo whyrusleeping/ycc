@@ -61,8 +61,18 @@ func TestModelContextBudget(t *testing.T) {
 		t.Fatalf("configured context budget = (%d, %v), want (12345, .65)", window, fraction)
 	}
 	known := Model{Backend: "anthropic", Model: "claude-opus-4-6"}
-	if window, fraction := known.ContextBudget(); window != 200000 || fraction != DefaultContextSafeFraction {
+	if window, fraction := known.ContextBudget(); window != 1000000 || fraction != DefaultContextSafeFraction {
 		t.Fatalf("known context budget = (%d, %v)", window, fraction)
+	}
+	for model, want := range map[string]int{
+		"claude-fable-5-2": 1000000, "claude-mythos-5": 1000000, "claude-opus-5-5": 1000000,
+		"claude-sonnet-4-6": 1000000, "claude-haiku-5-5": 1000000,
+		"claude-opus-4-5": 200000, "claude-sonnet-4-5-20250929": 200000, "claude-sonnet-4-20250514": 200000,
+		"claude-haiku-4-5": 200000, "claude-3-5-sonnet-20241022": 200000,
+	} {
+		if window, _ := (Model{Backend: "anthropic", Model: model}).ContextBudget(); window != want {
+			t.Fatalf("%s context window = %d, want %d", model, window, want)
+		}
 	}
 	for _, model := range []string{"gpt-6", "gpt-6-astra"} {
 		m := Model{Backend: "openai", Model: model}

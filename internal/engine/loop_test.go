@@ -273,6 +273,57 @@ func TestLoopTruncationLeavesPendingHistory(t *testing.T) {
 	}
 }
 
+// With thinking on, a no-tool truncation is re-asked once at lower effort on the
+// same clean history; effort returns to normal once the model acts, and a
+// second truncation in a row fails.
+func TestLoopTruncationRetriesOnceAtLowerEffort(t *testing.T) {
+	t.Run("recovers", func(t *testing.T) {
+		turner := &effortTurner{scriptedTurner: &scriptedTurner{responses: []*gollama.ResponseMessageGenerate{
+			truncatedTurn(""), assistantToolCall("read_file", `{"path":"x"}`), assistantText("done"),
+		}}}
+		loop := newLoop(t, turner)
+		loop.Backend, loop.Thinking, loop.Effort = "anthropic", "adaptive", "high"
+		loop.Seed("go")
+		res, err := loop.Run(context.Background())
+		if err != nil || res.Report != "done" {
+			t.Fatalf("Run: res=%+v err=%v", res, err)
+		}
+		if got := strings.Join(turner.efforts, ","); got != "high,medium,high" {
+			t.Fatalf("efforts = %s, want high,medium,high", got)
+		}
+		if len(turner.msgs[1]) != 1 || turner.msgs[1][0].Content != "go" {
+			t.Fatalf("retry saw partial history: %+v", turner.msgs[1])
+		}
+	})
+	t.Run("fails after one retry", func(t *testing.T) {
+		turner := &effortTurner{scriptedTurner: &scriptedTurner{responses: []*gollama.ResponseMessageGenerate{
+			truncatedTurn(""), truncatedTurn(""),
+		}}}
+		loop := newLoop(t, turner)
+		loop.Backend, loop.Thinking, loop.Effort = "anthropic", "adaptive", "medium"
+		loop.Seed("go")
+		res, err := loop.Run(context.Background())
+		if err == nil || !strings.Contains(err.Error(), `retried at effort "low"`) || res == nil || !res.Truncated || turner.calls != 2 {
+			t.Fatalf("second truncation did not fail: res=%+v err=%v calls=%d", res, err, turner.calls)
+		}
+		if len(loop.history) != 1 {
+			t.Fatalf("partial turns entered history: %+v", loop.history)
+		}
+	})
+}
+
+type effortTurner struct {
+	*scriptedTurner
+	efforts []string
+	msgs    [][]gollama.Message
+}
+
+func (e *effortTurner) TurnCtx(ctx context.Context, opts gollama.RequestOptions) (*gollama.ResponseMessageGenerate, error) {
+	e.efforts = append(e.efforts, opts.Effort)
+	e.msgs = append(e.msgs, opts.Messages)
+	return e.scriptedTurner.TurnCtx(ctx, opts)
+}
+
 func TestLoopTruncatedToolCallPreservesExecution(t *testing.T) {
 	partial := assistantToolCall("probe", `{}`)
 	partial.StopReason = "max_tokens"

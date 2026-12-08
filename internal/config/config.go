@@ -304,7 +304,7 @@ func knownContextWindow(backend, model string) int {
 	switch backend {
 	case "anthropic":
 		if strings.HasPrefix(model, "claude-") {
-			return 200000
+			return claudeContextWindow(model)
 		}
 	case "openai":
 		switch {
@@ -325,6 +325,39 @@ func knownContextWindow(backend, model string) int {
 
 func knownModelPrefix(model, prefix string) bool {
 	return model == prefix || strings.HasPrefix(model, prefix+"-") || strings.HasPrefix(model, prefix+".")
+}
+
+// claudeContextWindow follows Anthropic's published model table: the Fable and
+// Mythos lines, every 5.x or later model, and Opus/Sonnet 4.6+ take 1M input
+// tokens; older ids (including "claude-3-5-sonnet-…" and dated snapshots such
+// as "claude-sonnet-4-20250514") take 200K.
+func claudeContextWindow(model string) int {
+	parts := strings.Split(strings.TrimPrefix(model, "claude-"), "-")
+	if len(parts) < 2 {
+		return 200000
+	}
+	line := parts[0]
+	if line == "fable" || line == "mythos" {
+		return 1000000
+	}
+	if _, err := strconv.Atoi(line); err == nil {
+		return 200000 // old "claude-<major>-<minor>-<line>" naming
+	}
+	major, err := strconv.Atoi(parts[1])
+	if err != nil {
+		return 200000
+	}
+	minor := 0
+	if len(parts) > 2 {
+		// A dated snapshot puts YYYYMMDD where the minor version would be.
+		if n, err := strconv.Atoi(parts[2]); err == nil && n < 100 {
+			minor = n
+		}
+	}
+	if major >= 5 || (major == 4 && minor >= 6) {
+		return 1000000
+	}
+	return 200000
 }
 
 // ResolveThinking fills in defaults for unset fields and normalizes the

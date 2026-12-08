@@ -503,10 +503,13 @@ missing declared sibling is rejected with an actionable JSON resend error before
 arguments remain unchanged in history and events. Ordinary literal markup is not rejected solely
 for containing parameter tags.
 
-An output-token-limit stop with no tool call records the partial turn and usage but returns an
-error, not completion. It adds no partial assistant turn or synthetic continuation to model history
-and does not automatically retry. Increase the output cap or reduce thinking before retrying;
-reopen likewise leaves the original input pending. Legacy no-tool truncation retries replay without
+An output-token-limit stop with no tool call records the partial turn and usage but adds no partial
+assistant turn or synthetic continuation to model history. When thinking is on with an effort level
+the backend expresses, the loop re-sends the same request once at lower effort (medium from high or
+above, low from medium), because the whole cap usually went to one reasoning block; effort returns
+to the configured level once the model acts. Otherwise, or if the retry also stops at the cap, the
+run returns an error, not completion. Increase the output cap, lower effort, or ask for smaller steps
+before retrying; reopen likewise leaves the original input pending. Legacy no-tool truncation retries replay without
 their implicit stubs/nudges; truncated tool-call turns retain calls/results but drop incomplete
 reasoning state.
 
