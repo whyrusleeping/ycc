@@ -319,7 +319,8 @@ and its first screen has no Back; drill-ins inside it (backlog → task, history
 before. A sidebar toggle (`sidebar.leading`) in the detail toolbar collapses or restores the sidebar
 so diffs, backlog lanes, and transcripts can use the full inner display width; while it is hidden, a
 rightward swipe from the leading edge drags it back out (unless a drill-in's back swipe owns that
-edge). Returning to the
+edge), and while it is shown, a leftward swipe starting just right of its divider pushes it away (the
+screen's trailing edge stays with the quick-reply swipe). Returning to the
 empty placeholder restores the sidebar automatically. The sidebar marks the row of the open session
 even after drilling into a session from another detail screen.
 

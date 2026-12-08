@@ -135,8 +135,8 @@ struct LandingView: View {
                     Analytics.action("sidebar.show", via: .swipe)
                     sidebarVisible = true
                 } : nil,
-                // The trailing edge pushes it away again wherever the detail
-                // bar carries the sidebar button.
+                // A leftward swipe at its divider pushes it away again
+                // wherever the detail bar carries the sidebar button.
                 onEdgeSwipeClose: twoPane && !router.path.isEmpty ? {
                     Analytics.action("sidebar.hide", via: .swipe)
                     sidebarVisible = false

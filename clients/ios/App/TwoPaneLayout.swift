@@ -20,9 +20,9 @@ import SwiftUI
 /// While the sidebar is hidden and `onEdgeSwipeOpen` is set, a rightward
 /// swipe from the leading edge drags the sidebar out over the detail; a
 /// committed swipe calls `onEdgeSwipeOpen`, which shows it for good. While
-/// it is shown and `onEdgeSwipeClose` is set, a leftward swipe from the
-/// trailing edge (the detail's far side) calls `onEdgeSwipeClose`, like the
-/// detail bar's sidebar button.
+/// it is shown and `onEdgeSwipeClose` is set, a leftward swipe from just
+/// right of its divider calls `onEdgeSwipeClose`, like the detail bar's
+/// sidebar button.
 struct TwoPaneLayout<Sidebar: View, Detail: View>: View {
     var showsSidebar: Bool
     var onEdgeSwipeOpen: (() -> Void)? = nil
@@ -38,7 +38,7 @@ struct TwoPaneLayout<Sidebar: View, Detail: View>: View {
     @State private var dragX: CGFloat = 0
 
     /// How far in from the leading edge a swipe may start and still open,
-    /// and from the trailing edge to close.
+    /// and right of the sidebar's divider to close.
     private static var edgeGrabWidth: CGFloat { 24 }
     /// The x of the fold's centre, while the device is partly folded with the
     /// fold running top to bottom (a book); nil when flat or in portrait.
@@ -108,7 +108,7 @@ struct TwoPaneLayout<Sidebar: View, Detail: View>: View {
         // strip would swallow taps along the detail's leading edge.
         .simultaneousGesture(edgeOpenDrag(extent: sidebarExtent),
                              including: edgeSwipeEnabled ? .all : .subviews)
-        .simultaneousGesture(edgeCloseDrag,
+        .simultaneousGesture(edgeCloseDrag(extent: sidebarExtent),
                              including: edgeSwipeCloseEnabled ? .all : .subviews)
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
         .onGeometryChange(for: Bool.self) { $0.isPortrait } action: { isPortrait = $0 }
@@ -141,14 +141,18 @@ struct TwoPaneLayout<Sidebar: View, Detail: View>: View {
     }
 
     /// A mostly horizontal leftward swipe that starts within
-    /// ``edgeGrabWidth`` of the trailing edge hides the shown sidebar once
-    /// lifted far enough (or flung). The detail's width changes in one step,
-    /// as with the button, so the sidebar does not follow the finger.
-    private var edgeCloseDrag: some Gesture {
+    /// ``edgeGrabWidth`` right of the sidebar's divider pushes the shown
+    /// sidebar away once lifted far enough (or flung). The strip stays on the
+    /// detail side, clear of the session rows' own swipe actions, and away
+    /// from the screen's trailing edge, which belongs to the quick-reply
+    /// swipe. The detail's width changes in one step, as with the button, so
+    /// the sidebar does not follow the finger.
+    private func edgeCloseDrag(extent: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 12, coordinateSpace: .local)
             .onEnded { value in
                 guard edgeSwipeCloseEnabled,
-                      value.startLocation.x >= size.width - Self.edgeGrabWidth,
+                      value.startLocation.x >= extent,
+                      value.startLocation.x <= extent + Self.edgeGrabWidth,
                       abs(value.translation.width) > abs(value.translation.height),
                       value.translation.width < -60
                         || value.predictedEndTranslation.width < -160
