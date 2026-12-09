@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log"
 	"math/rand"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -714,6 +715,45 @@ func (l *Loop) PendingResponse() bool {
 	return false
 }
 
+// InterruptedToolResult is the synthetic result for a tool call whose Run was
+// cancelled (e.g. its subagent job killed) before the result entered history.
+const InterruptedToolResult = "(no result: the run was stopped while this tool call was in progress; it may have partly or fully run)"
+
+// closeInterruptedToolCalls gives each unanswered tool call of the last
+// assistant turn a synthetic result. A Run cancelled mid-batch returns with that
+// turn's tool calls unanswered, and continuing the same loop (send_to_agent with
+// context_mode=retain) would otherwise send them: Anthropic rejects that with a
+// 400 ("tool_use ids were found without tool_result blocks"). The results go
+// right after the batch's recorded ones, ahead of any message posted since.
+func (l *Loop) closeInterruptedToolCalls() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	ai := len(l.history) - 1
+	for ai >= 0 && l.history[ai].Role != "assistant" {
+		ai--
+	}
+	if ai < 0 || len(l.history[ai].ToolCalls) == 0 {
+		return
+	}
+	answered := map[string]bool{}
+	at := ai + 1
+	for i := ai + 1; i < len(l.history); i++ {
+		if l.history[i].Role == "tool" {
+			answered[l.history[i].ToolCallID] = true
+			at = i + 1
+		}
+	}
+	var missing []gollama.Message
+	for _, call := range l.history[ai].ToolCalls {
+		if !answered[call.ID] {
+			missing = append(missing, gollama.Message{Role: "tool", ToolCallID: call.ID, Content: InterruptedToolResult})
+		}
+	}
+	if len(missing) > 0 {
+		l.history = slices.Insert(l.history, at, missing...)
+	}
+}
+
 // appendToolResult appends a tool result message to the conversation, carrying
 // any native media (images/PDFs) the tool returned so multimodal Reads round-
 // trip to the model.
@@ -996,6 +1036,8 @@ func (l *Loop) Run(ctx context.Context) (*Result, error) {
 	if maxTurns == 0 {
 		maxTurns = defaultMaxTurns
 	}
+
+	l.closeInterruptedToolCalls()
 
 	// capRetryEffort is the lowered effort for the one retry of a turn that spent
 	// its whole output cap without a tool call; "" when no retry is pending.
