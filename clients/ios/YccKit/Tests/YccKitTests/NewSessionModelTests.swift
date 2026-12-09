@@ -201,6 +201,21 @@ final class NewSessionModelTests: XCTestCase {
         XCTAssertEqual(model.selectedSubagentModels, [])
     }
 
+    func testSubagentDisabledModelIsOffByDefaultButSelectable() async {
+        let source = MockNewSessionSource()
+        source.modes = [mode("work")]
+        source.models = modelList(["fast", "deep"], coordinator: "fast")
+        source.models.models[1].subagentDisabled = true
+        let model = NewSessionModel(source: source, defaults: MockDefaults())
+        await model.load()
+        XCTAssertNil(model.selectedSubagentModels)
+        XCTAssertTrue(model.allowsSubagentModel("fast"))
+        XCTAssertFalse(model.allowsSubagentModel("deep"))
+        // Opting a flagged model in starts from the default set, not every model.
+        model.setSubagentModel("deep", enabled: true)
+        XCTAssertEqual(model.selectedSubagentModels, ["fast", "deep"])
+    }
+
     // MARK: - Thinking picker
 
     func testThinkingChoicesFollowTheCoordinatorModel() async {

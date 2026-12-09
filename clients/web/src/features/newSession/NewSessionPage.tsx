@@ -205,6 +205,7 @@ export function NewSessionPage({ routeProject }: { routeProject: string | null }
   const selectedMode = modeList.find((m) => m.name === draft.mode);
   const otherMode = !!draft.mode && draft.mode !== defaultModeName;
   const subagentModels = draft.subagentModels;
+  const offByDefault = choice.models.filter((m) => m.subagentDisabled).map((m) => m.name);
   const subagentSummary = subagentModels === undefined ? "default" : subagentModels.length ? `${subagentModels.length} selected` : "none";
   // The more-options chip names whatever it holds that is away from its default.
   const moreNotes = [
@@ -472,12 +473,13 @@ export function NewSessionPage({ routeProject }: { routeProject: string | null }
                     setDraft((d) => ({ ...d, subagentModels: custom ? [] : undefined }));
                   }}
                 >
-                  <option value="default">All enabled models (default)</option>
+                  <option value="default">{offByDefault.length ? "Default models" : "All enabled models (default)"}</option>
                   <option value="custom">Only selected models</option>
                 </select>
               </label>
               <p className="muted small">
                 Applies to the spawn_agent tool for this session, not the work mode’s implementer or reviewers.
+                {subagentModels === undefined && offByDefault.length > 0 && ` Off by default: ${offByDefault.join(", ")}.`}
                 {subagentModels !== undefined && " Leave all models unchecked to turn off this tool."}
               </p>
               {subagentModels !== undefined && (
@@ -498,6 +500,7 @@ export function NewSessionPage({ routeProject }: { routeProject: string | null }
                           }}
                         />
                         {m.name}
+                        {m.subagentDisabled && <span className="muted"> (off by default)</span>}
                       </label>
                     ))}
                   </div>

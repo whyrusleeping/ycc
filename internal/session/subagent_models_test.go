@@ -4,6 +4,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/whyrusleeping/ycc/internal/config"
 	"github.com/whyrusleeping/ycc/internal/event"
 )
 
@@ -22,6 +23,33 @@ func TestSubagentModelsRestrictsGenericSpawnOnly(t *testing.T) {
 	// The restriction is separate from role assignments: role specs still resolve.
 	if _, err := s.agentSpec("a"); err != nil {
 		t.Fatalf("role model a was affected: %v", err)
+	}
+}
+
+func TestSubagentDisabledModelIsOffByDefault(t *testing.T) {
+	reg := config.NewRegistry(&config.Config{
+		Models: map[string]config.Model{
+			"a": {Backend: "ollama", BaseURL: "http://localhost:1", Model: "model-a"},
+			"b": {Backend: "ollama", BaseURL: "http://localhost:2", Model: "model-b", SubagentDisabled: true},
+		},
+		Roles: config.Roles{Coordinator: "b", Implementer: "b", Reviewers: []string{"b"}},
+	})
+	def := &Session{reg: reg}
+	if catalog := def.agentModels(); len(catalog) != 1 || catalog[0].Name != "a" {
+		t.Fatalf("default catalog = %+v, want only a", catalog)
+	}
+	if _, err := def.resolveSubagentSpec("b"); err == nil {
+		t.Fatal("default session spawned subagent_disabled model b")
+	}
+	if _, err := def.agentSpec("b"); err != nil {
+		t.Fatalf("role use of b was affected: %v", err)
+	}
+	picked := &Session{reg: reg, subagentModels: []string{"b"}}
+	if catalog := picked.agentModels(); len(catalog) != 1 || catalog[0].Name != "b" {
+		t.Fatalf("explicit catalog = %+v, want only b", catalog)
+	}
+	if _, err := picked.resolveSubagentSpec("b"); err != nil {
+		t.Fatalf("explicitly selected b refused: %v", err)
 	}
 }
 

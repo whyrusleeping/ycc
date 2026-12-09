@@ -282,6 +282,16 @@ function EditorForm({
         </span>
         <span className="muted small">A disabled model keeps its configuration but can’t run or be assigned to a role.</span>
       </label>
+      <label className="field-label check-label">
+        <span className="check">
+          <input type="checkbox" checked={d.subagents} onChange={(e) => set("subagents", e.target.checked)} />
+          Offer to subagents
+        </span>
+        <span className="muted small">
+          When off, agents can’t start subagents on this model unless a session’s subagent selection includes it. You can still
+          start sessions with it and assign it to roles.
+        </span>
+      </label>
       <label className="field-label">
         <span>
           Description for agents <span className="muted">(optional)</span>

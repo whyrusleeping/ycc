@@ -1518,8 +1518,10 @@ flag. Optional `notes` provide operator suitability advice, editable from the mo
 omitted value preserves stored notes), and `modalities` list operator-supplied
 input modalities; absent modalities remain unknown. `spawn_agent` exposes enabled logical names
 and a bounded capability catalog in its model parameter metadata, without credential or endpoint
-configuration. New Session can limit `spawn_agent` to selected logical models, or to none,
-including when starting in a workstream. An unset selection permits all enabled models. The
+configuration. A model's `subagent_disabled` flag leaves it out of `spawn_agent` by default while
+sessions and roles may still use it. New Session can limit `spawn_agent` to selected logical models,
+or to none, including when starting in a workstream; an explicit selection may include flagged
+models. An unset selection permits all enabled models not marked `subagent_disabled`. The
 catalog snapshots eligible names when the tool is built; spawning rechecks the session’s selection
 and current model availability. Selecting none omits the generic delegation tools. The choice
 survives reopening that session and does not change coordinator, implementer, or reviewer roles.

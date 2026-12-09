@@ -982,6 +982,9 @@ message ModelInfo {
   // Thinking levels this model supports, lowest first: the [models.X]
   // thinking_levels override when set, otherwise the backend default.
   repeated string thinking_levels = 10;
+  // Left out of generic spawn_agent delegation unless a session explicitly
+  // selects it ([models.X] subagent_disabled); sessions and roles may use it.
+  bool subagent_disabled = 11;
 }
 message ListModelsResponse {
   repeated ModelInfo models = 1;
@@ -1032,6 +1035,9 @@ message ModelConfig {
   // drawing from its provider's pool. Omission preserves the stored pin; an
   // explicit empty string clears it.
   optional string subscription = 17;
+  // Off for generic spawn_agent unless a session selects it (see
+  // ModelInfo.subagent_disabled). Omission preserves the stored state.
+  optional bool subagent_disabled = 18;
 }
 message ThinkingLevelList {
   repeated string levels = 1; // off | low | medium | high | xhigh | max

@@ -109,14 +109,23 @@ public final class NewSessionModel {
     /// model's saved level. Moves to the nearest supported level when the model
     /// changes.
     public var selectedThinking: ThinkingLevel?
-    /// Per-draft spawn_agent choices. nil follows the daemon's enabled catalog;
-    /// an empty set explicitly allows no subagent models.
+    /// Per-draft spawn_agent choices. nil follows the daemon's default (enabled
+    /// models not marked subagent_disabled); an empty set explicitly allows no
+    /// subagent models.
     public var selectedSubagentModels: Set<String>?
 
+    /// The models spawn_agent may use when the selection follows the daemon.
+    public var defaultSubagentModels: Set<String> {
+        Set(models.filter { !$0.subagentDisabled }.map(\.name))
+    }
+
+    public func allowsSubagentModel(_ name: String) -> Bool {
+        (selectedSubagentModels ?? defaultSubagentModels).contains(name)
+    }
+
     public func setSubagentModel(_ name: String, enabled: Bool) {
-        let catalog = Set(models.map(\.name))
-        guard catalog.contains(name) else { return }
-        var selection = selectedSubagentModels ?? catalog
+        guard models.contains(where: { $0.name == name }) else { return }
+        var selection = selectedSubagentModels ?? defaultSubagentModels
         if enabled { selection.insert(name) } else { selection.remove(name) }
         // Even selecting every current name is a fixed list. Only the explicit
         // “Allow all enabled models” action opts back into following the catalog.

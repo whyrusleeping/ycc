@@ -8057,8 +8057,11 @@ type ModelInfo struct {
 	// Thinking levels this model supports, lowest first: the [models.X]
 	// thinking_levels override when set, otherwise the backend default.
 	ThinkingLevels []string `protobuf:"bytes,10,rep,name=thinking_levels,json=thinkingLevels,proto3" json:"thinking_levels,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Left out of generic spawn_agent delegation unless a session explicitly
+	// selects it ([models.X] subagent_disabled); sessions and roles may use it.
+	SubagentDisabled bool `protobuf:"varint,11,opt,name=subagent_disabled,json=subagentDisabled,proto3" json:"subagent_disabled,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *ModelInfo) Reset() {
@@ -8159,6 +8162,13 @@ func (x *ModelInfo) GetThinkingLevels() []string {
 		return x.ThinkingLevels
 	}
 	return nil
+}
+
+func (x *ModelInfo) GetSubagentDisabled() bool {
+	if x != nil {
+		return x.SubagentDisabled
+	}
+	return false
 }
 
 type ListModelsResponse struct {
@@ -8299,9 +8309,12 @@ type ModelConfig struct {
 	// Subscription account id an auth = "oauth" model is pinned to instead of
 	// drawing from its provider's pool. Omission preserves the stored pin; an
 	// explicit empty string clears it.
-	Subscription  *string `protobuf:"bytes,17,opt,name=subscription,proto3,oneof" json:"subscription,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Subscription *string `protobuf:"bytes,17,opt,name=subscription,proto3,oneof" json:"subscription,omitempty"`
+	// Off for generic spawn_agent unless a session selects it (see
+	// ModelInfo.subagent_disabled). Omission preserves the stored state.
+	SubagentDisabled *bool `protobuf:"varint,18,opt,name=subagent_disabled,json=subagentDisabled,proto3,oneof" json:"subagent_disabled,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *ModelConfig) Reset() {
@@ -8451,6 +8464,13 @@ func (x *ModelConfig) GetSubscription() string {
 		return *x.Subscription
 	}
 	return ""
+}
+
+func (x *ModelConfig) GetSubagentDisabled() bool {
+	if x != nil && x.SubagentDisabled != nil {
+		return *x.SubagentDisabled
+	}
+	return false
 }
 
 type ThinkingLevelList struct {
@@ -19769,7 +19789,7 @@ const file_ycc_v1_ycc_proto_rawDesc = "" +
 	"\bbranches\x18\x04 \x03(\v2\x11.ycc.v1.BranchRefR\bbranches\"2\n" +
 	"\x11ListModelsRequest\x12\x1d\n" +
 	"\n" +
-	"session_id\x18\x01 \x01(\tR\tsessionId\"\xa6\x03\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\"\xd3\x03\n" +
 	"\tModelInfo\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
 	"\abackend\x18\x02 \x01(\tR\abackend\x12\x14\n" +
@@ -19782,7 +19802,8 @@ const file_ycc_v1_ycc_proto_rawDesc = "" +
 	"\x06priced\x18\b \x01(\bR\x06priced\x12\x1a\n" +
 	"\bdisabled\x18\t \x01(\bR\bdisabled\x12'\n" +
 	"\x0fthinking_levels\x18\n" +
-	" \x03(\tR\x0ethinkingLevelsB\x0e\n" +
+	" \x03(\tR\x0ethinkingLevels\x12+\n" +
+	"\x11subagent_disabled\x18\v \x01(\bR\x10subagentDisabledB\x0e\n" +
 	"\f_price_inputB\x0f\n" +
 	"\r_price_outputB\x13\n" +
 	"\x11_price_cache_readB\x14\n" +
@@ -19795,7 +19816,7 @@ const file_ycc_v1_ycc_proto_rawDesc = "" +
 	"\x14coordinator_thinking\x18\x05 \x01(\tR\x13coordinatorThinking\x121\n" +
 	"\x14implementer_thinking\x18\x06 \x01(\tR\x13implementerThinking\x12-\n" +
 	"\x12reviewers_thinking\x18\a \x01(\tR\x11reviewersThinking\x12/\n" +
-	"\x13work_implementation\x18\b \x01(\tR\x12workImplementation\"\xc3\x05\n" +
+	"\x13work_implementation\x18\b \x01(\tR\x12workImplementation\"\x8b\x06\n" +
 	"\vModelConfig\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
 	"\abackend\x18\x02 \x01(\tR\abackend\x12\x19\n" +
@@ -19815,14 +19836,16 @@ const file_ycc_v1_ycc_proto_rawDesc = "" +
 	"\bdisabled\x18\x0e \x01(\bH\x04R\bdisabled\x88\x01\x01\x12\x19\n" +
 	"\x05notes\x18\x0f \x01(\tH\x05R\x05notes\x88\x01\x01\x12B\n" +
 	"\x0fthinking_levels\x18\x10 \x01(\v2\x19.ycc.v1.ThinkingLevelListR\x0ethinkingLevels\x12'\n" +
-	"\fsubscription\x18\x11 \x01(\tH\x06R\fsubscription\x88\x01\x01B\x0e\n" +
+	"\fsubscription\x18\x11 \x01(\tH\x06R\fsubscription\x88\x01\x01\x120\n" +
+	"\x11subagent_disabled\x18\x12 \x01(\bH\aR\x10subagentDisabled\x88\x01\x01B\x0e\n" +
 	"\f_price_inputB\x0f\n" +
 	"\r_price_outputB\x13\n" +
 	"\x11_price_cache_readB\x14\n" +
 	"\x12_price_cache_writeB\v\n" +
 	"\t_disabledB\b\n" +
 	"\x06_notesB\x0f\n" +
-	"\r_subscription\"+\n" +
+	"\r_subscriptionB\x14\n" +
+	"\x12_subagent_disabled\"+\n" +
 	"\x11ThinkingLevelList\x12\x16\n" +
 	"\x06levels\x18\x01 \x03(\tR\x06levels\"Y\n" +
 	"\x12UpsertModelRequest\x12)\n" +

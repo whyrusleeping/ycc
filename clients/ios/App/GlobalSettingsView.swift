@@ -345,6 +345,7 @@ private struct ModelEditorView: View {
     @State private var confirmDiscard = false
     @State private var name = ""
     @State private var isEnabled = true
+    @State private var offersSubagents = true
     @State private var backend = "anthropic"
     @State private var auth = "api-key"
     @State private var baseURL = ""
@@ -383,8 +384,13 @@ private struct ModelEditorView: View {
                         .foregroundStyle(Theme.danger)
                 }
             }
-            Section("Availability") {
+            Section {
                 Toggle("Enabled", isOn: $isEnabled)
+                Toggle("Offer to subagents", isOn: $offersSubagents)
+            } header: {
+                Text("Availability")
+            } footer: {
+                Text("When off, agents can't start subagents on this model unless a session's subagent selection includes it. You can still start sessions with it and assign it to roles.")
             }
 
             Section("Identity") {
@@ -612,7 +618,7 @@ private struct ModelEditorView: View {
 
     private var draft: ModelEditorDraft {
         ModelEditorDraft(
-            name: name, isEnabled: isEnabled, backend: backend, auth: auth,
+            name: name, isEnabled: isEnabled, offersSubagents: offersSubagents, backend: backend, auth: auth,
             baseURL: baseURL, modelID: modelID, keyEnv: keyEnv,
             thinking: thinking, effort: effort, thinkingDisplay: thinkingDisplay,
             thinkingLevels: thinkingLevels, notes: notes,
@@ -642,6 +648,7 @@ private struct ModelEditorView: View {
         guard let config = await settings.getModelConfig(name: sourceName) else { return }
         name = duplicatesSource ? "\(config.name)-copy" : config.name
         isEnabled = !config.disabled
+        offersSubagents = !config.subagentDisabled
         backend = config.backend
         auth = config.auth
         baseURL = config.baseURL

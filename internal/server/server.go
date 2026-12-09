@@ -1342,7 +1342,8 @@ func (s *Server) AnswerQuestions(_ context.Context, req *connect.Request[v1.Answ
 func (s *Server) ListModels(_ context.Context, req *connect.Request[v1.ListModelsRequest]) (*connect.Response[v1.ListModelsResponse], error) {
 	var models []*v1.ModelInfo
 	for _, m := range s.mgr.Models() {
-		mi := &v1.ModelInfo{Name: m.Name, Backend: m.Backend, Model: m.Model, Priced: m.Pricing.Configured, Disabled: m.Disabled, ThinkingLevels: m.ThinkingLevels}
+		mi := &v1.ModelInfo{Name: m.Name, Backend: m.Backend, Model: m.Model, Priced: m.Pricing.Configured, Disabled: m.Disabled,
+			SubagentDisabled: m.SubagentDisabled, ThinkingLevels: m.ThinkingLevels}
 		// Only attach the optional price_* fields when pricing is configured so an
 		// unset rate stays nil on the wire: the TUI must never invent a
 		// cost for an unpriced model.
@@ -1377,22 +1378,23 @@ func (s *Server) ListModels(_ context.Context, req *connect.Request[v1.ListModel
 // key_env references move through — never secret values.
 func modelConfigToConfig(mc *v1.ModelConfig) config.Model {
 	return config.Model{
-		Backend:         mc.Backend,
-		BaseURL:         mc.BaseUrl,
-		Model:           mc.Model,
-		KeyEnv:          mc.KeyEnv,
-		Auth:            mc.Auth,
-		Disabled:        mc.GetDisabled(),
-		Notes:           strings.TrimSpace(mc.GetNotes()),
-		Subscription:    strings.TrimSpace(mc.GetSubscription()),
-		Thinking:        mc.Thinking,
-		Effort:          mc.Effort,
-		ThinkingDisplay: mc.ThinkingDisplay,
-		ThinkingLevels:  mc.GetThinkingLevels().GetLevels(),
-		PriceInput:      mc.PriceInput,
-		PriceOutput:     mc.PriceOutput,
-		PriceCacheRead:  mc.PriceCacheRead,
-		PriceCacheWrite: mc.PriceCacheWrite,
+		Backend:          mc.Backend,
+		BaseURL:          mc.BaseUrl,
+		Model:            mc.Model,
+		KeyEnv:           mc.KeyEnv,
+		Auth:             mc.Auth,
+		Disabled:         mc.GetDisabled(),
+		SubagentDisabled: mc.GetSubagentDisabled(),
+		Notes:            strings.TrimSpace(mc.GetNotes()),
+		Subscription:     strings.TrimSpace(mc.GetSubscription()),
+		Thinking:         mc.Thinking,
+		Effort:           mc.Effort,
+		ThinkingDisplay:  mc.ThinkingDisplay,
+		ThinkingLevels:   mc.GetThinkingLevels().GetLevels(),
+		PriceInput:       mc.PriceInput,
+		PriceOutput:      mc.PriceOutput,
+		PriceCacheRead:   mc.PriceCacheRead,
+		PriceCacheWrite:  mc.PriceCacheWrite,
 	}
 }
 
@@ -1404,23 +1406,24 @@ func configToModelConfig(name string, m config.Model) *v1.ModelConfig {
 		levels = &v1.ThinkingLevelList{Levels: append([]string(nil), m.ThinkingLevels...)}
 	}
 	return &v1.ModelConfig{
-		Name:            name,
-		Backend:         m.Backend,
-		BaseUrl:         m.BaseURL,
-		Model:           m.Model,
-		KeyEnv:          m.KeyEnv,
-		Auth:            m.Auth,
-		Disabled:        proto.Bool(m.Disabled),
-		Notes:           proto.String(m.Notes),
-		Subscription:    proto.String(m.Subscription),
-		Thinking:        m.Thinking,
-		Effort:          m.Effort,
-		ThinkingDisplay: m.ThinkingDisplay,
-		ThinkingLevels:  levels,
-		PriceInput:      m.PriceInput,
-		PriceOutput:     m.PriceOutput,
-		PriceCacheRead:  m.PriceCacheRead,
-		PriceCacheWrite: m.PriceCacheWrite,
+		Name:             name,
+		Backend:          m.Backend,
+		BaseUrl:          m.BaseURL,
+		Model:            m.Model,
+		KeyEnv:           m.KeyEnv,
+		Auth:             m.Auth,
+		Disabled:         proto.Bool(m.Disabled),
+		SubagentDisabled: proto.Bool(m.SubagentDisabled),
+		Notes:            proto.String(m.Notes),
+		Subscription:     proto.String(m.Subscription),
+		Thinking:         m.Thinking,
+		Effort:           m.Effort,
+		ThinkingDisplay:  m.ThinkingDisplay,
+		ThinkingLevels:   levels,
+		PriceInput:       m.PriceInput,
+		PriceOutput:      m.PriceOutput,
+		PriceCacheRead:   m.PriceCacheRead,
+		PriceCacheWrite:  m.PriceCacheWrite,
 	}
 }
 
@@ -1460,6 +1463,9 @@ func (s *Server) UpsertModel(_ context.Context, req *connect.Request[v1.UpsertMo
 			// Older clients do not know the availability field. Preserve an existing
 			// disabled state when they edit another part of the full model record.
 			model.Disabled = current.Disabled
+		}
+		if mc.SubagentDisabled == nil {
+			model.SubagentDisabled = current.SubagentDisabled
 		}
 	}
 	if err := s.mgr.UpsertModel(mc.Name, model, true); err != nil {

@@ -2938,6 +2938,10 @@ public nonisolated struct Ycc_V1_ModelInfo: Sendable {
   /// thinking_levels override when set, otherwise the backend default.
   public var thinkingLevels: [String] = []
 
+  /// Left out of generic spawn_agent delegation unless a session explicitly
+  /// selects it ([models.X] subagent_disabled); sessions and roles may use it.
+  public var subagentDisabled: Bool = false
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -3124,6 +3128,17 @@ public nonisolated struct Ycc_V1_ModelConfig: @unchecked Sendable {
   public var hasSubscription: Bool {_storage._subscription != nil}
   /// Clears the value of `subscription`. Subsequent reads from it will return its default value.
   public mutating func clearSubscription() {_uniqueStorage()._subscription = nil}
+
+  /// Off for generic spawn_agent unless a session selects it (see
+  /// ModelInfo.subagent_disabled). Omission preserves the stored state.
+  public var subagentDisabled: Bool {
+    get {_storage._subagentDisabled ?? false}
+    set {_uniqueStorage()._subagentDisabled = newValue}
+  }
+  /// Returns true if `subagentDisabled` has been explicitly set.
+  public var hasSubagentDisabled: Bool {_storage._subagentDisabled != nil}
+  /// Clears the value of `subagentDisabled`. Subsequent reads from it will return its default value.
+  public mutating func clearSubagentDisabled() {_uniqueStorage()._subagentDisabled = nil}
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -12300,7 +12315,7 @@ nonisolated extension Ycc_V1_ListModelsRequest: SwiftProtobuf.Message, SwiftProt
 
 nonisolated extension Ycc_V1_ModelInfo: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ModelInfo"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}name\0\u{1}backend\0\u{1}model\0\u{3}price_input\0\u{3}price_output\0\u{3}price_cache_read\0\u{3}price_cache_write\0\u{1}priced\0\u{1}disabled\0\u{3}thinking_levels\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}name\0\u{1}backend\0\u{1}model\0\u{3}price_input\0\u{3}price_output\0\u{3}price_cache_read\0\u{3}price_cache_write\0\u{1}priced\0\u{1}disabled\0\u{3}thinking_levels\0\u{3}subagent_disabled\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -12318,6 +12333,7 @@ nonisolated extension Ycc_V1_ModelInfo: SwiftProtobuf.Message, SwiftProtobuf._Me
       case 8: try { try decoder.decodeSingularBoolField(value: &self.priced) }()
       case 9: try { try decoder.decodeSingularBoolField(value: &self.disabled) }()
       case 10: try { try decoder.decodeRepeatedStringField(value: &self.thinkingLevels) }()
+      case 11: try { try decoder.decodeSingularBoolField(value: &self.subagentDisabled) }()
       default: break
       }
     }
@@ -12358,6 +12374,9 @@ nonisolated extension Ycc_V1_ModelInfo: SwiftProtobuf.Message, SwiftProtobuf._Me
     if !self.thinkingLevels.isEmpty {
       try visitor.visitRepeatedStringField(value: self.thinkingLevels, fieldNumber: 10)
     }
+    if self.subagentDisabled != false {
+      try visitor.visitSingularBoolField(value: self.subagentDisabled, fieldNumber: 11)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -12372,6 +12391,7 @@ nonisolated extension Ycc_V1_ModelInfo: SwiftProtobuf.Message, SwiftProtobuf._Me
     if lhs.priced != rhs.priced {return false}
     if lhs.disabled != rhs.disabled {return false}
     if lhs.thinkingLevels != rhs.thinkingLevels {return false}
+    if lhs.subagentDisabled != rhs.subagentDisabled {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -12444,7 +12464,7 @@ nonisolated extension Ycc_V1_ListModelsResponse: SwiftProtobuf.Message, SwiftPro
 
 nonisolated extension Ycc_V1_ModelConfig: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ModelConfig"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}name\0\u{1}backend\0\u{3}base_url\0\u{1}model\0\u{3}key_env\0\u{1}thinking\0\u{1}effort\0\u{3}thinking_display\0\u{3}price_input\0\u{3}price_output\0\u{3}price_cache_read\0\u{3}price_cache_write\0\u{1}auth\0\u{1}disabled\0\u{1}notes\0\u{3}thinking_levels\0\u{1}subscription\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}name\0\u{1}backend\0\u{3}base_url\0\u{1}model\0\u{3}key_env\0\u{1}thinking\0\u{1}effort\0\u{3}thinking_display\0\u{3}price_input\0\u{3}price_output\0\u{3}price_cache_read\0\u{3}price_cache_write\0\u{1}auth\0\u{1}disabled\0\u{1}notes\0\u{3}thinking_levels\0\u{1}subscription\0\u{3}subagent_disabled\0")
 
   fileprivate class _StorageClass {
     var _name: String = String()
@@ -12464,6 +12484,7 @@ nonisolated extension Ycc_V1_ModelConfig: SwiftProtobuf.Message, SwiftProtobuf._
     var _notes: String? = nil
     var _thinkingLevels: Ycc_V1_ThinkingLevelList? = nil
     var _subscription: String? = nil
+    var _subagentDisabled: Bool? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -12491,6 +12512,7 @@ nonisolated extension Ycc_V1_ModelConfig: SwiftProtobuf.Message, SwiftProtobuf._
       _notes = source._notes
       _thinkingLevels = source._thinkingLevels
       _subscription = source._subscription
+      _subagentDisabled = source._subagentDisabled
     }
   }
 
@@ -12526,6 +12548,7 @@ nonisolated extension Ycc_V1_ModelConfig: SwiftProtobuf.Message, SwiftProtobuf._
         case 15: try { try decoder.decodeSingularStringField(value: &_storage._notes) }()
         case 16: try { try decoder.decodeSingularMessageField(value: &_storage._thinkingLevels) }()
         case 17: try { try decoder.decodeSingularStringField(value: &_storage._subscription) }()
+        case 18: try { try decoder.decodeSingularBoolField(value: &_storage._subagentDisabled) }()
         default: break
         }
       }
@@ -12589,6 +12612,9 @@ nonisolated extension Ycc_V1_ModelConfig: SwiftProtobuf.Message, SwiftProtobuf._
       try { if let v = _storage._subscription {
         try visitor.visitSingularStringField(value: v, fieldNumber: 17)
       } }()
+      try { if let v = _storage._subagentDisabled {
+        try visitor.visitSingularBoolField(value: v, fieldNumber: 18)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -12615,6 +12641,7 @@ nonisolated extension Ycc_V1_ModelConfig: SwiftProtobuf.Message, SwiftProtobuf._
         if _storage._notes != rhs_storage._notes {return false}
         if _storage._thinkingLevels != rhs_storage._thinkingLevels {return false}
         if _storage._subscription != rhs_storage._subscription {return false}
+        if _storage._subagentDisabled != rhs_storage._subagentDisabled {return false}
         return true
       }
       if !storagesAreEqual {return false}

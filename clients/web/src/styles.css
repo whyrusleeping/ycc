@@ -7970,6 +7970,10 @@ button.chip.discovered.selected {
   color: var(--fg);
 }
 
+.check-label > .check {
+  flex: none;
+}
+
 .tier-slots {
   border: none;
   padding: 0;

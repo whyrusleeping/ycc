@@ -55,6 +55,10 @@ type Model struct {
 	// inference. The negative flag preserves the enabled-by-default behaviour of
 	// existing config files and lets a temporary pause round-trip as one TOML key.
 	Disabled bool `toml:"disabled,omitempty"`
+	// SubagentDisabled leaves the model out of generic spawn_agent delegation
+	// unless a session's explicit subagent selection names it. Sessions and
+	// role assignments may still use it.
+	SubagentDisabled bool `toml:"subagent_disabled,omitempty"`
 
 	// Auth selects the credential mechanism. Empty or "api-key"
 	// (the default) resolves key_env as usual. "oauth" authenticates with a
@@ -1749,18 +1753,20 @@ func (r *Registry) ClampThinkingLevelFor(name, level string) string {
 }
 
 type ModelInfo struct {
-	Name           string
-	Backend        string
-	Model          string
-	Auth           string
-	Disabled       bool
-	Notes          string
-	Modalities     []string
-	ContextWindow  int
-	Thinking       string
-	Effort         string
-	ThinkingLevels []string // supported levels (SupportedThinkingLevels)
-	Pricing        Pricing  // resolved per-model pricing; Configured=false ⇒ unpriced
+	Name     string
+	Backend  string
+	Model    string
+	Auth     string
+	Disabled bool
+	// SubagentDisabled: omitted from spawn_agent unless explicitly selected.
+	SubagentDisabled bool
+	Notes            string
+	Modalities       []string
+	ContextWindow    int
+	Thinking         string
+	Effort           string
+	ThinkingLevels   []string // supported levels (SupportedThinkingLevels)
+	Pricing          Pricing  // resolved per-model pricing; Configured=false ⇒ unpriced
 	// Partial explicit pricing leaves unset classes unknown (not free).
 	PriceInputKnown, PriceOutputKnown bool
 }
@@ -2152,7 +2158,7 @@ func (r *Registry) Models() []ModelInfo {
 		}
 		out = append(out, ModelInfo{
 			Name: name, Backend: m.Backend, Model: m.Model, Auth: m.Auth, Disabled: m.Disabled,
-			Notes: m.Notes, Modalities: append([]string(nil), m.Modalities...), ContextWindow: window,
+			SubagentDisabled: m.SubagentDisabled, Notes: m.Notes, Modalities: append([]string(nil), m.Modalities...), ContextWindow: window,
 			Thinking: th.Thinking, Effort: th.Effort, ThinkingLevels: m.SupportedThinkingLevels(), Pricing: p,
 			PriceInputKnown: inputKnown, PriceOutputKnown: outputKnown,
 		})

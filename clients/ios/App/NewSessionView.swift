@@ -342,9 +342,9 @@ struct NewSessionView: View {
                     model.selectedSubagentModels = nil
                 } label: {
                     if model.selectedSubagentModels == nil {
-                        Label("All enabled (default)", systemImage: "checkmark")
+                        Label(defaultSubagentTitle, systemImage: "checkmark")
                     } else {
-                        Text("All enabled (default)")
+                        Text(defaultSubagentTitle)
                     }
                 }
                 Button {
@@ -358,13 +358,17 @@ struct NewSessionView: View {
                 }
             }
             ForEach(model.models, id: \.name) { info in
-                Toggle(info.name, isOn: Binding(
-                    get: { model.selectedSubagentModels?.contains(info.name) ?? true },
+                Toggle(info.subagentDisabled ? "\(info.name) (off by default)" : info.name, isOn: Binding(
+                    get: { model.allowsSubagentModel(info.name) },
                     set: { model.setSubagentModel(info.name, enabled: $0) }))
             }
         }
         .menuActionDismissBehavior(.disabled)
         .disabled(model.isStarting)
+    }
+
+    private var defaultSubagentTitle: String {
+        model.models.contains(where: \.subagentDisabled) ? "Default models" : "All enabled (default)"
     }
 
     private var modePicker: some View {

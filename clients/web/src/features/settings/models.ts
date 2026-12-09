@@ -46,6 +46,8 @@ export const THINKING_DISPLAYS = [
 export interface ModelDraft {
   name: string;
   enabled: boolean;
+  /** Offered to generic spawn_agent by default (false = subagent_disabled). */
+  subagents: boolean;
   backend: string;
   auth: string;
   baseUrl: string;
@@ -69,6 +71,7 @@ export function emptyDraft(): ModelDraft {
   return {
     name: "",
     enabled: true,
+    subagents: true,
     backend: "anthropic",
     auth: "api-key",
     baseUrl: "",
@@ -108,6 +111,7 @@ export function draftFromConfig(c: ModelConfig, duplicate = false): ModelDraft {
   return {
     name: duplicate ? `${c.name}-copy` : c.name,
     enabled: !c.disabled,
+    subagents: !c.subagentDisabled,
     backend: c.backend,
     auth: c.auth,
     baseUrl: c.baseUrl,
@@ -241,6 +245,7 @@ export const MODEL_CONFIG_FIELDS = [
   "priceCacheWrite",
   "auth",
   "disabled",
+  "subagentDisabled",
   "notes",
 ] as const;
 
@@ -261,6 +266,7 @@ export interface ModelConfigPayload {
   priceCacheWrite?: number;
   auth: string;
   disabled: boolean;
+  subagentDisabled: boolean;
   notes: string;
 }
 
@@ -278,6 +284,7 @@ export function modelConfigPayload(d: ModelDraft): ModelConfigPayload {
     thinkingLevels: { levels: [...(d.thinkingLevels ?? [])] },
     auth: d.auth,
     disabled: !d.enabled,
+    subagentDisabled: !d.subagents,
     notes: d.notes.trim(),
   };
   const prices = [

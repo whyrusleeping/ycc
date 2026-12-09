@@ -754,6 +754,11 @@ function ModelsSection({ data, onEdit }: { data: ModelsData; onEdit: (t: EditorT
                         {r === "coordinator" ? "main agent" : r}
                       </span>
                     ))}
+                    {m.subagentDisabled && (
+                      <span className="tag" title="Agents can’t start subagents on it unless a session selects it">
+                        no subagents
+                      </span>
+                    )}
                   </td>
                   <td className="row-menu">
                     <MenuButton

@@ -1712,8 +1712,14 @@ func (t failedTurner) TurnCtx(context.Context, gollama.RequestOptions) (*gollama
 	return nil, t.err
 }
 
-func (s *Session) allowsSubagentModel(name string) bool {
-	return s.subagentModels == nil || slices.Contains(s.subagentModels, name)
+// allowsSubagentModel applies the session's generic-spawn selection: an explicit
+// selection permits exactly its names; without one, every model not marked
+// subagent_disabled is permitted.
+func (s *Session) allowsSubagentModel(name string, subagentDisabled bool) bool {
+	if s.subagentModels != nil {
+		return slices.Contains(s.subagentModels, name)
+	}
+	return !subagentDisabled
 }
 
 // agentModels snapshots eligible models for spawn_agent's tool schema.
@@ -1722,7 +1728,7 @@ func (s *Session) agentModels() []orchestrator.ModelCatalogEntry {
 	infos := s.reg.Models()
 	entries := make([]orchestrator.ModelCatalogEntry, 0, len(infos))
 	for _, info := range infos {
-		if info.Disabled || !s.allowsSubagentModel(info.Name) {
+		if info.Disabled || !s.allowsSubagentModel(info.Name, info.SubagentDisabled) {
 			continue
 		}
 		th := s.thinkingFor(info.Name)
@@ -1740,7 +1746,11 @@ func (s *Session) agentModels() []orchestrator.ModelCatalogEntry {
 // resolveSubagentSpec enforces the session-local generic-spawn allowlist before
 // resolving a live model spec. Role-based implementer/reviewer paths do not use it.
 func (s *Session) resolveSubagentSpec(name string) (orchestrator.AgentSpec, error) {
-	if !s.allowsSubagentModel(name) {
+	model, ok := s.reg.GetModel(name)
+	if !s.allowsSubagentModel(name, ok && model.SubagentDisabled) {
+		if s.subagentModels == nil {
+			return orchestrator.AgentSpec{}, fmt.Errorf("model %q is configured with subagent_disabled and this session did not select it for generic subagents", name)
+		}
 		return orchestrator.AgentSpec{}, fmt.Errorf("model %q is not allowed for generic subagents in this session", name)
 	}
 	return s.agentSpec(name)

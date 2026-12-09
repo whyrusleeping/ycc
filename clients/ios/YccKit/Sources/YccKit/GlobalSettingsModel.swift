@@ -25,6 +25,8 @@ extension YccClient: GlobalSettingsSource {}
 public struct ModelEditorDraft: Equatable, Sendable {
     public var name: String
     public var isEnabled: Bool
+    /// Offered to generic spawn_agent by default (false = `subagent_disabled`).
+    public var offersSubagents: Bool
     public var backend: String
     public var auth: String
     public var baseURL: String
@@ -42,7 +44,7 @@ public struct ModelEditorDraft: Equatable, Sendable {
     public var priceCacheWrite: String
 
     public init(
-        name: String = "", isEnabled: Bool = true, backend: String = "anthropic",
+        name: String = "", isEnabled: Bool = true, offersSubagents: Bool = true, backend: String = "anthropic",
         auth: String = "api-key", baseURL: String = "", modelID: String = "",
         keyEnv: String = "", thinking: String = "", effort: String = "",
         thinkingDisplay: String = "", thinkingLevels: [ThinkingLevel]? = nil,
@@ -51,6 +53,7 @@ public struct ModelEditorDraft: Equatable, Sendable {
     ) {
         self.name = name
         self.isEnabled = isEnabled
+        self.offersSubagents = offersSubagents
         self.backend = backend
         self.auth = auth
         self.baseURL = baseURL
@@ -84,6 +87,7 @@ public struct ModelEditorDraft: Equatable, Sendable {
         var config = Ycc_V1_ModelConfig()
         config.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         config.disabled = !isEnabled
+        config.subagentDisabled = !offersSubagents
         config.backend = backend
         config.auth = auth
         config.baseURL = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
