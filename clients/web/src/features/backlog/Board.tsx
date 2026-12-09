@@ -3,7 +3,7 @@
 // keyboard (h/j/k/l or arrows move, Shift+←/→ moves the card, Enter opens).
 import { Fragment, useState, type DragEvent } from "react";
 import type { BacklogTaskSummary } from "../../gen/ycc/v1/ycc_pb";
-import { PriorityBadge, TaskLink, TaskPreviewLink } from "./parts";
+import { OwnerTag, PriorityBadge, TaskLink, TaskPreviewLink } from "./parts";
 import {
   deferredTitle,
   deferredUntil,
@@ -204,6 +204,7 @@ function BoardCard({
       <div className="board-card-top">
         <TaskPreviewLink project={project} id={t.id} className="task-id-link" draggable={false} aria-current={selected ? "page" : undefined} />
         {isDecisions && <span className="decisions-tag">Decisions</span>}
+        <OwnerTag assignee={t.assignee} />
         <HeldBadge project={project} holder={t.heldBy} compact liveness={liveness} />
         {showPromote && (
           <button

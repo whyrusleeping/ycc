@@ -64,6 +64,7 @@ type Task struct {
 	Title     string    `yaml:"title"`
 	Status    Status    `yaml:"status"`
 	Priority  int       `yaml:"priority"`
+	Assignee  string    `yaml:"assignee,omitempty"`
 	Created   string    `yaml:"created"`
 	Updated   string    `yaml:"updated"`
 	NotBefore time.Time `yaml:"not_before,omitempty"`
@@ -302,6 +303,9 @@ const (
 	EligibilityReview          EligibilityGate = "review"
 	EligibilityComplete        EligibilityGate = "complete"
 	EligibilityUnknownStatus   EligibilityGate = "unknown_status"
+	// EligibilityOwner keeps an open owner task (assignee: owner) away from
+	// agents: only the user completes it.
+	EligibilityOwner EligibilityGate = "owner"
 )
 
 // TaskEligibility is the shared contract for backlog display and work-loop
@@ -317,7 +321,8 @@ type TaskEligibility struct {
 }
 
 // EligibilityFor reports whether t may be selected for work. Only todo and
-// in-progress tasks with satisfied dependencies and no future deferral are actionable.
+// in-progress agent tasks with satisfied dependencies and no future deferral
+// are actionable.
 func EligibilityFor(t *Task, byID map[string]Status) TaskEligibility {
 	return EligibilityAt(t, byID, time.Now())
 }
@@ -361,6 +366,9 @@ func EligibilityAt(t *Task, byID map[string]Status, now time.Time) TaskEligibili
 	if t.DeferredAt(now) {
 		e.Gate, e.DeferredUntil = EligibilityDeferred, t.NotBefore
 	}
+	if t.IsOwnerTask() && (e.Gate == EligibilityReadyToStart || e.Gate == EligibilityReadyToContinue || e.Gate == EligibilityDeferred) {
+		e.Gate = EligibilityOwner
+	}
 	e.Actionable = e.DependenciesSatisfied &&
 		(e.Gate == EligibilityReadyToStart || e.Gate == EligibilityReadyToContinue)
 	return e
@@ -402,6 +410,13 @@ func (s *Store) CreateWithStatus(title, body string, priority int, dependsOn, sp
 
 // CreateScheduled sets an optional time gate in the initial task write.
 func (s *Store) CreateScheduled(title, body string, priority int, dependsOn, specRefs []string, status Status, notBefore time.Time) (*Task, error) {
+	return s.CreateFrom(Task{Title: title, Body: body, Priority: priority, DependsOn: dependsOn, SpecRefs: specRefs, Status: status, NotBefore: notBefore})
+}
+
+// CreateFrom writes a new task from spec's Title, Body, Priority, DependsOn,
+// SpecRefs, Status, NotBefore and Assignee, assigning its id, dates and slug.
+func (s *Store) CreateFrom(spec Task) (*Task, error) {
+	title, body, status := spec.Title, spec.Body, spec.Status
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if strings.TrimSpace(title) == "" {
@@ -419,9 +434,9 @@ func (s *Store) CreateScheduled(title, body string, priority int, dependsOn, spe
 		status = StatusTodo
 	}
 	t := &Task{
-		ID: id, Title: title, Status: status, Priority: priority,
-		Created: today, Updated: today, NotBefore: notBefore.UTC(),
-		DependsOn: dependsOn, SpecRefs: specRefs,
+		ID: id, Title: title, Status: status, Priority: spec.Priority, Assignee: spec.Assignee,
+		Created: today, Updated: today, NotBefore: spec.NotBefore.UTC(),
+		DependsOn: spec.DependsOn, SpecRefs: spec.SpecRefs,
 		Body: ensureWorkLog(body), Slug: slugify(title),
 	}
 	t.Path = filepath.Join(s.dir, id+"-"+t.Slug+".md")
@@ -436,6 +451,25 @@ func (s *Store) Update(id string, mut func(*Task)) (*Task, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.updateLocked(id, mut)
+}
+
+// UpdateChecked is Update with a mutation that may refuse the change: its
+// error is returned and the task file is left as it was.
+func (s *Store) UpdateChecked(id string, mut func(*Task) error) (*Task, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t, err := s.getLocked(id)
+	if err != nil {
+		return nil, err
+	}
+	if err := mut(t); err != nil {
+		return nil, err
+	}
+	t.Updated = time.Now().Format("2006-01-02")
+	if err := s.write(t); err != nil {
+		return nil, err
+	}
+	return t, nil
 }
 
 func (s *Store) updateLocked(id string, mut func(*Task)) (*Task, error) {
@@ -552,6 +586,9 @@ func (s *Store) PrepareCompletion(id, outcome, commitMessage string) (*Completio
 	before, err := s.getLocked(id)
 	if err != nil {
 		return nil, err
+	}
+	if before.IsOwnerTask() {
+		return nil, ErrOwnerTaskFinalization
 	}
 	after := cloneTask(before)
 	after.Status = StatusDone

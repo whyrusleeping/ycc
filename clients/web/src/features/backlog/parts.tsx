@@ -11,6 +11,16 @@ export function StatusPill({ status }: { status: string }) {
   return <span className={`status-pill st-${s.replace(/[^a-z_]/g, "") || "unknown"}`}>{statusLabel(status)}</span>;
 }
 
+/** Marks an owner task (assignee: owner): the user's to do, never the work loop's. */
+export function OwnerTag({ assignee }: { assignee?: string }) {
+  if (assignee !== "owner") return null;
+  return (
+    <span className="tag warn owner-tag" title="Owner task: only you can do it; agent tasks that need it depend on it">
+      your task
+    </span>
+  );
+}
+
 export function PriorityBadge({ priority }: { priority: number }) {
   if (priority <= 0) return <span className="prio prio-none">—</span>;
   return (

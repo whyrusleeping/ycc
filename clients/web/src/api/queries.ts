@@ -54,6 +54,8 @@ export const queryKeys = {
   backlogGroom: (project: string) => ["backlogGroom", project] as const,
   /** GetTask. */
   task: (project: string, id: string) => ["task", project, id] as const,
+  /** ListOwnerTasks: open owner tasks across every project ("Your tasks"). */
+  ownerTasks: ["ownerTasks"] as const,
   /** GetWorkLoop: the project's loop snapshot (null when none has run). */
   workLoop: (project: string) => ["workLoop", project] as const,
   workLoopAll: ["workLoop"] as const,
@@ -293,6 +295,22 @@ export function useBacklogGroom(project: string, enabled = true) {
   });
 }
 
+/**
+ * ListOwnerTasks: the user's open owner tasks across every project, polled
+ * about once a minute. A daemon without the RPC (Unimplemented) is not retried.
+ */
+export function useOwnerTasks() {
+  return useQuery({
+    queryKey: queryKeys.ownerTasks,
+    refetchInterval: 60_000,
+    retry: (count, err) => {
+      const code = ConnectError.from(err).code;
+      return code !== Code.Unimplemented && code !== Code.Unauthenticated && count < 2;
+    },
+    queryFn: ({ signal }) => client.listOwnerTasks({}, { signal }),
+  });
+}
+
 /** GetTask: one task's full detail (frontmatter and markdown body). */
 export function useTask(project: string, id: string) {
   return useQuery({
@@ -315,6 +333,7 @@ export function installTask(qc: QueryClient, project: string, detail: TaskDetail
   qc.setQueryData(queryKeys.task(project, detail.id), detail);
   qc.setQueryData<BacklogTaskSummary[]>(queryKeys.backlog(project), (list) => (list ? upsertSummary(list, detail) : list));
   void qc.invalidateQueries({ queryKey: queryKeys.backlog(project) });
+  void qc.invalidateQueries({ queryKey: queryKeys.ownerTasks });
   // Other tasks' readiness may follow this one; refresh them when next shown.
   void qc.invalidateQueries({ queryKey: ["task", project], refetchType: "none" });
 }

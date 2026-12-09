@@ -18,6 +18,7 @@ import {
   WatchesRoutePage,
   WorkLoopRoutePage,
   WorkstreamsRoutePage,
+  YourTasksRoutePage,
 } from "./pages";
 import { Shell } from "./Shell";
 
@@ -51,6 +52,7 @@ export function makeRouter() {
         { path: "p/:project/plans/:name?", element: <PlansRoutePage /> },
         { path: "p/:project/live", element: <CoordinationRoutePage /> },
         { path: "projects", element: <ProjectsRoutePage /> },
+        { path: "yours", element: <YourTasksRoutePage /> },
         { path: "usage", element: <UsageRoutePage /> },
         { path: "p/:project/usage", element: <UsageRoutePage /> },
         { path: "*", element: <NotFoundPage /> },

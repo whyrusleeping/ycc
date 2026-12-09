@@ -66,6 +66,13 @@ interface ReadinessFields {
   heldBy?: TaskHolder;
   /** The not_before deferral in Unix seconds (0n when unset). */
   notBeforeUnix?: bigint;
+  /** "owner" for a task only the user can do (spec §6.2). */
+  assignee?: string;
+}
+
+/** An open task assigned to the user: the work loop never picks it. */
+export function isOpenOwnerTask(t: { status: string; assignee?: string }): boolean {
+  return t.assignee === "owner" && t.status.toLowerCase() !== "done";
 }
 
 /**
@@ -94,10 +101,10 @@ export function deferredTitle(at: number): string {
   return `Deferred until ${when}: the work loop skips it until then`;
 }
 
-/** Accepted active work — todo or in progress — whose dependencies are all done. */
-function eligible(t: { status: string; ready: boolean }): boolean {
+/** Accepted active agent work — todo or in progress — whose dependencies are all done. */
+function eligible(t: { status: string; ready: boolean; assignee?: string }): boolean {
   const s = t.status.toLowerCase();
-  return t.ready && (s === "todo" || s === "in_progress");
+  return t.ready && (s === "todo" || s === "in_progress") && t.assignee !== "owner";
 }
 
 /**
@@ -105,7 +112,7 @@ function eligible(t: { status: string; ready: boolean }): boolean {
  * active work whose dependencies are all done and that no live session holds.
  * Proposed tasks never are.
  */
-export function isActionable(t: { status: string; ready: boolean; heldBy?: TaskHolder }): boolean {
+export function isActionable(t: { status: string; ready: boolean; heldBy?: TaskHolder; assignee?: string }): boolean {
   return eligible(t) && !t.heldBy;
 }
 
@@ -123,6 +130,9 @@ export interface Readiness {
 export function readiness(t: ReadinessFields, now: number = Date.now()): Readiness {
   const s = t.status.toLowerCase();
   if (s === "done") return { kind: "none", label: "", title: "" };
+  if (t.assignee === "owner") {
+    return { kind: "gated", label: "your task", title: "Owner task: yours to do; mark it done with a note under Your tasks" };
+  }
   if (eligible(t)) {
     if (t.heldBy) {
       return { kind: "held", label: "held", title: "A live session is working on it: the work loop leaves it to that session" };
@@ -510,6 +520,7 @@ export function summaryFromDetail(d: TaskDetail): BacklogTaskSummary {
     blockedBy: [...d.blockedBy],
     heldBy: d.heldBy,
     notBeforeUnix: d.notBeforeUnix,
+    assignee: d.assignee,
   });
 }
 

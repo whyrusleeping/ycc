@@ -37,6 +37,8 @@ enum HomeDestination: Hashable {
     case history(project: String)
     case commitDiff(project: String, sha: String)
     case settings
+    /// Open owner tasks across every project ("Your tasks").
+    case yourTasks
 }
 
 // MARK: - Slide-over container

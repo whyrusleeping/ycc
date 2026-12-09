@@ -93,10 +93,14 @@ func TestNotifyWatcherMapsEvents(t *testing.T) {
 	em.Emit(event.SubagentFinished, map[string]any{"role": "implementer", "blocked": true})
 	// A non-blocked subagent_finished must NOT notify.
 	em.Emit(event.SubagentFinished, map[string]any{"role": "implementer"})
+	// Creating an owner task notifies; an agent task or an owner task update does not.
+	em.Emit(event.DocUpdated, map[string]any{"task": "0042", "created": true, "status": "todo", "assignee": "owner", "title": "Buy the proxy plan"})
+	em.Emit(event.DocUpdated, map[string]any{"task": "0043", "created": true, "status": "todo"})
+	em.Emit(event.DocUpdated, map[string]any{"task": "0042", "status": "todo", "assignee": "owner"})
 
 	// Give the watcher goroutine a moment to consume and dispatch, then flush the
 	// async sends.
-	waitFor(t, func() bool { return len(sink.all()) >= 5 })
+	waitFor(t, func() bool { return len(sink.all()) >= 6 })
 	n.Flush()
 
 	got := sink.all()
@@ -118,11 +122,11 @@ func TestNotifyWatcherMapsEvents(t *testing.T) {
 	if countKind("question") != 2 {
 		t.Errorf("want 2 question notifications (real + batch), got %d (%v)", countKind("question"), kinds)
 	}
-	if countKind("idle") != 1 || countKind("error") != 1 || countKind("blocked") != 1 {
+	if countKind("idle") != 1 || countKind("error") != 1 || countKind("blocked") != 2 {
 		t.Errorf("unexpected kind counts: %v", kinds)
 	}
-	if len(got) != 5 {
-		t.Fatalf("want 5 notifications total, got %d: %v", len(got), kinds)
+	if len(got) != 6 {
+		t.Fatalf("want 6 notifications total, got %d: %v", len(got), kinds)
 	}
 
 	// Line content checks.
@@ -142,6 +146,7 @@ func TestNotifyWatcherMapsEvents(t *testing.T) {
 	assertBody("idle", "All done.")
 	assertBody("error", "boom happened")
 	assertBody("blocked", "implementer blocked")
+	assertBody("blocked", "your task 0042: Buy the proxy plan")
 
 	// First line only for idle: the second line must not leak into the human line
 	// (it may still appear in the context line, so check the idle report line).

@@ -70,6 +70,9 @@ struct LandingView: View {
     /// with the list model for the same connection.
     @State private var health: HealthModel?
     @State private var showHealth = false
+    /// Open owner tasks across projects, behind the "waiting on you" row
+    /// atop the list; created with the list model for the same connection.
+    @State private var ownerTasks: OwnerTasksModel?
     /// The project overflow's preset actions (onboarding, docs check), placed
     /// by the daemon; created with the list model for the same connection.
     @State private var presetActions: PresetActionsModel?
@@ -425,6 +428,7 @@ struct LandingView: View {
                 }
                 await model?.refreshIfStale()
                 await allowance?.refreshIfStale()
+                await ownerTasks?.refresh()
             }
         }
         // Passive triggers are throttled: a refresh that succeeded within the
@@ -434,6 +438,7 @@ struct LandingView: View {
             if phase == .active {
                 Task { await model?.refreshIfStale() }
                 Task { await health?.refresh() }
+                Task { await ownerTasks?.refresh() }
             }
         }
         .onChange(of: app.pendingDeepLink) { _, link in
@@ -458,6 +463,7 @@ struct LandingView: View {
                 }
                 Task { await model?.refreshIfStale() }
                 Task { await health?.refresh() }
+                Task { await ownerTasks?.refresh() }
             }
         }
         // The scoped project's loop line: polled only while the home list is
@@ -974,6 +980,10 @@ struct LandingView: View {
                 CommitHistoryView(client: client, project: project, sessionList: model)
             case let .commitDiff(project, sha):
                 DiffView(title: "Commit \(CommitFormat.shortSha(sha))", content: .commit(project: project, sha: sha))
+            case .yourTasks:
+                if let ownerTasks {
+                    YourTasksView(model: ownerTasks)
+                }
             case .settings:
                 GlobalSettingsView(client: client, cache: app.dataCache, health: health) {
                     // A project's session coordination changed: refresh
@@ -998,6 +1008,11 @@ struct LandingView: View {
     /// composer, deep links): a jump on the phone stack (``HomeRouter/open(_:)``);
     /// in the two-pane layout it replaces the detail column's stack, never a
     /// lateral move within it.
+    private func openYourTasks() {
+        Analytics.action("home.your_tasks")
+        show(.yourTasks)
+    }
+
     private func show(_ destination: HomeDestination) {
         if twoPane {
             router.select(destination)
@@ -1747,6 +1762,13 @@ struct LandingView: View {
                     // exists, so the empty screen keeps the health alert too.
                     .overlay(alignment: .top) {
                         VStack(spacing: 12) {
+                            if let ownerTasks, !ownerTasks.tasks.isEmpty {
+                                OwnerTasksBanner(count: ownerTasks.tasks.count) { openYourTasks() }
+                                    .padding(12)
+                                    .background(
+                                        Color(.secondarySystemBackground),
+                                        in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            }
                             if let health, !health.alerting.isEmpty {
                                 HealthBanner(alerting: health.alerting) { showHealth = true }
                                     .padding(12)
@@ -1787,6 +1809,7 @@ struct LandingView: View {
 
     private func refreshAll(_ model: SessionListModel) async {
         Task { await health?.refresh() }
+        Task { await ownerTasks?.refresh() }
         Task { await projectLoop?.refresh() }
         await model.refresh()
     }
@@ -1796,6 +1819,11 @@ struct LandingView: View {
         List {
             // Its own leading section, so it appearing or clearing is a plain
             // section insert/remove that never touches the session sections.
+            if let ownerTasks, !ownerTasks.tasks.isEmpty {
+                Section {
+                    OwnerTasksBanner(count: ownerTasks.tasks.count) { openYourTasks() }
+                }
+            }
             if let health, !health.alerting.isEmpty {
                 Section {
                     HealthBanner(alerting: health.alerting) { showHealth = true }
@@ -2012,6 +2040,7 @@ struct LandingView: View {
             modelCacheGeneration = app.dataCache.generation
             model = SessionListModel(source: client, readMarks: app.readMarks, pinsDefaults: .standard)
             health = HealthModel(source: client)
+            ownerTasks = OwnerTasksModel(source: client)
             allowance = SubscriptionAllowanceMeterModel(source: client, cache: app.dataCache)
             presetActions = PresetActionsModel(source: client, cache: app.dataCache)
             search = SessionSearchModel(source: client)
@@ -2019,6 +2048,7 @@ struct LandingView: View {
         // Health and the preset actions are supplementary: never hold the
         // session list up for them.
         Task { await health?.refresh() }
+        Task { await ownerTasks?.refresh() }
         Task { await presetActions?.load() }
         // A new model has never refreshed, so this always loads it; a
         // re-appearing landing view reuses a fresh list.

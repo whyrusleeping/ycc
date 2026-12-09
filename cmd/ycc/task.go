@@ -176,6 +176,7 @@ type taskRow struct {
 	// summary carries only the readiness bit).
 	Deferred      bool
 	DeferredUntil string
+	Owner         bool // assignee: owner, a task only the user can do
 }
 
 // deferral reports a task's not_before gate at now for the direct backend.
@@ -194,14 +195,16 @@ func protoDeferred(status string, ready bool, blockedBy []string) bool {
 }
 
 // readiness is the work-loop eligibility mark shared by `task list` and `task
-// show`: only todo and in_progress tasks with done deps, no pending not_before
-// and no holding session are eligible. Blocked tasks keep their explicit gate.
+// show`: only todo and in_progress agent tasks with done deps, no pending
+// not_before and no holding session are eligible. Blocked tasks keep their explicit gate.
 func readiness(r taskRow) (mark string, eligible bool) {
 	switch {
 	case len(r.HeldBy) > 0:
 		return "held by " + strings.Join(r.HeldBy, ","), false
 	case r.Status != string(docs.StatusTodo) && r.Status != string(docs.StatusInProgress) && r.Status != string(docs.StatusBlocked):
 		return "", false
+	case r.Owner:
+		return "your task", false
 	case len(r.BlockedBy) > 0:
 		return "blocked by " + strings.Join(r.BlockedBy, ","), false
 	case r.Status == string(docs.StatusBlocked):
@@ -263,7 +266,7 @@ func (d directBackend) list(_ context.Context) ([]taskRow, error) {
 		rows = append(rows, taskRow{
 			ID: t.ID, Title: t.Title, Status: string(t.Status), Priority: t.Priority,
 			DependsOn: t.DependsOn, BlockedBy: docs.BlockingDeps(t, byID),
-			Deferred: deferred, DeferredUntil: until,
+			Deferred: deferred, DeferredUntil: until, Owner: t.IsOwnerTask(),
 		})
 	}
 	return rows, nil
@@ -287,7 +290,7 @@ func detailFromTask(t *docs.Task, blocking []string) taskDetailRow {
 		taskRow: taskRow{
 			ID: t.ID, Title: t.Title, Status: string(t.Status), Priority: t.Priority,
 			DependsOn: t.DependsOn, BlockedBy: blocking,
-			Deferred: deferred, DeferredUntil: until,
+			Deferred: deferred, DeferredUntil: until, Owner: t.IsOwnerTask(),
 		},
 		SpecRefs: t.SpecRefs, Created: t.Created, Updated: t.Updated, Body: t.Body, Path: t.Path,
 	}
@@ -320,7 +323,7 @@ func (r rpcBackend) list(ctx context.Context) ([]taskRow, error) {
 		rows = append(rows, taskRow{
 			ID: t.Id, Title: t.Title, Status: t.Status, Priority: int(t.Priority),
 			DependsOn: t.DependsOn, BlockedBy: t.BlockedBy,
-			Deferred: protoDeferred(t.Status, t.Ready, t.BlockedBy),
+			Deferred: protoDeferred(t.Status, t.Ready, t.BlockedBy), Owner: t.Assignee == docs.AssigneeOwner,
 		})
 	}
 	// Held badges are best effort: the board is empty while session
@@ -357,7 +360,7 @@ func detailFromProto(t *v1.TaskDetail) taskDetailRow {
 		taskRow: taskRow{
 			ID: t.Id, Title: t.Title, Status: t.Status, Priority: int(t.Priority),
 			DependsOn: t.DependsOn, BlockedBy: t.BlockedBy,
-			Deferred: protoDeferred(t.Status, t.Ready, t.BlockedBy),
+			Deferred: protoDeferred(t.Status, t.Ready, t.BlockedBy), Owner: t.Assignee == docs.AssigneeOwner,
 		},
 		SpecRefs: t.SpecRefs, Created: t.Created, Updated: t.Updated, Body: t.Body, Path: t.Path,
 	}

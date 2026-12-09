@@ -2663,6 +2663,21 @@ func (m *Manager) Notify(kind, project, sessionID, line string) bool {
 	return true
 }
 
+// NotifyOwnerTask sends the best-effort blocked-kind push for a newly created
+// owner task: an action only the user can take. project may be empty for the
+// sole project.
+func (m *Manager) NotifyOwnerTask(project, sessionID, id, title string) {
+	label := project
+	if ws, err := m.resolveProjectWorkspace(project); err == nil {
+		if abs, err := filepath.Abs(ws); err == nil {
+			label = m.projectLabel(abs)
+		}
+	}
+	m.notifier.Send(notify.KindBlocked, label, sessionID, ownerTaskLine(id, title))
+}
+
+func ownerTaskLine(id, title string) string { return "your task " + id + ": " + firstLine(title) }
+
 // projectLabel resolves a human project label for a session workspace: the
 // registered project name when the workspace matches a known project path,
 // otherwise the workspace's base name.
@@ -3729,6 +3744,11 @@ func (m *Manager) startNotifyWatcher(absWS, id, mode string, log *event.Log) {
 				m.notifier.Send(notify.KindIdle, project, id, firstLine(str(ev.Data, "report")))
 			case event.SessionError:
 				m.notifier.Send(notify.KindError, project, id, str(ev.Data, "msg"))
+			case event.DocUpdated:
+				// An agent filed a task only the user can do.
+				if boolVal(ev.Data, "created") && str(ev.Data, "assignee") == docs.AssigneeOwner {
+					m.notifier.Send(notify.KindBlocked, project, id, ownerTaskLine(str(ev.Data, "task"), str(ev.Data, "title")))
+				}
 			case event.SubagentFinished:
 				if boolVal(ev.Data, "blocked") {
 					role := str(ev.Data, "role")

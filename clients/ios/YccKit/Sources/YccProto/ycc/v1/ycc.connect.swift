@@ -267,6 +267,14 @@ public protocol Ycc_V1_SessionServiceClientInterface: Sendable {
     @available(iOS 13, *)
     func `deleteTask`(request: Ycc_V1_DeleteTaskRequest, headers: Connect.Headers) async -> ResponseMessage<Ycc_V1_DeleteTaskResponse>
 
+    /// ListOwnerTasks lists open owner tasks across every registered project.
+    @available(iOS 13, *)
+    func `listOwnerTasks`(request: Ycc_V1_ListOwnerTasksRequest, headers: Connect.Headers) async -> ResponseMessage<Ycc_V1_ListOwnerTasksResponse>
+
+    /// CompleteOwnerTask marks an owner task done with the user's outcome note.
+    @available(iOS 13, *)
+    func `completeOwnerTask`(request: Ycc_V1_CompleteOwnerTaskRequest, headers: Connect.Headers) async -> ResponseMessage<Ycc_V1_CompleteOwnerTaskResponse>
+
     /// GetBacklogGroom reports a project's daemon-scheduled backlog grooming:
     /// whether it is on, the live automatic groom, and the latest run.
     @available(iOS 13, *)
@@ -770,6 +778,16 @@ public final class Ycc_V1_SessionServiceClient: Ycc_V1_SessionServiceClientInter
     }
 
     @available(iOS 13, *)
+    public func `listOwnerTasks`(request: Ycc_V1_ListOwnerTasksRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Ycc_V1_ListOwnerTasksResponse> {
+        return await self.client.unary(path: "/ycc.v1.SessionService/ListOwnerTasks", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `completeOwnerTask`(request: Ycc_V1_CompleteOwnerTaskRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Ycc_V1_CompleteOwnerTaskResponse> {
+        return await self.client.unary(path: "/ycc.v1.SessionService/CompleteOwnerTask", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
     public func `getBacklogGroom`(request: Ycc_V1_GetBacklogGroomRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Ycc_V1_GetBacklogGroomResponse> {
         return await self.client.unary(path: "/ycc.v1.SessionService/GetBacklogGroom", idempotencyLevel: .unknown, request: request, headers: headers)
     }
@@ -1051,6 +1069,8 @@ public final class Ycc_V1_SessionServiceClient: Ycc_V1_SessionServiceClientInter
             public static let updateTask = Connect.MethodSpec(name: "UpdateTask", service: "ycc.v1.SessionService", type: .unary)
             public static let createTask = Connect.MethodSpec(name: "CreateTask", service: "ycc.v1.SessionService", type: .unary)
             public static let deleteTask = Connect.MethodSpec(name: "DeleteTask", service: "ycc.v1.SessionService", type: .unary)
+            public static let listOwnerTasks = Connect.MethodSpec(name: "ListOwnerTasks", service: "ycc.v1.SessionService", type: .unary)
+            public static let completeOwnerTask = Connect.MethodSpec(name: "CompleteOwnerTask", service: "ycc.v1.SessionService", type: .unary)
             public static let getBacklogGroom = Connect.MethodSpec(name: "GetBacklogGroom", service: "ycc.v1.SessionService", type: .unary)
             public static let listPlans = Connect.MethodSpec(name: "ListPlans", service: "ycc.v1.SessionService", type: .unary)
             public static let getPlan = Connect.MethodSpec(name: "GetPlan", service: "ycc.v1.SessionService", type: .unary)

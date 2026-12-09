@@ -64,7 +64,7 @@ The agent writes Markdown task files in `backlog/` with acceptance criteria and 
 From the **Backlog** view, you have two ways to execute tasks:
 
 - **Single task (`Start work`).** Open a task and kick off a dedicated `work` session for just that item. The agent reads the task and relevant spec sections in a fresh session, implements it, runs a review pass (typically with a second model), updates the task file, and commits.
-- **Work loop.** Start a loop on a project to run ready `todo` tasks back to back until the queue is empty. Work loops run unattended: if a task hits something that genuinely needs a human call, the agent marks it `blocked` with a reason and moves on instead of waiting forever.
+- **Work loop.** Start a loop on a project to run ready `todo` tasks back to back until the queue is empty. Work loops run unattended: if a task needs something only you can do (buy a service, create an account, run sudo, give a verdict), the agent files it as an owner task the work task depends on and moves on instead of waiting forever. Your open owner tasks across projects appear under **Your tasks** in the web and iOS clients; marking one done with a short note makes the waiting work ready again.
 
 <table>
 <tr>

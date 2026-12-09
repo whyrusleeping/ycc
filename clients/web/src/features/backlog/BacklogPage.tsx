@@ -17,7 +17,7 @@ import { CAPTURE_SHORTCUT_LABEL, openCapture } from "./CaptureDialog";
 import { NewTaskDialog } from "./NewTaskDialog";
 import { changeTaskStatus, TaskDetailView } from "./TaskDetail";
 import { track } from "../../app/analytics";
-import { PriorityBadge, StatusPill, TaskLink, TaskPreviewLink } from "./parts";
+import { OwnerTag, PriorityBadge, StatusPill, TaskLink, TaskPreviewLink } from "./parts";
 import { BacklogBoard } from "./Board";
 import { HeldBadge, type HolderLiveness } from "../coordination/parts";
 import { GroomBanner, GroomHeaderPill } from "./GroomBanner";
@@ -631,6 +631,7 @@ function BacklogRow({
       </td>
       <td className="col-title">
         <span className="task-row-title">{t.title}</span>
+        <OwnerTag assignee={t.assignee} />
         <HeldBadge project={project} holder={t.heldBy} />
         {blocked && <span className="blocked-note">{blocked}</span>}
       </td>

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -661,8 +662,8 @@ func listBacklog(d *Deps) *gollama.Tool {
 		Name: "list_backlog",
 		Description: "List backlog tasks with id, status, priority, title, dependencies, and work-loop eligibility. " +
 			"Only todo and in_progress tasks whose dependencies are done and whose not_before has passed are actionable. Blocked, proposed, " +
-			"and in_review tasks retain their explicit gates even when dependencies are satisfied. Completed (done) tasks " +
-			"are hidden unless include_done is true.",
+			"and in_review tasks retain their explicit gates even when dependencies are satisfied. Owner tasks (@owner) are the user's to do and never actionable. " +
+			"Completed (done) tasks are hidden unless include_done is true.",
 		Params: tools.Obj(map[string]any{"include_done": tools.BoolProp("include completed (done) tasks in the output (default false)")}),
 		Call: func(ctx context.Context, params any) (*gollama.ToolResult, error) {
 			ts, err := d.Docs.ListMetadata()
@@ -698,10 +699,14 @@ func listBacklog(d *Deps) *gollama.Tool {
 				if eligibility.Actionable {
 					actionable = append(actionable, fmt.Sprintf("%s (%s)", t.ID, requirement))
 				}
-				fmt.Fprintf(&b, "%s [%s] p%d  %s  (deps: %s)  [%s]\n", t.ID, t.Status, t.Priority, t.Title, dep, mark)
+				owner := ""
+				if t.IsOwnerTask() {
+					owner = " @owner"
+				}
+				fmt.Fprintf(&b, "%s [%s%s] p%d  %s  (deps: %s)  [%s]\n", t.ID, t.Status, owner, t.Priority, t.Title, dep, mark)
 				nodes = append(nodes, tools.ViewNode{
 					Label:  t.ID + " " + t.Title,
-					Detail: fmt.Sprintf("%s · p%d", t.Status, t.Priority),
+					Detail: fmt.Sprintf("%s%s · p%d", t.Status, owner, t.Priority),
 					Kind:   backlogEligibilityKind(eligibility),
 					Children: []tools.ViewNode{
 						{Label: "Dependencies", Detail: backlogDependencyText(eligibility)},
@@ -781,6 +786,8 @@ func backlogEligibilityText(e docs.TaskEligibility) (mark, requirement string) {
 		}
 	case docs.EligibilityDeferred:
 		blockers = append(blockers, "deferred until not_before: "+e.DeferredUntil.UTC().Format(time.RFC3339Nano))
+	case docs.EligibilityOwner:
+		blockers = append(blockers, "owner task: the user does it and completes it with an outcome note")
 	case docs.EligibilityExplicitBlocker:
 		blockers = append(blockers, "explicit blocked status remains; resolve the recorded blocker, then explicitly change status to todo or in_progress")
 	case docs.EligibilityUserAcceptance:
@@ -840,7 +847,7 @@ func getTask(d *Deps) *gollama.Tool {
 			}
 			eligibility := docs.EligibilityFor(t, docs.StatusByID(tasks))
 			mark, _ := taskEligibilityText(&eligibility, d.heldTasks()[t.ID])
-			return tools.OkResult(renderTask(t) + "\n\nWork eligibility: [" + mark + "]"), nil
+			return tools.OkResult(renderTask(t) + ownerDependencyOutcomes(d, t, tasks) + "\n\nWork eligibility: [" + mark + "]"), nil
 		},
 	}
 }
@@ -1925,12 +1932,16 @@ func commitTool(d *Deps) *gollama.Tool {
 
 func updateTask(d *Deps) *gollama.Tool {
 	return &gollama.Tool{
-		Name:        "update_task",
-		Description: "Update a task's status or scheduled check-in (not_before). Promoting a 'proposed' task to 'todo' marks it accepted by the user.",
+		Name: "update_task",
+		Description: "Update a task's status, scheduled check-in (not_before), assignee, or dependencies. Promoting a 'proposed' task to 'todo' marks it accepted by the user. " +
+			"When progress needs the user's action or decision, create an owner task (or reuse an open one asking the same) and add it with add_depends_on instead of marking the task blocked.",
 		Params: tools.Obj(map[string]any{
-			"task_id":    tools.StrProp("task id"),
-			"status":     map[string]any{"type": "string", "enum": []string{"proposed", "todo", "in_progress", "in_review", "done", "blocked"}, "description": "new status"},
-			"not_before": tools.StrProp("RFC 3339 timestamp to defer work; empty string clears the deferral"),
+			"task_id":        tools.StrProp("task id"),
+			"status":         map[string]any{"type": "string", "enum": []string{"proposed", "todo", "in_progress", "in_review", "done", "blocked"}, "description": "new status"},
+			"not_before":     tools.StrProp("RFC 3339 timestamp to defer work; empty string clears the deferral"),
+			"assignee":       map[string]any{"type": "string", "enum": []string{"owner", ""}, "description": "owner marks a task only the user can do; empty string makes it an agent task"},
+			"add_depends_on": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "task ids to add to depends_on, e.g. an owner task this task waits on"},
+			"outcome":        tools.StrProp("required with status done on an owner task: the user's outcome note (what they did; credentials by KEY_ENV, never values)"),
 		}, "task_id"),
 		Call: func(ctx context.Context, params any) (*gollama.ToolResult, error) {
 			id, _ := tools.GetString(params, "task_id")
@@ -1939,8 +1950,25 @@ func updateTask(d *Deps) *gollama.Tool {
 			if err != nil {
 				return tools.ErrResult("update_task: %v", err), nil
 			}
-			if status == "" && !setTime {
-				return tools.ErrResult("update_task: supply status or not_before"), nil
+			m, _ := params.(map[string]any)
+			rawAssignee, setAssignee := m["assignee"].(string)
+			assignee, err := docs.ParseAssignee(rawAssignee)
+			if err != nil {
+				return tools.ErrResult("update_task: %v", err), nil
+			}
+			outcome, _ := tools.GetString(params, "outcome")
+			outcome = strings.TrimSpace(outcome)
+			addDeps := getStrings(params, "add_depends_on")
+			for _, dep := range addDeps {
+				if docs.NormalizeID(dep) == docs.NormalizeID(id) {
+					return tools.ErrResult("update_task: task must not depend on itself"), nil
+				}
+				if _, err := d.Docs.Get(dep); err != nil {
+					return tools.ErrResult("update_task: add_depends_on: %v", err), nil
+				}
+			}
+			if status == "" && !setTime && !setAssignee && len(addDeps) == 0 {
+				return tools.ErrResult("update_task: supply status, not_before, assignee or add_depends_on"), nil
 			}
 			// Starting a task claims it as the session's focus; the claim comes
 			// first so a task another live session holds is left unchanged.
@@ -1953,13 +1981,30 @@ func updateTask(d *Deps) *gollama.Tool {
 				}
 			}
 			var changed bool // compare under the store lock, so a sibling's change is not ours
-			t, err := d.Docs.Update(id, func(t *docs.Task) {
+			t, err := d.Docs.UpdateChecked(id, func(t *docs.Task) error {
+				if setAssignee && t.Assignee != assignee {
+					t.Assignee, changed = assignee, true
+				}
+				if status == string(docs.StatusDone) && t.Status != docs.StatusDone && t.IsOwnerTask() {
+					// The user completes an owner task, with a note its dependents read.
+					if outcome == "" {
+						return fmt.Errorf("%w; pass the user's note as outcome", docs.ErrOwnerCompletionNeedsNote)
+					}
+					t.RecordOwnerOutcome(outcome)
+					changed = true
+				}
 				if status != "" && t.Status != docs.Status(status) {
 					t.Status, changed = docs.Status(status), true
 				}
 				if setTime && !t.NotBefore.Equal(notBefore) {
 					t.NotBefore, changed = notBefore, true
 				}
+				for _, dep := range addDeps {
+					if !slices.ContainsFunc(t.DependsOn, func(have string) bool { return docs.NormalizeID(have) == docs.NormalizeID(dep) }) {
+						t.DependsOn, changed = append(t.DependsOn, docs.NormalizeID(dep)), true
+					}
+				}
+				return nil
 			})
 			if err != nil {
 				return tools.ErrResult("update_task: %v", err), nil
@@ -1971,7 +2016,14 @@ func updateTask(d *Deps) *gollama.Tool {
 				data["unchanged"] = true
 			}
 			d.Emitter.Emit(event.DocUpdated, data)
-			return tools.OkResult(fmt.Sprintf("task %s -> %s%s", id, t.Status, notBeforeLine(t))), nil
+			out := fmt.Sprintf("task %s -> %s%s", id, t.Status, notBeforeLine(t))
+			if t.IsOwnerTask() {
+				out += " (owner task)"
+			}
+			if len(t.DependsOn) > 0 {
+				out += "; depends_on: " + strings.Join(t.DependsOn, ",")
+			}
+			return tools.OkResult(out), nil
 		},
 	}
 }
@@ -2429,8 +2481,41 @@ func notBeforeLine(t *docs.Task) string {
 }
 
 func renderTask(t *docs.Task) string {
-	return fmt.Sprintf("id: %s\ntitle: %s\nstatus: %s\npriority: %d%s\ndepends_on: %s\nspec_refs: %s\n\n%s",
-		t.ID, t.Title, t.Status, t.Priority, notBeforeLine(t), strings.Join(t.DependsOn, ","), strings.Join(t.SpecRefs, ","), t.Body)
+	assignee := ""
+	if t.Assignee != "" {
+		assignee = "\nassignee: " + t.Assignee
+	}
+	return fmt.Sprintf("id: %s\ntitle: %s\nstatus: %s\npriority: %d%s%s\ndepends_on: %s\nspec_refs: %s\n\n%s",
+		t.ID, t.Title, t.Status, t.Priority, assignee, notBeforeLine(t), strings.Join(t.DependsOn, ","), strings.Join(t.SpecRefs, ","), t.Body)
+}
+
+// ownerDependencyOutcomes renders the user's outcome notes of t's completed
+// owner-task dependencies, so the agent working t sees what the user did.
+func ownerDependencyOutcomes(d *Deps, t *docs.Task, tasks []*docs.Task) string {
+	byID := make(map[string]*docs.Task, len(tasks))
+	for _, task := range tasks {
+		byID[task.ID] = task
+	}
+	var b strings.Builder
+	for _, dep := range t.DependsOn {
+		meta := byID[docs.NormalizeID(dep)]
+		if meta == nil || !meta.IsOwnerTask() || meta.Status != docs.StatusDone {
+			continue
+		}
+		full, err := d.Docs.Get(meta.ID)
+		if err != nil {
+			continue
+		}
+		note := strings.TrimSpace(docs.SectionContent(full.Body, "outcome"))
+		if note == "" {
+			note = "(no outcome note)"
+		}
+		fmt.Fprintf(&b, "\n- %s %s: %s", full.ID, full.Title, note)
+	}
+	if b.Len() == 0 {
+		return ""
+	}
+	return "\n\nCompleted owner tasks this depends on (the user's outcome notes):" + b.String()
 }
 
 // singleLine collapses whitespace runs (including newlines) to single spaces.

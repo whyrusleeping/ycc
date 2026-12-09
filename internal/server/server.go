@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -1763,8 +1764,8 @@ func (s *Server) ListBacklog(_ context.Context, req *connect.Request[v1.ListBack
 		blocking := docs.BlockingDeps(t, byID)
 		out = append(out, &v1.BacklogTaskSummary{
 			Id: t.ID, Title: t.Title, Status: string(t.Status), Priority: int32(t.Priority),
-			DependsOn: t.DependsOn, Ready: len(blocking) == 0 && !t.DeferredAt(now), BlockedBy: blocking, HeldBy: held[t.ID],
-			NotBeforeUnix: notBeforeUnix(t),
+			DependsOn: t.DependsOn, Ready: taskReady(t, blocking, now), BlockedBy: blocking, HeldBy: held[t.ID],
+			NotBeforeUnix: notBeforeUnix(t), Assignee: t.Assignee,
 		})
 	}
 	return connect.NewResponse(&v1.ListBacklogResponse{Tasks: out}), nil
@@ -1807,13 +1808,25 @@ func (s *Server) GetTask(_ context.Context, req *connect.Request[v1.GetTaskReque
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
+	return connect.NewResponse(&v1.GetTaskResponse{Task: s.taskDetail(req.Msg.Project, t, tasks)}), nil
+}
+
+// taskDetail projects a task read in full, with readiness from tasks (the
+// project's backlog metadata) and its live holder.
+func (s *Server) taskDetail(project string, t *docs.Task, tasks []*docs.Task) *v1.TaskDetail {
 	blocking := docs.BlockingDeps(t, docs.StatusByID(tasks))
-	return connect.NewResponse(&v1.GetTaskResponse{Task: &v1.TaskDetail{
+	return &v1.TaskDetail{
 		Id: t.ID, Title: t.Title, Status: string(t.Status), Priority: int32(t.Priority),
 		DependsOn: t.DependsOn, SpecRefs: t.SpecRefs, Created: t.Created, Updated: t.Updated,
-		Body: t.Body, Ready: len(blocking) == 0 && !t.DeferredAt(time.Now()), BlockedBy: blocking, Path: t.Path,
-		HeldBy: s.taskHolders(req.Msg.Project)[t.ID], NotBeforeUnix: notBeforeUnix(t),
-	}}), nil
+		Body: t.Body, Ready: taskReady(t, blocking, time.Now()), BlockedBy: blocking, Path: t.Path,
+		HeldBy: s.taskHolders(project)[t.ID], NotBeforeUnix: notBeforeUnix(t), Assignee: t.Assignee,
+	}
+}
+
+// taskReady is the summaries' ready bit: no blocking dependency, no pending
+// not_before, and not an open owner task (which only the user does).
+func taskReady(t *docs.Task, blocking []string, now time.Time) bool {
+	return len(blocking) == 0 && !t.DeferredAt(now) && !(t.IsOwnerTask() && t.Status != docs.StatusDone)
 }
 
 // GetBacklogGroom reports a project's automatic backlog grooming (spec §6.2):
@@ -1902,7 +1915,20 @@ func (s *Server) UpdateTask(_ context.Context, req *connect.Request[v1.UpdateTas
 		}
 	}
 	specRefs := cleanTaskStrings(m.SpecRefs)
-	t, err := store.Update(m.Id, func(t *docs.Task) {
+	assignee, err := docs.ParseAssignee(m.GetAssignee())
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+	}
+	t, err := store.UpdateChecked(m.Id, func(t *docs.Task) error {
+		if m.Status != nil && docs.Status(m.GetStatus()) == docs.StatusDone && t.Status != docs.StatusDone {
+			owner := t.IsOwnerTask()
+			if m.Assignee != nil {
+				owner = assignee == docs.AssigneeOwner
+			}
+			if owner {
+				return docs.ErrOwnerCompletionNeedsNote
+			}
+		}
 		if m.Status != nil {
 			t.Status = docs.Status(m.GetStatus())
 		}
@@ -1921,7 +1947,14 @@ func (s *Server) UpdateTask(_ context.Context, req *connect.Request[v1.UpdateTas
 		if m.GetReplaceSpecRefs() {
 			t.SpecRefs = specRefs
 		}
+		if m.Assignee != nil {
+			t.Assignee = assignee
+		}
+		return nil
 	})
+	if errors.Is(err, docs.ErrOwnerCompletionNeedsNote) {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, err)
+	}
 	if err != nil {
 		return nil, connect.NewError(connect.CodeNotFound, err)
 	}
@@ -1929,13 +1962,7 @@ func (s *Server) UpdateTask(_ context.Context, req *connect.Request[v1.UpdateTas
 	if listErr != nil {
 		return nil, connect.NewError(connect.CodeInternal, listErr)
 	}
-	blocking := docs.BlockingDeps(t, docs.StatusByID(tasks))
-	return connect.NewResponse(&v1.UpdateTaskResponse{Task: &v1.TaskDetail{
-		Id: t.ID, Title: t.Title, Status: string(t.Status), Priority: int32(t.Priority),
-		DependsOn: t.DependsOn, SpecRefs: t.SpecRefs, Created: t.Created, Updated: t.Updated,
-		Body: t.Body, Ready: len(blocking) == 0 && !t.DeferredAt(time.Now()), BlockedBy: blocking, Path: t.Path,
-		HeldBy: s.taskHolders(req.Msg.Project)[t.ID], NotBeforeUnix: notBeforeUnix(t),
-	}}), nil
+	return connect.NewResponse(&v1.UpdateTaskResponse{Task: s.taskDetail(req.Msg.Project, t, tasks)}), nil
 }
 
 // cleanTaskStrings normalizes editable string-list fields while preserving the
@@ -1977,20 +2004,88 @@ func (s *Server) CreateTask(_ context.Context, req *connect.Request[v1.CreateTas
 	} else if prio < 1 || prio > 5 {
 		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("priority %d out of range (1..5)", prio))
 	}
-	t, err := store.Create(strings.TrimSpace(m.Title), docs.TaskBody(m.Body), prio, m.DependsOn, m.SpecRefs)
+	assignee, err := docs.ParseAssignee(m.Assignee)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+	}
+	t, err := store.CreateFrom(docs.Task{Title: strings.TrimSpace(m.Title), Body: docs.TaskBody(m.Body), Priority: prio,
+		DependsOn: m.DependsOn, SpecRefs: m.SpecRefs, Assignee: assignee})
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	if t.IsOwnerTask() {
+		s.mgr.NotifyOwnerTask(m.Project, "", t.ID, t.Title)
 	}
 	tasks, listErr := store.ListMetadata()
 	if listErr != nil {
 		return nil, connect.NewError(connect.CodeInternal, listErr)
 	}
-	blocking := docs.BlockingDeps(t, docs.StatusByID(tasks))
-	return connect.NewResponse(&v1.CreateTaskResponse{Task: &v1.TaskDetail{
-		Id: t.ID, Title: t.Title, Status: string(t.Status), Priority: int32(t.Priority),
-		DependsOn: t.DependsOn, SpecRefs: t.SpecRefs, Created: t.Created, Updated: t.Updated,
-		Body: t.Body, Ready: len(blocking) == 0 && !t.DeferredAt(time.Now()), BlockedBy: blocking, Path: t.Path,
-	}}), nil
+	return connect.NewResponse(&v1.CreateTaskResponse{Task: s.taskDetail(m.Project, t, tasks)}), nil
+}
+
+// ListOwnerTasks lists the open owner tasks of every registered project, each
+// with the open tasks it unblocks, ordered by that count (spec §6.2). A project
+// whose backlog cannot be read is reported in errors rather than failing the list.
+func (s *Server) ListOwnerTasks(_ context.Context, _ *connect.Request[v1.ListOwnerTasksRequest]) (*connect.Response[v1.ListOwnerTasksResponse], error) {
+	resp := &v1.ListOwnerTasksResponse{}
+	for _, p := range s.mgr.Projects() {
+		store, err := s.mgr.Backlog(p.Name)
+		var tasks []*docs.Task
+		if err == nil {
+			tasks, err = store.ListMetadata()
+		}
+		if err != nil {
+			resp.Errors = append(resp.Errors, p.Name+": "+err.Error())
+			continue
+		}
+		for _, item := range docs.OwnerQueue(tasks) {
+			t := item.Task
+			out := &v1.OwnerTask{Project: p.Name, Id: t.ID, Title: t.Title, Status: string(t.Status),
+				Priority: int32(t.Priority), Updated: t.Updated}
+			for _, d := range item.Unblocks {
+				out.Unblocks = append(out.Unblocks, &v1.OwnerTaskDependent{Id: d.ID, Title: d.Title, Status: string(d.Status)})
+			}
+			resp.Tasks = append(resp.Tasks, out)
+		}
+	}
+	sort.SliceStable(resp.Tasks, func(i, j int) bool {
+		a, b := resp.Tasks[i], resp.Tasks[j]
+		if len(a.Unblocks) != len(b.Unblocks) {
+			return len(a.Unblocks) > len(b.Unblocks)
+		}
+		if a.Priority != b.Priority {
+			return a.Priority < b.Priority
+		}
+		if a.Project != b.Project {
+			return a.Project < b.Project
+		}
+		return a.Id < b.Id
+	})
+	return connect.NewResponse(resp), nil
+}
+
+// CompleteOwnerTask marks an open owner task done with the user's outcome note.
+// Like UpdateTask it takes only the docs Store lock.
+func (s *Server) CompleteOwnerTask(_ context.Context, req *connect.Request[v1.CompleteOwnerTaskRequest]) (*connect.Response[v1.CompleteOwnerTaskResponse], error) {
+	store, err := s.mgr.Backlog(req.Msg.Project)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+	}
+	if strings.TrimSpace(req.Msg.Note) == "" {
+		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("an outcome note is required"))
+	}
+	if _, err := store.Get(req.Msg.Id); err != nil {
+		return nil, connect.NewError(connect.CodeNotFound, err)
+	}
+	t, err := store.CompleteOwner(req.Msg.Id, req.Msg.Note)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, err)
+	}
+	tasks, err := store.ListMetadata()
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	return connect.NewResponse(&v1.CompleteOwnerTaskResponse{Task: s.taskDetail(req.Msg.Project, t, tasks)}), nil
 }
 
 // DeleteTask removes a backlog task. Like UpdateTask it takes only the docs

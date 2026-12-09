@@ -241,6 +241,53 @@ func TestTaskDeferralTools(t *testing.T) {
 	}
 }
 
+func TestOwnerTaskTools(t *testing.T) {
+	d := depsFor(t)
+	ctx := context.Background()
+	work, _ := d.Docs.Create("pilot the scraper", "", 2, nil, nil)
+	r, _ := createTask(d).Call(ctx, map[string]any{"title": "Buy datacenter egress", "assignee": "owner"})
+	if r.IsError {
+		t.Fatal(r.Content)
+	}
+	owner := "0002"
+	if r, _ := createTask(d).Call(ctx, map[string]any{"title": "bad", "assignee": "bob"}); !r.IsError {
+		t.Fatal("created a task with an unknown assignee")
+	}
+	if r, _ := updateTask(d).Call(ctx, map[string]any{"task_id": work.ID, "add_depends_on": []any{"9999"}}); !r.IsError {
+		t.Fatal("added a missing dependency")
+	}
+	for range 2 { // a repeated add keeps one edge
+		if r, _ := updateTask(d).Call(ctx, map[string]any{"task_id": work.ID, "add_depends_on": []any{owner}}); r.IsError {
+			t.Fatal(r.Content)
+		}
+	}
+	if got, _ := d.Docs.Get(work.ID); strings.Join(got.DependsOn, ",") != owner {
+		t.Fatalf("depends_on = %v, want [%s]", got.DependsOn, owner)
+	}
+	res, _ := listBacklog(d).Call(ctx, map[string]any{})
+	for _, want := range []string{owner + " [todo @owner]", "owner task: the user does it", "(no tasks are work-loop eligible"} {
+		if !strings.Contains(res.Content, want) {
+			t.Fatalf("list_backlog missing %q:\n%s", want, res.Content)
+		}
+	}
+	if r, _ := updateTask(d).Call(ctx, map[string]any{"task_id": owner, "status": "done"}); !r.IsError {
+		t.Fatal("completed an owner task without the user's note")
+	}
+	if r, _ := updateTask(d).Call(ctx, map[string]any{"task_id": owner, "status": "done", "outcome": "Bought it; key in EGRESS_KEY."}); r.IsError {
+		t.Fatal(r.Content)
+	}
+	r, _ = getTask(d).Call(ctx, map[string]any{"task_id": work.ID})
+	if !strings.Contains(r.Content, owner+" Buy datacenter egress: Bought it; key in EGRESS_KEY.") || !strings.Contains(r.Content, "[READY TO START]") {
+		t.Fatal(r.Content)
+	}
+	if r, _ := updateTask(d).Call(ctx, map[string]any{"task_id": owner, "assignee": ""}); r.IsError {
+		t.Fatal(r.Content)
+	}
+	if got, _ := d.Docs.Get(owner); got.IsOwnerTask() {
+		t.Fatal("empty assignee did not clear the owner assignment")
+	}
+}
+
 func TestListBacklogUsesWorkLoopEligibility(t *testing.T) {
 	d := depsFor(t)
 	done, _ := d.Docs.Create("done dependency", "", 1, nil, nil)

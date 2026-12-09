@@ -2253,8 +2253,10 @@ it, do other work rather than wait. For active compute or a short wait (minutes 
 use a background shell job, report progress and end your turn; completion resumes you. Waiting
 slots are limited. For a scheduled check-in hours or days away, set not_before with update_task,
 or commit finished work and create a deferred check-in task with not_before. Finish the session;
-do not keep it alive with sleep. For another task use depends_on; for an unscheduled external or
-human event record the unblock condition and mark the task blocked, rather than holding an
+do not keep it alive with sleep. For another task use depends_on. When progress needs the user's
+action or decision, create an owner task (assignee owner, or reuse an open one asking the same)
+and add it to your task's depends_on. For an unscheduled external event no one in the project
+controls, record the unblock condition and mark the task blocked, rather than holding an
 indefinite follow stream.`
 
 // addEvents records a finished session's focus, task creations and changes,

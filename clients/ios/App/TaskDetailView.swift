@@ -31,6 +31,8 @@ struct TaskDetailView: View {
     /// Work started from the settings sheet whose role choice failed to apply.
     @State private var roleWarning: StartedWork?
     @State private var confirmDelete = false
+    /// The owner-task completion sheet (outcome note) is up.
+    @State private var completingOwner = false
 
     private let taskID: String
     private let taskTitle: String
@@ -123,6 +125,23 @@ struct TaskDetailView: View {
         } message: { started in
             Text("The session started, but its implementer choice was not applied: \(started.roleError ?? ""). Change it in the session’s settings.")
         }
+        .sheet(isPresented: $completingOwner) {
+            if let client = app.client {
+                CompleteOwnerTaskSheet(project: project, taskID: taskID, title: model.task?.title ?? taskTitle) { note in
+                    switch await OwnerTasksModel.complete(source: client, project: project, id: taskID, note: note) {
+                    case .done:
+                        await model.load()
+                        return nil
+                    case .unauthorized:
+                        app.handleUnauthorized()
+                        return YccError.unauthorized.displayMessage
+                    case .failed(let message):
+                        return message
+                    }
+                }
+                .trackedFlow("complete_owner_task")
+            }
+        }
         .sheet(isPresented: $showStartOptions, onDismiss: finishStartOptions) {
             if let client = app.client, let task = model.task {
                 StartWorkOptionsView(
@@ -167,6 +186,20 @@ struct TaskDetailView: View {
                 metadata(task)
             }
             switch model.status {
+            case _ where BacklogModel.isOpenOwnerTask(assignee: task.assignee, status: task.status):
+                // Only the user can do an owner task: no agent work to start.
+                Section {
+                    Text("Only you can do this. Mark it done with a short note; the tasks waiting on it become ready.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    Button {
+                        Analytics.action("task.owner_done")
+                        completingOwner = true
+                    } label: {
+                        Text("Done…").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
             case .inProgress where !model.activeSessions.isEmpty:
                 Section { activeSessionButtons }
             case .inReview:
@@ -235,7 +268,15 @@ struct TaskDetailView: View {
             // a wide leading column and starts the row separator at its text.
             // Reserved for todo — `ready` alone only means deps are done —
             // and not shown while a live session holds the task.
-            if task.ready, model.status == .todo, !task.hasHeldBy {
+            if BacklogModel.isOpenOwnerTask(assignee: task.assignee, status: task.status) {
+                HStack(spacing: 3) {
+                    Image(systemName: "person.crop.circle")
+                    Text("Your task")
+                }
+                .font(.caption)
+                .foregroundStyle(Theme.attention)
+                .accessibilityElement(children: .combine)
+            } else if task.ready, model.status == .todo, !task.hasHeldBy {
                 HStack(spacing: 3) {
                     Image(systemName: "checkmark.circle")
                     Text("Ready")
@@ -337,7 +378,13 @@ struct TaskDetailView: View {
         ForEach(TaskStatus.selectable) { status in
             Button {
                 Analytics.action("task.status", via: .menu, attrs: ["to": status.rawValue])
-                Task { await model.setStatus(status) }
+                if status == .done, let task = model.task,
+                   BacklogModel.isOpenOwnerTask(assignee: task.assignee, status: task.status) {
+                    // The user completes an owner task with a note.
+                    completingOwner = true
+                } else {
+                    Task { await model.setStatus(status) }
+                }
             } label: {
                 if status == model.status {
                     Label(status.title, systemImage: "checkmark")

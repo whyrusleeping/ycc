@@ -85,6 +85,14 @@ describe("backlog model", () => {
     expect(ids(sortTasks(filterTasks(rows, DEFAULT_FILTER), { key: "actionable", dir: "asc" }))[0]).toBe("0005");
   });
 
+  it("never marks an open owner task actionable", () => {
+    const owner = t("0042", { assignee: "owner" });
+    expect(isActionable(owner)).toBe(false);
+    expect(readiness(owner)).toMatchObject({ kind: "gated", label: "your task" });
+    expect(ids(filterTasks([owner, tasks[1]], { ...DEFAULT_FILTER, actionableOnly: true }))).toEqual(["0002"]);
+    expect(readiness(t("0042", { assignee: "owner", status: "done" }))).toMatchObject({ kind: "none" });
+  });
+
   it("annotates blocked rows but never done ones", () => {
     expect(blockedLabel(tasks[3])).toBe("Blocked by 0003");
     expect(blockedLabel(t("x", { status: "done", ready: false, blockedBy: ["1"] }))).toBeNull();

@@ -47,6 +47,7 @@ import { backlogIntentKey } from "../features/backlog/BacklogPage";
 import { memoryIntentKey } from "../features/memory/MemoryPage";
 import type { FeedRow } from "../features/sessions/feed";
 import { HealthBanner } from "../features/health/HealthPanel";
+import { YourTasksBanner } from "../features/backlog/YourTasks";
 import { SidebarUsageNavItem } from "../features/usage/SidebarMeter";
 
 /** Shell-owned shortcuts (Alt chords leave text fields alone on macOS, where Option types characters). */
@@ -283,6 +284,7 @@ function Sidebar() {
         <SessionList scope={scope} activeSessionId={sessionId} variant="sidebar" />
       </div>
       <NotificationPrompt />
+      <YourTasksBanner />
       <HealthBanner />
       {/* One row of labelled icons: the session list keeps the height. */}
       <div className="sidebar-nav">

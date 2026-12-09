@@ -21,6 +21,7 @@ import { HistoryPage } from "../features/history/HistoryPage";
 import { GetStarted } from "../features/onboarding/GetStarted";
 import { MemoryPage, PlansPage } from "../features/memory/MemoryPage";
 import { ProjectsPage } from "../features/projects/ProjectsPage";
+import { YourTasksPage } from "../features/backlog/YourTasks";
 import { SettingsPage } from "../features/settings/SettingsPage";
 import { UsagePage } from "../features/usage/UsagePage";
 import { lastViewedProject } from "./memory";
@@ -401,6 +402,11 @@ export function CoordinationRoutePage() {
 export function ProjectsRoutePage() {
   useDocumentTitle("Projects");
   return <ProjectsPage />;
+}
+
+export function YourTasksRoutePage() {
+  useDocumentTitle("Your tasks");
+  return <YourTasksPage />;
 }
 
 /** `/p/:project/usage` and the unscoped `/usage` (every project). */

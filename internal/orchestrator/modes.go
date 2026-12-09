@@ -268,6 +268,7 @@ func createTask(d *Deps) *gollama.Tool {
 			"priority":    map[string]any{"type": "integer", "minimum": 1, "maximum": 5, "description": "1 (highest) .. 5; default 3"},
 			"status":      map[string]any{"type": "string", "enum": []string{"todo", "in_progress", "proposed"}, "description": "todo (default, eligible for the work loop) or in_progress (starting now; claims focus for this session) for accepted work; proposed for unaccepted ideas"},
 			"not_before":  tools.StrProp("defer work until this RFC 3339 timestamp (stored in UTC)"),
+			"assignee":    map[string]any{"type": "string", "enum": []string{"owner"}, "description": "owner: an action only the user can take (buy, create an account, run sudo, give a verdict); never work-loop eligible. Add its id to the waiting task's depends_on. Name credentials by KEY_ENV for `ycc token set`, never their values"},
 			"depends_on":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "prerequisite task ids"},
 			"spec_refs":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "entry-point spec section title or path#Section"},
 		}, "title"),
@@ -283,8 +284,15 @@ func createTask(d *Deps) *gollama.Tool {
 			if err != nil {
 				return tools.ErrResult("create_task: %v", err), nil
 			}
-			d.Emitter.Emit(event.DocUpdated, map[string]any{"task": t.ID, "created": true, "status": string(t.Status)})
+			data := map[string]any{"task": t.ID, "created": true, "status": string(t.Status)}
+			if t.IsOwnerTask() {
+				data["assignee"], data["title"] = t.Assignee, t.Title
+			}
+			d.Emitter.Emit(event.DocUpdated, data)
 			msg := "created task " + t.ID + " [" + string(t.Status) + "]: " + t.Title
+			if t.IsOwnerTask() {
+				msg += " (owner task: the user completes it; add " + t.ID + " to the waiting task's depends_on)"
+			}
 			if t.Status == docs.StatusInProgress {
 				if holder := d.claimFocus(t.ID); holder != "" {
 					msg += fmt.Sprintf(" (notice: task %s is held by live session %s)", t.ID, holder)
@@ -300,7 +308,14 @@ func createScheduledTask(d *Deps, params any, title, body string, status docs.St
 	if err != nil {
 		return nil, err
 	}
-	return d.Docs.CreateScheduled(title, body, getInt(params, "priority", 3), getStrings(params, "depends_on"), getStrings(params, "spec_refs"), status, notBefore)
+	raw, _ := tools.GetString(params, "assignee")
+	assignee, err := docs.ParseAssignee(raw)
+	if err != nil {
+		return nil, err
+	}
+	return d.Docs.CreateFrom(docs.Task{Title: title, Body: body, Priority: getInt(params, "priority", 3),
+		DependsOn: getStrings(params, "depends_on"), SpecRefs: getStrings(params, "spec_refs"),
+		Status: status, NotBefore: notBefore, Assignee: assignee})
 }
 
 // time.Parse also accepts a one-digit hour, a comma fraction, and out-of-range zone offsets.

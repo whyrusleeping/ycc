@@ -3586,7 +3586,7 @@ public nonisolated struct Ycc_V1_BacklogTaskSummary: Sendable {
 
   public var dependsOn: [String] = []
 
-  /// true when no dependency is blocking and no not_before deferral applies
+  /// true when no dependency is blocking, no not_before deferral applies, and it is not an open owner task
   public var ready: Bool = false
 
   /// ids of not-yet-done dependencies
@@ -3606,6 +3606,10 @@ public nonisolated struct Ycc_V1_BacklogTaskSummary: Sendable {
   /// The task's not_before (Unix seconds; 0 when unset). While it is in the
   /// future it defers a todo or in_progress task, and ready is false.
   public var notBeforeUnix: Int64 = 0
+
+  /// "owner" for a task only the user can do (spec §6.2); empty for agent work.
+  /// An open owner task is never work-loop eligible.
+  public var assignee: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -3659,55 +3663,100 @@ public nonisolated struct Ycc_V1_GetTaskRequest: Sendable {
   public init() {}
 }
 
-public nonisolated struct Ycc_V1_TaskDetail: Sendable {
+public nonisolated struct Ycc_V1_TaskDetail: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  public var id: String = String()
+  public var id: String {
+    get {_storage._id}
+    set {_uniqueStorage()._id = newValue}
+  }
 
-  public var title: String = String()
+  public var title: String {
+    get {_storage._title}
+    set {_uniqueStorage()._title = newValue}
+  }
 
-  public var status: String = String()
+  public var status: String {
+    get {_storage._status}
+    set {_uniqueStorage()._status = newValue}
+  }
 
-  public var priority: Int32 = 0
+  public var priority: Int32 {
+    get {_storage._priority}
+    set {_uniqueStorage()._priority = newValue}
+  }
 
-  public var dependsOn: [String] = []
+  public var dependsOn: [String] {
+    get {_storage._dependsOn}
+    set {_uniqueStorage()._dependsOn = newValue}
+  }
 
-  public var specRefs: [String] = []
+  public var specRefs: [String] {
+    get {_storage._specRefs}
+    set {_uniqueStorage()._specRefs = newValue}
+  }
 
-  public var created: String = String()
+  public var created: String {
+    get {_storage._created}
+    set {_uniqueStorage()._created = newValue}
+  }
 
-  public var updated: String = String()
+  public var updated: String {
+    get {_storage._updated}
+    set {_uniqueStorage()._updated = newValue}
+  }
 
   /// markdown: description, acceptance criteria, work log
-  public var body: String = String()
+  public var body: String {
+    get {_storage._body}
+    set {_uniqueStorage()._body = newValue}
+  }
 
-  public var ready: Bool = false
+  public var ready: Bool {
+    get {_storage._ready}
+    set {_uniqueStorage()._ready = newValue}
+  }
 
-  public var blockedBy: [String] = []
+  public var blockedBy: [String] {
+    get {_storage._blockedBy}
+    set {_uniqueStorage()._blockedBy = newValue}
+  }
 
   /// absolute task file path; lets a local client open it in $EDITOR
-  public var path: String = String()
+  public var path: String {
+    get {_storage._path}
+    set {_uniqueStorage()._path = newValue}
+  }
 
   /// as BacklogTaskSummary.held_by
   public var heldBy: Ycc_V1_TaskHolder {
-    get {_heldBy ?? Ycc_V1_TaskHolder()}
-    set {_heldBy = newValue}
+    get {_storage._heldBy ?? Ycc_V1_TaskHolder()}
+    set {_uniqueStorage()._heldBy = newValue}
   }
   /// Returns true if `heldBy` has been explicitly set.
-  public var hasHeldBy: Bool {self._heldBy != nil}
+  public var hasHeldBy: Bool {_storage._heldBy != nil}
   /// Clears the value of `heldBy`. Subsequent reads from it will return its default value.
-  public mutating func clearHeldBy() {self._heldBy = nil}
+  public mutating func clearHeldBy() {_uniqueStorage()._heldBy = nil}
 
   /// as BacklogTaskSummary.not_before_unix
-  public var notBeforeUnix: Int64 = 0
+  public var notBeforeUnix: Int64 {
+    get {_storage._notBeforeUnix}
+    set {_uniqueStorage()._notBeforeUnix = newValue}
+  }
+
+  /// as BacklogTaskSummary.assignee
+  public var assignee: String {
+    get {_storage._assignee}
+    set {_uniqueStorage()._assignee = newValue}
+  }
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
-  fileprivate var _heldBy: Ycc_V1_TaskHolder? = nil
+  fileprivate var _storage = _StorageClass.defaultInstance
 }
 
 public nonisolated struct Ycc_V1_GetTaskResponse: Sendable {
@@ -3808,6 +3857,16 @@ public nonisolated struct Ycc_V1_UpdateTaskRequest: Sendable {
   /// Clears the value of `replaceSpecRefs`. Subsequent reads from it will return its default value.
   public mutating func clearReplaceSpecRefs() {self._replaceSpecRefs = nil}
 
+  /// "owner", or "" for an agent task
+  public var assignee: String {
+    get {_assignee ?? String()}
+    set {_assignee = newValue}
+  }
+  /// Returns true if `assignee` has been explicitly set.
+  public var hasAssignee: Bool {self._assignee != nil}
+  /// Clears the value of `assignee`. Subsequent reads from it will return its default value.
+  public mutating func clearAssignee() {self._assignee = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -3818,6 +3877,7 @@ public nonisolated struct Ycc_V1_UpdateTaskRequest: Sendable {
   fileprivate var _body: String? = nil
   fileprivate var _replaceDependsOn: Bool? = nil
   fileprivate var _replaceSpecRefs: Bool? = nil
+  fileprivate var _assignee: String? = nil
 }
 
 public nonisolated struct Ycc_V1_UpdateTaskResponse: Sendable {
@@ -3866,12 +3926,126 @@ public nonisolated struct Ycc_V1_CreateTaskRequest: Sendable {
 
   public var specRefs: [String] = []
 
+  /// "owner" files a task only the user can do; empty for agent work
+  public var assignee: String = String()
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 }
 
 public nonisolated struct Ycc_V1_CreateTaskResponse: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var task: Ycc_V1_TaskDetail {
+    get {_task ?? Ycc_V1_TaskDetail()}
+    set {_task = newValue}
+  }
+  /// Returns true if `task` has been explicitly set.
+  public var hasTask: Bool {self._task != nil}
+  /// Clears the value of `task`. Subsequent reads from it will return its default value.
+  public mutating func clearTask() {self._task = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _task: Ycc_V1_TaskDetail? = nil
+}
+
+/// Owner tasks ("Your tasks", spec §6.2): open tasks assigned to the user across
+/// every registered project, each with the open tasks waiting on it.
+public nonisolated struct Ycc_V1_ListOwnerTasksRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Ycc_V1_OwnerTask: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var project: String = String()
+
+  public var id: String = String()
+
+  public var title: String = String()
+
+  public var status: String = String()
+
+  public var priority: Int32 = 0
+
+  /// Open tasks that depend on this one directly or through other open tasks,
+  /// in id order. The list is ordered by their count, most first.
+  public var unblocks: [Ycc_V1_OwnerTaskDependent] = []
+
+  public var updated: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Ycc_V1_OwnerTaskDependent: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var id: String = String()
+
+  public var title: String = String()
+
+  public var status: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Ycc_V1_ListOwnerTasksResponse: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var tasks: [Ycc_V1_OwnerTask] = []
+
+  /// Projects whose backlog could not be read, as "name: error".
+  public var errors: [String] = []
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// CompleteOwnerTask marks an open owner task done with the user's outcome
+/// note, which becomes its Outcome section. Name credentials by their KEY_ENV
+/// (set with `ycc token set`), never their values.
+public nonisolated struct Ycc_V1_CompleteOwnerTaskRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// registered project; empty allowed only when exactly one exists
+  public var project: String = String()
+
+  public var id: String = String()
+
+  /// required
+  public var note: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Ycc_V1_CompleteOwnerTaskResponse: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
@@ -13255,7 +13429,7 @@ nonisolated extension Ycc_V1_ListBacklogRequest: SwiftProtobuf.Message, SwiftPro
 
 nonisolated extension Ycc_V1_BacklogTaskSummary: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".BacklogTaskSummary"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}title\0\u{1}status\0\u{1}priority\0\u{3}depends_on\0\u{1}ready\0\u{3}blocked_by\0\u{3}held_by\0\u{3}not_before_unix\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}title\0\u{1}status\0\u{1}priority\0\u{3}depends_on\0\u{1}ready\0\u{3}blocked_by\0\u{3}held_by\0\u{3}not_before_unix\0\u{1}assignee\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -13272,6 +13446,7 @@ nonisolated extension Ycc_V1_BacklogTaskSummary: SwiftProtobuf.Message, SwiftPro
       case 7: try { try decoder.decodeRepeatedStringField(value: &self.blockedBy) }()
       case 8: try { try decoder.decodeSingularMessageField(value: &self._heldBy) }()
       case 9: try { try decoder.decodeSingularInt64Field(value: &self.notBeforeUnix) }()
+      case 10: try { try decoder.decodeSingularStringField(value: &self.assignee) }()
       default: break
       }
     }
@@ -13309,6 +13484,9 @@ nonisolated extension Ycc_V1_BacklogTaskSummary: SwiftProtobuf.Message, SwiftPro
     if self.notBeforeUnix != 0 {
       try visitor.visitSingularInt64Field(value: self.notBeforeUnix, fieldNumber: 9)
     }
+    if !self.assignee.isEmpty {
+      try visitor.visitSingularStringField(value: self.assignee, fieldNumber: 10)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -13322,6 +13500,7 @@ nonisolated extension Ycc_V1_BacklogTaskSummary: SwiftProtobuf.Message, SwiftPro
     if lhs.blockedBy != rhs.blockedBy {return false}
     if lhs._heldBy != rhs._heldBy {return false}
     if lhs.notBeforeUnix != rhs.notBeforeUnix {return false}
+    if lhs.assignee != rhs.assignee {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -13434,98 +13613,167 @@ nonisolated extension Ycc_V1_GetTaskRequest: SwiftProtobuf.Message, SwiftProtobu
 
 nonisolated extension Ycc_V1_TaskDetail: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".TaskDetail"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}title\0\u{1}status\0\u{1}priority\0\u{3}depends_on\0\u{3}spec_refs\0\u{1}created\0\u{1}updated\0\u{1}body\0\u{1}ready\0\u{3}blocked_by\0\u{1}path\0\u{3}held_by\0\u{3}not_before_unix\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}title\0\u{1}status\0\u{1}priority\0\u{3}depends_on\0\u{3}spec_refs\0\u{1}created\0\u{1}updated\0\u{1}body\0\u{1}ready\0\u{3}blocked_by\0\u{1}path\0\u{3}held_by\0\u{3}not_before_unix\0\u{1}assignee\0")
+
+  fileprivate class _StorageClass {
+    var _id: String = String()
+    var _title: String = String()
+    var _status: String = String()
+    var _priority: Int32 = 0
+    var _dependsOn: [String] = []
+    var _specRefs: [String] = []
+    var _created: String = String()
+    var _updated: String = String()
+    var _body: String = String()
+    var _ready: Bool = false
+    var _blockedBy: [String] = []
+    var _path: String = String()
+    var _heldBy: Ycc_V1_TaskHolder? = nil
+    var _notBeforeUnix: Int64 = 0
+    var _assignee: String = String()
+
+      // This property is used as the initial default value for new instances of the type.
+      // The type itself is protecting the reference to its storage via CoW semantics.
+      // This will force a copy to be made of this reference when the first mutation occurs;
+      // hence, it is safe to mark this as `nonisolated(unsafe)`.
+      static nonisolated(unsafe) let defaultInstance = _StorageClass()
+
+    private init() {}
+
+    init(copying source: _StorageClass) {
+      _id = source._id
+      _title = source._title
+      _status = source._status
+      _priority = source._priority
+      _dependsOn = source._dependsOn
+      _specRefs = source._specRefs
+      _created = source._created
+      _updated = source._updated
+      _body = source._body
+      _ready = source._ready
+      _blockedBy = source._blockedBy
+      _path = source._path
+      _heldBy = source._heldBy
+      _notBeforeUnix = source._notBeforeUnix
+      _assignee = source._assignee
+    }
+  }
+
+  fileprivate mutating func _uniqueStorage() -> _StorageClass {
+    if !isKnownUniquelyReferenced(&_storage) {
+      _storage = _StorageClass(copying: _storage)
+    }
+    return _storage
+  }
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
-    while let fieldNumber = try decoder.nextFieldNumber() {
-      // The use of inline closures is to circumvent an issue where the compiler
-      // allocates stack space for every case branch when no optimizations are
-      // enabled. https://github.com/apple/swift-protobuf/issues/1034
-      switch fieldNumber {
-      case 1: try { try decoder.decodeSingularStringField(value: &self.id) }()
-      case 2: try { try decoder.decodeSingularStringField(value: &self.title) }()
-      case 3: try { try decoder.decodeSingularStringField(value: &self.status) }()
-      case 4: try { try decoder.decodeSingularInt32Field(value: &self.priority) }()
-      case 5: try { try decoder.decodeRepeatedStringField(value: &self.dependsOn) }()
-      case 6: try { try decoder.decodeRepeatedStringField(value: &self.specRefs) }()
-      case 7: try { try decoder.decodeSingularStringField(value: &self.created) }()
-      case 8: try { try decoder.decodeSingularStringField(value: &self.updated) }()
-      case 9: try { try decoder.decodeSingularStringField(value: &self.body) }()
-      case 10: try { try decoder.decodeSingularBoolField(value: &self.ready) }()
-      case 11: try { try decoder.decodeRepeatedStringField(value: &self.blockedBy) }()
-      case 12: try { try decoder.decodeSingularStringField(value: &self.path) }()
-      case 13: try { try decoder.decodeSingularMessageField(value: &self._heldBy) }()
-      case 14: try { try decoder.decodeSingularInt64Field(value: &self.notBeforeUnix) }()
-      default: break
+    _ = _uniqueStorage()
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      while let fieldNumber = try decoder.nextFieldNumber() {
+        // The use of inline closures is to circumvent an issue where the compiler
+        // allocates stack space for every case branch when no optimizations are
+        // enabled. https://github.com/apple/swift-protobuf/issues/1034
+        switch fieldNumber {
+        case 1: try { try decoder.decodeSingularStringField(value: &_storage._id) }()
+        case 2: try { try decoder.decodeSingularStringField(value: &_storage._title) }()
+        case 3: try { try decoder.decodeSingularStringField(value: &_storage._status) }()
+        case 4: try { try decoder.decodeSingularInt32Field(value: &_storage._priority) }()
+        case 5: try { try decoder.decodeRepeatedStringField(value: &_storage._dependsOn) }()
+        case 6: try { try decoder.decodeRepeatedStringField(value: &_storage._specRefs) }()
+        case 7: try { try decoder.decodeSingularStringField(value: &_storage._created) }()
+        case 8: try { try decoder.decodeSingularStringField(value: &_storage._updated) }()
+        case 9: try { try decoder.decodeSingularStringField(value: &_storage._body) }()
+        case 10: try { try decoder.decodeSingularBoolField(value: &_storage._ready) }()
+        case 11: try { try decoder.decodeRepeatedStringField(value: &_storage._blockedBy) }()
+        case 12: try { try decoder.decodeSingularStringField(value: &_storage._path) }()
+        case 13: try { try decoder.decodeSingularMessageField(value: &_storage._heldBy) }()
+        case 14: try { try decoder.decodeSingularInt64Field(value: &_storage._notBeforeUnix) }()
+        case 15: try { try decoder.decodeSingularStringField(value: &_storage._assignee) }()
+        default: break
+        }
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    // The use of inline closures is to circumvent an issue where the compiler
-    // allocates stack space for every if/case branch local when no optimizations
-    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
-    // https://github.com/apple/swift-protobuf/issues/1182
-    if !self.id.isEmpty {
-      try visitor.visitSingularStringField(value: self.id, fieldNumber: 1)
-    }
-    if !self.title.isEmpty {
-      try visitor.visitSingularStringField(value: self.title, fieldNumber: 2)
-    }
-    if !self.status.isEmpty {
-      try visitor.visitSingularStringField(value: self.status, fieldNumber: 3)
-    }
-    if self.priority != 0 {
-      try visitor.visitSingularInt32Field(value: self.priority, fieldNumber: 4)
-    }
-    if !self.dependsOn.isEmpty {
-      try visitor.visitRepeatedStringField(value: self.dependsOn, fieldNumber: 5)
-    }
-    if !self.specRefs.isEmpty {
-      try visitor.visitRepeatedStringField(value: self.specRefs, fieldNumber: 6)
-    }
-    if !self.created.isEmpty {
-      try visitor.visitSingularStringField(value: self.created, fieldNumber: 7)
-    }
-    if !self.updated.isEmpty {
-      try visitor.visitSingularStringField(value: self.updated, fieldNumber: 8)
-    }
-    if !self.body.isEmpty {
-      try visitor.visitSingularStringField(value: self.body, fieldNumber: 9)
-    }
-    if self.ready != false {
-      try visitor.visitSingularBoolField(value: self.ready, fieldNumber: 10)
-    }
-    if !self.blockedBy.isEmpty {
-      try visitor.visitRepeatedStringField(value: self.blockedBy, fieldNumber: 11)
-    }
-    if !self.path.isEmpty {
-      try visitor.visitSingularStringField(value: self.path, fieldNumber: 12)
-    }
-    try { if let v = self._heldBy {
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 13)
-    } }()
-    if self.notBeforeUnix != 0 {
-      try visitor.visitSingularInt64Field(value: self.notBeforeUnix, fieldNumber: 14)
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every if/case branch local when no optimizations
+      // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+      // https://github.com/apple/swift-protobuf/issues/1182
+      if !_storage._id.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._id, fieldNumber: 1)
+      }
+      if !_storage._title.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._title, fieldNumber: 2)
+      }
+      if !_storage._status.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._status, fieldNumber: 3)
+      }
+      if _storage._priority != 0 {
+        try visitor.visitSingularInt32Field(value: _storage._priority, fieldNumber: 4)
+      }
+      if !_storage._dependsOn.isEmpty {
+        try visitor.visitRepeatedStringField(value: _storage._dependsOn, fieldNumber: 5)
+      }
+      if !_storage._specRefs.isEmpty {
+        try visitor.visitRepeatedStringField(value: _storage._specRefs, fieldNumber: 6)
+      }
+      if !_storage._created.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._created, fieldNumber: 7)
+      }
+      if !_storage._updated.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._updated, fieldNumber: 8)
+      }
+      if !_storage._body.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._body, fieldNumber: 9)
+      }
+      if _storage._ready != false {
+        try visitor.visitSingularBoolField(value: _storage._ready, fieldNumber: 10)
+      }
+      if !_storage._blockedBy.isEmpty {
+        try visitor.visitRepeatedStringField(value: _storage._blockedBy, fieldNumber: 11)
+      }
+      if !_storage._path.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._path, fieldNumber: 12)
+      }
+      try { if let v = _storage._heldBy {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 13)
+      } }()
+      if _storage._notBeforeUnix != 0 {
+        try visitor.visitSingularInt64Field(value: _storage._notBeforeUnix, fieldNumber: 14)
+      }
+      if !_storage._assignee.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._assignee, fieldNumber: 15)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Ycc_V1_TaskDetail, rhs: Ycc_V1_TaskDetail) -> Bool {
-    if lhs.id != rhs.id {return false}
-    if lhs.title != rhs.title {return false}
-    if lhs.status != rhs.status {return false}
-    if lhs.priority != rhs.priority {return false}
-    if lhs.dependsOn != rhs.dependsOn {return false}
-    if lhs.specRefs != rhs.specRefs {return false}
-    if lhs.created != rhs.created {return false}
-    if lhs.updated != rhs.updated {return false}
-    if lhs.body != rhs.body {return false}
-    if lhs.ready != rhs.ready {return false}
-    if lhs.blockedBy != rhs.blockedBy {return false}
-    if lhs.path != rhs.path {return false}
-    if lhs._heldBy != rhs._heldBy {return false}
-    if lhs.notBeforeUnix != rhs.notBeforeUnix {return false}
+    if lhs._storage !== rhs._storage {
+      let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
+        let _storage = _args.0
+        let rhs_storage = _args.1
+        if _storage._id != rhs_storage._id {return false}
+        if _storage._title != rhs_storage._title {return false}
+        if _storage._status != rhs_storage._status {return false}
+        if _storage._priority != rhs_storage._priority {return false}
+        if _storage._dependsOn != rhs_storage._dependsOn {return false}
+        if _storage._specRefs != rhs_storage._specRefs {return false}
+        if _storage._created != rhs_storage._created {return false}
+        if _storage._updated != rhs_storage._updated {return false}
+        if _storage._body != rhs_storage._body {return false}
+        if _storage._ready != rhs_storage._ready {return false}
+        if _storage._blockedBy != rhs_storage._blockedBy {return false}
+        if _storage._path != rhs_storage._path {return false}
+        if _storage._heldBy != rhs_storage._heldBy {return false}
+        if _storage._notBeforeUnix != rhs_storage._notBeforeUnix {return false}
+        if _storage._assignee != rhs_storage._assignee {return false}
+        return true
+      }
+      if !storagesAreEqual {return false}
+    }
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -13567,7 +13815,7 @@ nonisolated extension Ycc_V1_GetTaskResponse: SwiftProtobuf.Message, SwiftProtob
 
 nonisolated extension Ycc_V1_UpdateTaskRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".UpdateTaskRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}project\0\u{1}id\0\u{1}status\0\u{1}priority\0\u{1}title\0\u{1}body\0\u{3}depends_on\0\u{3}replace_depends_on\0\u{3}spec_refs\0\u{3}replace_spec_refs\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}project\0\u{1}id\0\u{1}status\0\u{1}priority\0\u{1}title\0\u{1}body\0\u{3}depends_on\0\u{3}replace_depends_on\0\u{3}spec_refs\0\u{3}replace_spec_refs\0\u{1}assignee\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -13585,6 +13833,7 @@ nonisolated extension Ycc_V1_UpdateTaskRequest: SwiftProtobuf.Message, SwiftProt
       case 8: try { try decoder.decodeSingularBoolField(value: &self._replaceDependsOn) }()
       case 9: try { try decoder.decodeRepeatedStringField(value: &self.specRefs) }()
       case 10: try { try decoder.decodeSingularBoolField(value: &self._replaceSpecRefs) }()
+      case 11: try { try decoder.decodeSingularStringField(value: &self._assignee) }()
       default: break
       }
     }
@@ -13625,6 +13874,9 @@ nonisolated extension Ycc_V1_UpdateTaskRequest: SwiftProtobuf.Message, SwiftProt
     try { if let v = self._replaceSpecRefs {
       try visitor.visitSingularBoolField(value: v, fieldNumber: 10)
     } }()
+    try { if let v = self._assignee {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 11)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -13639,6 +13891,7 @@ nonisolated extension Ycc_V1_UpdateTaskRequest: SwiftProtobuf.Message, SwiftProt
     if lhs._replaceDependsOn != rhs._replaceDependsOn {return false}
     if lhs.specRefs != rhs.specRefs {return false}
     if lhs._replaceSpecRefs != rhs._replaceSpecRefs {return false}
+    if lhs._assignee != rhs._assignee {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -13680,7 +13933,7 @@ nonisolated extension Ycc_V1_UpdateTaskResponse: SwiftProtobuf.Message, SwiftPro
 
 nonisolated extension Ycc_V1_CreateTaskRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".CreateTaskRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}project\0\u{1}title\0\u{1}body\0\u{1}priority\0\u{3}depends_on\0\u{3}spec_refs\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}project\0\u{1}title\0\u{1}body\0\u{1}priority\0\u{3}depends_on\0\u{3}spec_refs\0\u{1}assignee\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -13694,6 +13947,7 @@ nonisolated extension Ycc_V1_CreateTaskRequest: SwiftProtobuf.Message, SwiftProt
       case 4: try { try decoder.decodeSingularInt32Field(value: &self.priority) }()
       case 5: try { try decoder.decodeRepeatedStringField(value: &self.dependsOn) }()
       case 6: try { try decoder.decodeRepeatedStringField(value: &self.specRefs) }()
+      case 7: try { try decoder.decodeSingularStringField(value: &self.assignee) }()
       default: break
       }
     }
@@ -13718,6 +13972,9 @@ nonisolated extension Ycc_V1_CreateTaskRequest: SwiftProtobuf.Message, SwiftProt
     if !self.specRefs.isEmpty {
       try visitor.visitRepeatedStringField(value: self.specRefs, fieldNumber: 6)
     }
+    if !self.assignee.isEmpty {
+      try visitor.visitSingularStringField(value: self.assignee, fieldNumber: 7)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -13728,6 +13985,7 @@ nonisolated extension Ycc_V1_CreateTaskRequest: SwiftProtobuf.Message, SwiftProt
     if lhs.priority != rhs.priority {return false}
     if lhs.dependsOn != rhs.dependsOn {return false}
     if lhs.specRefs != rhs.specRefs {return false}
+    if lhs.assignee != rhs.assignee {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -13761,6 +14019,234 @@ nonisolated extension Ycc_V1_CreateTaskResponse: SwiftProtobuf.Message, SwiftPro
   }
 
   public static func ==(lhs: Ycc_V1_CreateTaskResponse, rhs: Ycc_V1_CreateTaskResponse) -> Bool {
+    if lhs._task != rhs._task {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Ycc_V1_ListOwnerTasksRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ListOwnerTasksRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap()
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    // Load everything into unknown fields
+    while try decoder.nextFieldNumber() != nil {}
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Ycc_V1_ListOwnerTasksRequest, rhs: Ycc_V1_ListOwnerTasksRequest) -> Bool {
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Ycc_V1_OwnerTask: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".OwnerTask"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}project\0\u{1}id\0\u{1}title\0\u{1}status\0\u{1}priority\0\u{1}unblocks\0\u{1}updated\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.project) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.id) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.title) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.status) }()
+      case 5: try { try decoder.decodeSingularInt32Field(value: &self.priority) }()
+      case 6: try { try decoder.decodeRepeatedMessageField(value: &self.unblocks) }()
+      case 7: try { try decoder.decodeSingularStringField(value: &self.updated) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.project.isEmpty {
+      try visitor.visitSingularStringField(value: self.project, fieldNumber: 1)
+    }
+    if !self.id.isEmpty {
+      try visitor.visitSingularStringField(value: self.id, fieldNumber: 2)
+    }
+    if !self.title.isEmpty {
+      try visitor.visitSingularStringField(value: self.title, fieldNumber: 3)
+    }
+    if !self.status.isEmpty {
+      try visitor.visitSingularStringField(value: self.status, fieldNumber: 4)
+    }
+    if self.priority != 0 {
+      try visitor.visitSingularInt32Field(value: self.priority, fieldNumber: 5)
+    }
+    if !self.unblocks.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.unblocks, fieldNumber: 6)
+    }
+    if !self.updated.isEmpty {
+      try visitor.visitSingularStringField(value: self.updated, fieldNumber: 7)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Ycc_V1_OwnerTask, rhs: Ycc_V1_OwnerTask) -> Bool {
+    if lhs.project != rhs.project {return false}
+    if lhs.id != rhs.id {return false}
+    if lhs.title != rhs.title {return false}
+    if lhs.status != rhs.status {return false}
+    if lhs.priority != rhs.priority {return false}
+    if lhs.unblocks != rhs.unblocks {return false}
+    if lhs.updated != rhs.updated {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Ycc_V1_OwnerTaskDependent: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".OwnerTaskDependent"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}title\0\u{1}status\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.id) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.title) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.status) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.id.isEmpty {
+      try visitor.visitSingularStringField(value: self.id, fieldNumber: 1)
+    }
+    if !self.title.isEmpty {
+      try visitor.visitSingularStringField(value: self.title, fieldNumber: 2)
+    }
+    if !self.status.isEmpty {
+      try visitor.visitSingularStringField(value: self.status, fieldNumber: 3)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Ycc_V1_OwnerTaskDependent, rhs: Ycc_V1_OwnerTaskDependent) -> Bool {
+    if lhs.id != rhs.id {return false}
+    if lhs.title != rhs.title {return false}
+    if lhs.status != rhs.status {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Ycc_V1_ListOwnerTasksResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ListOwnerTasksResponse"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}tasks\0\u{1}errors\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeRepeatedMessageField(value: &self.tasks) }()
+      case 2: try { try decoder.decodeRepeatedStringField(value: &self.errors) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.tasks.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.tasks, fieldNumber: 1)
+    }
+    if !self.errors.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.errors, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Ycc_V1_ListOwnerTasksResponse, rhs: Ycc_V1_ListOwnerTasksResponse) -> Bool {
+    if lhs.tasks != rhs.tasks {return false}
+    if lhs.errors != rhs.errors {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Ycc_V1_CompleteOwnerTaskRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".CompleteOwnerTaskRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}project\0\u{1}id\0\u{1}note\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.project) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.id) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.note) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.project.isEmpty {
+      try visitor.visitSingularStringField(value: self.project, fieldNumber: 1)
+    }
+    if !self.id.isEmpty {
+      try visitor.visitSingularStringField(value: self.id, fieldNumber: 2)
+    }
+    if !self.note.isEmpty {
+      try visitor.visitSingularStringField(value: self.note, fieldNumber: 3)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Ycc_V1_CompleteOwnerTaskRequest, rhs: Ycc_V1_CompleteOwnerTaskRequest) -> Bool {
+    if lhs.project != rhs.project {return false}
+    if lhs.id != rhs.id {return false}
+    if lhs.note != rhs.note {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Ycc_V1_CompleteOwnerTaskResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".CompleteOwnerTaskResponse"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}task\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularMessageField(value: &self._task) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    try { if let v = self._task {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 1)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Ycc_V1_CompleteOwnerTaskResponse, rhs: Ycc_V1_CompleteOwnerTaskResponse) -> Bool {
     if lhs._task != rhs._task {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true

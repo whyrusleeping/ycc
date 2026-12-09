@@ -62,8 +62,7 @@ enum Analytics {
 extension HomeDestination {
     /// The shared view name for this destination (no ids).
     var analyticsView: String {
-        let kind = String(screenKind)
-        return kind == "workLoop" ? "workloop" : kind
+        UsageAnalyticsCatalog.viewName(screenKind: String(screenKind))
     }
 }
 

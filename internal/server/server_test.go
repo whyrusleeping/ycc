@@ -3,6 +3,9 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -18,6 +21,7 @@ import (
 	"github.com/whyrusleeping/ycc/internal/docs"
 	"github.com/whyrusleeping/ycc/internal/event"
 	"github.com/whyrusleeping/ycc/internal/git"
+	"github.com/whyrusleeping/ycc/internal/notify"
 	"github.com/whyrusleeping/ycc/internal/orchestrator"
 	"github.com/whyrusleeping/ycc/internal/session"
 	v1 "github.com/whyrusleeping/ycc/proto/ycc/v1"
@@ -542,6 +546,105 @@ func TestDeleteTask(t *testing.T) {
 	}
 	if _, err := srv.DeleteTask(ctx, connect.NewRequest(&v1.DeleteTaskRequest{Id: a.ID})); connect.CodeOf(err) != connect.CodeNotFound {
 		t.Fatalf("second DeleteTask: %v, want NotFound", err)
+	}
+}
+
+// Owner tasks of every registered project are listed together, ordered by how
+// many open tasks each unblocks, and completing one records the user's note.
+func TestOwnerTasksAcrossProjects(t *testing.T) {
+	reg := config.NewRegistry(&config.Config{})
+	alpha, beta := t.TempDir(), t.TempDir()
+	mgr := session.NewManager(reg, alpha)
+	defer mgr.ReclaimAll()
+	notified := make(chan string, 8)
+	sink := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		notified <- string(body)
+	}))
+	defer sink.Close()
+	mgr.SetNotifier(notify.New(config.Notify{URL: sink.URL}))
+	if _, err := mgr.AddProject(beta, "beta"); err != nil {
+		t.Fatal(err)
+	}
+	alphaName := ""
+	for _, p := range mgr.Projects() {
+		if p.Name != "beta" {
+			alphaName = p.Name
+		}
+	}
+	srv := New(mgr)
+	ctx := context.Background()
+	create := func(project, title, assignee string, deps ...string) string {
+		t.Helper()
+		resp, err := srv.CreateTask(ctx, connect.NewRequest(&v1.CreateTaskRequest{Project: project, Title: title, Assignee: assignee, DependsOn: deps}))
+		if err != nil {
+			t.Fatalf("CreateTask %q: %v", title, err)
+		}
+		return resp.Msg.Task.Id
+	}
+	verdict := create(alphaName, "Give a verdict", "owner")
+	create(alphaName, "Act on the verdict", "", verdict)
+	account := create("beta", "Create the account", "owner")
+	pilot := create("beta", "Pilot", "", account)
+	create("beta", "Design", "", pilot)
+	if _, err := srv.CreateTask(ctx, connect.NewRequest(&v1.CreateTaskRequest{Project: "beta", Title: "x", Assignee: "someone"})); connect.CodeOf(err) != connect.CodeInvalidArgument {
+		t.Fatalf("unknown assignee: %v, want InvalidArgument", err)
+	}
+
+	list, err := srv.ListOwnerTasks(ctx, connect.NewRequest(&v1.ListOwnerTasksRequest{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := list.Msg.Tasks
+	if len(got) != 2 || got[0].Project != "beta" || got[0].Id != account || len(got[0].Unblocks) != 2 ||
+		got[1].Project != alphaName || got[1].Id != verdict || len(got[1].Unblocks) != 1 {
+		t.Fatalf("owner tasks = %v, want beta's account (2 unblocked) then %s's verdict (1)", got, alphaName)
+	}
+
+	doneStatus := "done"
+	if _, err := srv.UpdateTask(ctx, connect.NewRequest(&v1.UpdateTaskRequest{Project: "beta", Id: account, Status: &doneStatus})); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Fatalf("plain status change to done on an owner task: %v, want FailedPrecondition", err)
+	}
+	if backlog, err := srv.ListBacklog(ctx, connect.NewRequest(&v1.ListBacklogRequest{Project: "beta"})); err != nil || backlog.Msg.Tasks[0].Id != account || backlog.Msg.Tasks[0].Ready {
+		t.Fatalf("open owner task row = %v (%v), want not ready", backlog.Msg.GetTasks(), err)
+	}
+	select {
+	case line := <-notified:
+		if !strings.Contains(line, "your task") {
+			t.Fatalf("owner task notification = %q", line)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("creating an owner task over RPC sent no notification")
+	}
+
+	if _, err := srv.CompleteOwnerTask(ctx, connect.NewRequest(&v1.CompleteOwnerTaskRequest{Project: "beta", Id: account})); connect.CodeOf(err) != connect.CodeInvalidArgument {
+		t.Fatalf("complete without a note: %v, want InvalidArgument", err)
+	}
+	if _, err := srv.CompleteOwnerTask(ctx, connect.NewRequest(&v1.CompleteOwnerTaskRequest{Project: "beta", Id: pilot, Note: "done"})); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Fatalf("complete an agent task: %v, want FailedPrecondition", err)
+	}
+	done, err := srv.CompleteOwnerTask(ctx, connect.NewRequest(&v1.CompleteOwnerTaskRequest{Project: "beta", Id: account, Note: "Account created; API key in SVC_KEY."}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if done.Msg.Task.Status != "done" || !strings.Contains(done.Msg.Task.Body, "Account created; API key in SVC_KEY.") {
+		t.Fatalf("completed task = %v", done.Msg.Task)
+	}
+	backlog, err := srv.ListBacklog(ctx, connect.NewRequest(&v1.ListBacklogRequest{Project: "beta"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, task := range backlog.Msg.Tasks {
+		if task.Id == pilot && (!task.Ready || len(task.BlockedBy) != 0) {
+			t.Fatalf("pilot after its owner task completed = %v, want ready", task)
+		}
+	}
+	list, err = srv.ListOwnerTasks(ctx, connect.NewRequest(&v1.ListOwnerTasksRequest{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Msg.Tasks) != 1 || list.Msg.Tasks[0].Id != verdict {
+		t.Fatalf("owner tasks after completion = %v, want only the verdict", list.Msg.Tasks)
 	}
 }
 

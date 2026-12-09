@@ -43,6 +43,7 @@ export const VIEW_NAMES = [
   "settings",
   "project",
   "projects",
+  "your_tasks",
   "backlog",
   "task",
   "workloop",
@@ -62,6 +63,7 @@ export const VIEW_NAMES = [
   "help",
   "quick_capture",
   "new_task",
+  "complete_owner_task",
   "add_project",
   "rename_project",
   "anthropic_login",
@@ -183,6 +185,8 @@ export function routeView(pathname: string): string {
       return scoped ? leaf("live") : "not_found";
     case "projects":
       return scoped ? "not_found" : leaf("projects");
+    case "yours":
+      return scoped ? "not_found" : leaf("your_tasks");
     case "usage":
       return leaf("usage");
     default:

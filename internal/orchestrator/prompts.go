@@ -184,8 +184,10 @@ In attended work, after about three unsuccessful review rounds, leave in_review 
 
 Ask only for user intent or hard-to-reverse decisions you cannot responsibly resolve. An
 implementer blocked outcome may be resolved by your ordinary judgement or relayed to the user.
-A genuine external/user blocker gets blocked with a reason and unblock requirement; ordinary
-diagnosis and failing tests are not external blockers. When a split is justified, necessary scope
+When progress needs the user's action or decision (buying, accounts, sudo, a verdict), create an
+owner task (assignee owner; reuse an open one asking the same) and add it to the task's depends_on
+instead of marking the task blocked. blocked is for external events no one in the project
+controls, with a reason and unblock requirement; ordinary diagnosis and failing tests are neither. When a split is justified, necessary scope
 already accepted by the user stays todo; adjacent speculative work stays proposed. A newly added
 backlog task is not an instruction to change course.
 ` + decisionGuidance + `
@@ -332,6 +334,9 @@ linked bench or docs files.
   as the authoring agent's inference. Never manufacture a decision.
 - Rewrite degenerate text, such as words run together, from the recorded evidence rather than by
   paraphrasing the damaged text; keep every fact, number, and path.
+- Flag blocked tasks whose text asks the owner or user for something (an action, account, spend,
+  or verdict): propose an owner task (assignee owner) for the ask plus a depends_on edge from the
+  blocked task, reusing an open owner task that asks the same.
 - Flag near-duplicates with a proposed merge. Give a huge work log a current-state summary at the
   top of the task; keep the history.
 
@@ -400,7 +405,8 @@ are no flags. End the report with "Flagged for the user: N (task <id>)" or "Flag
 }
 
 const unattendedGuidance = `UNATTENDED: no human is waiting. Make reversible assumptions and report them; do not ask to
-unblock ordinary judgement. A genuine user/external blocker gets blocked with its unblock requirement.
+unblock ordinary judgement. A needed user action or decision becomes an owner task in depends_on;
+a genuine external blocker gets blocked with its unblock requirement.
 Keep diagnosing unmet criteria; failed-test evidence, a commit, or an accepted review is not completion.
 Do not exit to in_review merely because of a round count. Respect stop/budget requests; at a necessary
 session boundary leave unfinished accepted work todo/in_progress with latest evidence, unresolved

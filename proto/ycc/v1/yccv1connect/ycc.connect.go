@@ -224,6 +224,12 @@ const (
 	// SessionServiceDeleteTaskProcedure is the fully-qualified name of the SessionService's DeleteTask
 	// RPC.
 	SessionServiceDeleteTaskProcedure = "/ycc.v1.SessionService/DeleteTask"
+	// SessionServiceListOwnerTasksProcedure is the fully-qualified name of the SessionService's
+	// ListOwnerTasks RPC.
+	SessionServiceListOwnerTasksProcedure = "/ycc.v1.SessionService/ListOwnerTasks"
+	// SessionServiceCompleteOwnerTaskProcedure is the fully-qualified name of the SessionService's
+	// CompleteOwnerTask RPC.
+	SessionServiceCompleteOwnerTaskProcedure = "/ycc.v1.SessionService/CompleteOwnerTask"
 	// SessionServiceGetBacklogGroomProcedure is the fully-qualified name of the SessionService's
 	// GetBacklogGroom RPC.
 	SessionServiceGetBacklogGroomProcedure = "/ycc.v1.SessionService/GetBacklogGroom"
@@ -479,6 +485,10 @@ type SessionServiceClient interface {
 	CreateTask(context.Context, *connect.Request[v1.CreateTaskRequest]) (*connect.Response[v1.CreateTaskResponse], error)
 	// DeleteTask removes a backlog task and its id from open tasks' dependencies.
 	DeleteTask(context.Context, *connect.Request[v1.DeleteTaskRequest]) (*connect.Response[v1.DeleteTaskResponse], error)
+	// ListOwnerTasks lists open owner tasks across every registered project.
+	ListOwnerTasks(context.Context, *connect.Request[v1.ListOwnerTasksRequest]) (*connect.Response[v1.ListOwnerTasksResponse], error)
+	// CompleteOwnerTask marks an owner task done with the user's outcome note.
+	CompleteOwnerTask(context.Context, *connect.Request[v1.CompleteOwnerTaskRequest]) (*connect.Response[v1.CompleteOwnerTaskResponse], error)
 	// GetBacklogGroom reports a project's daemon-scheduled backlog grooming:
 	// whether it is on, the live automatic groom, and the latest run.
 	GetBacklogGroom(context.Context, *connect.Request[v1.GetBacklogGroomRequest]) (*connect.Response[v1.GetBacklogGroomResponse], error)
@@ -964,6 +974,18 @@ func NewSessionServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(sessionServiceMethods.ByName("DeleteTask")),
 			connect.WithClientOptions(opts...),
 		),
+		listOwnerTasks: connect.NewClient[v1.ListOwnerTasksRequest, v1.ListOwnerTasksResponse](
+			httpClient,
+			baseURL+SessionServiceListOwnerTasksProcedure,
+			connect.WithSchema(sessionServiceMethods.ByName("ListOwnerTasks")),
+			connect.WithClientOptions(opts...),
+		),
+		completeOwnerTask: connect.NewClient[v1.CompleteOwnerTaskRequest, v1.CompleteOwnerTaskResponse](
+			httpClient,
+			baseURL+SessionServiceCompleteOwnerTaskProcedure,
+			connect.WithSchema(sessionServiceMethods.ByName("CompleteOwnerTask")),
+			connect.WithClientOptions(opts...),
+		),
 		getBacklogGroom: connect.NewClient[v1.GetBacklogGroomRequest, v1.GetBacklogGroomResponse](
 			httpClient,
 			baseURL+SessionServiceGetBacklogGroomProcedure,
@@ -1292,6 +1314,8 @@ type sessionServiceClient struct {
 	updateTask                *connect.Client[v1.UpdateTaskRequest, v1.UpdateTaskResponse]
 	createTask                *connect.Client[v1.CreateTaskRequest, v1.CreateTaskResponse]
 	deleteTask                *connect.Client[v1.DeleteTaskRequest, v1.DeleteTaskResponse]
+	listOwnerTasks            *connect.Client[v1.ListOwnerTasksRequest, v1.ListOwnerTasksResponse]
+	completeOwnerTask         *connect.Client[v1.CompleteOwnerTaskRequest, v1.CompleteOwnerTaskResponse]
 	getBacklogGroom           *connect.Client[v1.GetBacklogGroomRequest, v1.GetBacklogGroomResponse]
 	listPlans                 *connect.Client[v1.ListPlansRequest, v1.ListPlansResponse]
 	getPlan                   *connect.Client[v1.GetPlanRequest, v1.GetPlanResponse]
@@ -1662,6 +1686,16 @@ func (c *sessionServiceClient) DeleteTask(ctx context.Context, req *connect.Requ
 	return c.deleteTask.CallUnary(ctx, req)
 }
 
+// ListOwnerTasks calls ycc.v1.SessionService.ListOwnerTasks.
+func (c *sessionServiceClient) ListOwnerTasks(ctx context.Context, req *connect.Request[v1.ListOwnerTasksRequest]) (*connect.Response[v1.ListOwnerTasksResponse], error) {
+	return c.listOwnerTasks.CallUnary(ctx, req)
+}
+
+// CompleteOwnerTask calls ycc.v1.SessionService.CompleteOwnerTask.
+func (c *sessionServiceClient) CompleteOwnerTask(ctx context.Context, req *connect.Request[v1.CompleteOwnerTaskRequest]) (*connect.Response[v1.CompleteOwnerTaskResponse], error) {
+	return c.completeOwnerTask.CallUnary(ctx, req)
+}
+
 // GetBacklogGroom calls ycc.v1.SessionService.GetBacklogGroom.
 func (c *sessionServiceClient) GetBacklogGroom(ctx context.Context, req *connect.Request[v1.GetBacklogGroomRequest]) (*connect.Response[v1.GetBacklogGroomResponse], error) {
 	return c.getBacklogGroom.CallUnary(ctx, req)
@@ -2005,6 +2039,10 @@ type SessionServiceHandler interface {
 	CreateTask(context.Context, *connect.Request[v1.CreateTaskRequest]) (*connect.Response[v1.CreateTaskResponse], error)
 	// DeleteTask removes a backlog task and its id from open tasks' dependencies.
 	DeleteTask(context.Context, *connect.Request[v1.DeleteTaskRequest]) (*connect.Response[v1.DeleteTaskResponse], error)
+	// ListOwnerTasks lists open owner tasks across every registered project.
+	ListOwnerTasks(context.Context, *connect.Request[v1.ListOwnerTasksRequest]) (*connect.Response[v1.ListOwnerTasksResponse], error)
+	// CompleteOwnerTask marks an owner task done with the user's outcome note.
+	CompleteOwnerTask(context.Context, *connect.Request[v1.CompleteOwnerTaskRequest]) (*connect.Response[v1.CompleteOwnerTaskResponse], error)
 	// GetBacklogGroom reports a project's daemon-scheduled backlog grooming:
 	// whether it is on, the live automatic groom, and the latest run.
 	GetBacklogGroom(context.Context, *connect.Request[v1.GetBacklogGroomRequest]) (*connect.Response[v1.GetBacklogGroomResponse], error)
@@ -2486,6 +2524,18 @@ func NewSessionServiceHandler(svc SessionServiceHandler, opts ...connect.Handler
 		connect.WithSchema(sessionServiceMethods.ByName("DeleteTask")),
 		connect.WithHandlerOptions(opts...),
 	)
+	sessionServiceListOwnerTasksHandler := connect.NewUnaryHandler(
+		SessionServiceListOwnerTasksProcedure,
+		svc.ListOwnerTasks,
+		connect.WithSchema(sessionServiceMethods.ByName("ListOwnerTasks")),
+		connect.WithHandlerOptions(opts...),
+	)
+	sessionServiceCompleteOwnerTaskHandler := connect.NewUnaryHandler(
+		SessionServiceCompleteOwnerTaskProcedure,
+		svc.CompleteOwnerTask,
+		connect.WithSchema(sessionServiceMethods.ByName("CompleteOwnerTask")),
+		connect.WithHandlerOptions(opts...),
+	)
 	sessionServiceGetBacklogGroomHandler := connect.NewUnaryHandler(
 		SessionServiceGetBacklogGroomProcedure,
 		svc.GetBacklogGroom,
@@ -2876,6 +2926,10 @@ func NewSessionServiceHandler(svc SessionServiceHandler, opts ...connect.Handler
 			sessionServiceCreateTaskHandler.ServeHTTP(w, r)
 		case SessionServiceDeleteTaskProcedure:
 			sessionServiceDeleteTaskHandler.ServeHTTP(w, r)
+		case SessionServiceListOwnerTasksProcedure:
+			sessionServiceListOwnerTasksHandler.ServeHTTP(w, r)
+		case SessionServiceCompleteOwnerTaskProcedure:
+			sessionServiceCompleteOwnerTaskHandler.ServeHTTP(w, r)
 		case SessionServiceGetBacklogGroomProcedure:
 			sessionServiceGetBacklogGroomHandler.ServeHTTP(w, r)
 		case SessionServiceListPlansProcedure:
@@ -3229,6 +3283,14 @@ func (UnimplementedSessionServiceHandler) CreateTask(context.Context, *connect.R
 
 func (UnimplementedSessionServiceHandler) DeleteTask(context.Context, *connect.Request[v1.DeleteTaskRequest]) (*connect.Response[v1.DeleteTaskResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ycc.v1.SessionService.DeleteTask is not implemented"))
+}
+
+func (UnimplementedSessionServiceHandler) ListOwnerTasks(context.Context, *connect.Request[v1.ListOwnerTasksRequest]) (*connect.Response[v1.ListOwnerTasksResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ycc.v1.SessionService.ListOwnerTasks is not implemented"))
+}
+
+func (UnimplementedSessionServiceHandler) CompleteOwnerTask(context.Context, *connect.Request[v1.CompleteOwnerTaskRequest]) (*connect.Response[v1.CompleteOwnerTaskResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ycc.v1.SessionService.CompleteOwnerTask is not implemented"))
 }
 
 func (UnimplementedSessionServiceHandler) GetBacklogGroom(context.Context, *connect.Request[v1.GetBacklogGroomRequest]) (*connect.Response[v1.GetBacklogGroomResponse], error) {

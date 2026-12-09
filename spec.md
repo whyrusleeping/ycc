@@ -369,7 +369,21 @@ session is reopened.
 
 Statuses are `proposed`, `todo`, `in_progress`, `in_review`, `done`, and `blocked`. A proposed task
 is captured but not accepted scope and is never ready; promotion to todo is the acceptance act.
-Ready tasks are accepted active work whose dependencies are done.
+Ready tasks are accepted active agent work whose dependencies are done.
+
+An optional `assignee: owner` frontmatter field marks an owner task: an action only the user can
+take, such as buying a service, creating an account, running sudo on a host, or giving a verdict.
+It uses the normal statuses but is never ready for the work loop or listed as actionable. Agent
+tasks that need it list it in `depends_on`. The user completes it with an outcome note, which
+becomes its `## Outcome` section (headings in it demoted to level 3) and marks it done; a plain
+status change to done or an agent `commit` of the task is refused, and an agent relaying the user's
+completion passes the note as `update_task`'s `outcome`. Its dependents then become ready through the ordinary dependency gate,
+and `get_task` on a dependent shows the notes of its completed owner dependencies. Backlog
+summaries report an open owner task as not ready. A note names credentials by the `KEY_ENV` set with `ycc token set`, never their
+values. `blocked` stays for unscheduled external events no one in the project controls.
+`create_task` and `update_task` set the assignee (an empty value makes an agent task), and
+`update_task`'s `add_depends_on` adds dependency edges. Creating an owner task, by an agent or
+over `CreateTask`, sends the best-effort `blocked`-kind daemon notification (§14).
 
 Ids are daemon-allocated per project. Because independent branches can still create duplicate
 ids, every store scan deterministically preserves the oldest claimant and moves later claimants
@@ -1287,8 +1301,10 @@ The loop then starts its next session if ready, unheld work exists. Loop session
 end their turn with a progress report for active compute or a short background wait (minutes to
 about 1–2 hours). For a scheduled check-in hours or days away they set `not_before` and finish,
 or commit the finished work and create a deferred check-in task. For another task they use
-`depends_on`; for an unscheduled external or human event they mark the task `blocked` with the
-unblock condition rather than sleeping or holding an indefinite stream. A loop session's `wait` on its shell jobs alone returns after at
+`depends_on`. When progress needs the user's action or decision they create an owner task (§6.2),
+or reuse an open one asking for the same thing, and add it to their task's `depends_on`. For an
+unscheduled external event no one in the project controls they mark the task `blocked` with the
+unblock condition. They never sleep or hold an indefinite stream. A loop session's `wait` on its shell jobs alone returns after at
 most 10 minutes, and its "still running" result repeats that advice. A waiting session stays
 live with its task hold, file claims and
 jobs. Waiting sessions do not count against the working slots, but a waiting session's job
@@ -1322,11 +1338,14 @@ experiment. Continuation does not override live task readiness or priority.
 
 In both direct and delegated unattended work, unmet criteria call for continued diagnosis and
 fixes. Committed failed-test evidence or its accepted review is not task completion. An arbitrary
-review-round count must not park unfinished work in-review. A genuine external/user blocker may
-mark a task blocked with a specific reason and unblock requirement, then move on. Necessary
+review-round count must not park unfinished work in-review. A needed user action or decision
+becomes an owner task in the task's `depends_on` (§6.2); a genuine external blocker may mark a
+task blocked with a specific reason and unblock requirement, then move on. Necessary
 split-off scope already accepted by the user remains todo; unrelated new scope stays proposed
 until accepted. Budget wrap-up or another necessary session boundary leaves unfinished accepted
-work actionable with durable evidence and remaining criteria, unless genuinely blocked.
+work actionable with durable evidence and remaining criteria, unless genuinely blocked. The
+`backlog-groom` preset flags `blocked` tasks whose text asks the owner for something, proposing an
+owner task plus a `depends_on` edge.
 
 The loop survives client disconnects. Retryable provider outages enter a bounded waiting state
 with escalating delays; non-retryable failures stop.
@@ -1809,7 +1828,11 @@ A reconnect discards all stale transient presentation before replay.
 ### 18.5 Backlog browser
 
 Clients can list, inspect, capture, update, and delete backlog tasks through the daemon. Readiness and
-status use the same store semantics as coordinator tools. Mutation remains explicit and validated;
+status use the same store semantics as coordinator tools. Owner tasks (§6.2) are marked as the
+user's. A "Your tasks" view (`ListOwnerTasks`) lists open owner tasks across registered projects,
+each with the open tasks it unblocks directly or transitively, most first; its count is the
+clients' "waiting on you" indicator (the web sidebar and the iOS home). Each entry can be
+completed with an outcome note (`CompleteOwnerTask`). Mutation remains explicit and validated;
 clients do not maintain a second backlog representation. Deleting a task removes its file and drops
 its id from the dependencies of tasks that are not done; done tasks keep their recorded history.
 

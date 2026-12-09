@@ -75,7 +75,7 @@ Clients use the same names for equivalent screens so usage can be compared acros
 `workstreams`, `files`, `file`, `memory`, `plans`, `usage`, `session_usage`, `session_settings`,
 `quick_capture`, `palette`, `help`, `drawer`, `connect`, `plan`, `new_task`, `add_project`,
 `rename_project`, `anthropic_login`, `model_editor`, `tier_editor`, `loop_start`,
-`workstream_spawn`, `not_found`. Add new names freely; keep them stable.
+`workstream_spawn`, `your_tasks`, `complete_owner_task`, `not_found`. Add new names freely; keep them stable.
 
 The iOS client instead treats backgrounding as leaving: it closes the current view's dwell,
 flushes, and starts a new visit on the next foreground. The web client pauses a view's clock while the tab is hidden and ends its views on `pagehide`, so

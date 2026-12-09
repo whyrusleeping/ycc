@@ -47,7 +47,7 @@ final class UsageAnalyticsCatalogTests: XCTestCase {
         // Pushed screens report their HomeDestination's kind.
         let router = try XCTUnwrap(sources.first { $0.name == "HomeRouter.swift" }).text
         for kind in Self.screenKinds(in: router) {
-            views[kind == "workLoop" ? "workloop" : kind] = "HomeRouter.swift"
+            views[UsageAnalyticsCatalog.viewName(screenKind: kind)] = "HomeRouter.swift"
         }
 
         // The scan found the calls it is meant to (guards the scanner itself).

@@ -1181,7 +1181,7 @@ message BacklogTaskSummary {
   string status = 3;
   int32 priority = 4;
   repeated string depends_on = 5;
-  bool ready = 6;              // true when no dependency is blocking and no not_before deferral applies
+  bool ready = 6;              // true when no dependency is blocking, no not_before deferral applies, and it is not an open owner task
   repeated string blocked_by = 7; // ids of not-yet-done dependencies
   // The live session in the project's workspace holding the task (whatever
   // session coordination is set to); the work loop skips it (spec §9.1).
@@ -1189,6 +1189,9 @@ message BacklogTaskSummary {
   // The task's not_before (Unix seconds; 0 when unset). While it is in the
   // future it defers a todo or in_progress task, and ready is false.
   int64 not_before_unix = 9;
+  // "owner" for a task only the user can do (spec §6.2); empty for agent work.
+  // An open owner task is never work-loop eligible.
+  string assignee = 10;
 }
 // A live session holding a backlog task.
 message TaskHolder {
@@ -1216,6 +1219,7 @@ message TaskDetail {
   string path = 12; // absolute task file path; lets a local client open it in $EDITOR
   TaskHolder held_by = 13; // as BacklogTaskSummary.held_by
   int64 not_before_unix = 14; // as BacklogTaskSummary.not_before_unix
+  string assignee = 15; // as BacklogTaskSummary.assignee
 }
 message GetTaskResponse { TaskDetail task = 1; }
 
@@ -1234,6 +1238,7 @@ message UpdateTaskRequest {
   optional bool replace_depends_on = 8; // distinguishes clearing the list from leaving it untouched
   repeated string spec_refs = 9;
   optional bool replace_spec_refs = 10; // distinguishes clearing the list from leaving it untouched
+  optional string assignee = 11; // "owner", or "" for an agent task
 }
 message UpdateTaskResponse { TaskDetail task = 1; }
 
@@ -1248,8 +1253,43 @@ message CreateTaskRequest {
   int32 priority = 4;         // 1..5; 0 => default (3)
   repeated string depends_on = 5;
   repeated string spec_refs = 6;
+  string assignee = 7; // "owner" files a task only the user can do; empty for agent work
 }
 message CreateTaskResponse { TaskDetail task = 1; }
+
+// Owner tasks ("Your tasks", spec §6.2): open tasks assigned to the user across
+// every registered project, each with the open tasks waiting on it.
+message ListOwnerTasksRequest {}
+message OwnerTask {
+  string project = 1;
+  string id = 2;
+  string title = 3;
+  string status = 4;
+  int32 priority = 5;
+  // Open tasks that depend on this one directly or through other open tasks,
+  // in id order. The list is ordered by their count, most first.
+  repeated OwnerTaskDependent unblocks = 6;
+  string updated = 7;
+}
+message OwnerTaskDependent {
+  string id = 1;
+  string title = 2;
+  string status = 3;
+}
+message ListOwnerTasksResponse {
+  repeated OwnerTask tasks = 1;
+  // Projects whose backlog could not be read, as "name: error".
+  repeated string errors = 2;
+}
+// CompleteOwnerTask marks an open owner task done with the user's outcome
+// note, which becomes its Outcome section. Name credentials by their KEY_ENV
+// (set with `ycc token set`), never their values.
+message CompleteOwnerTaskRequest {
+  string project = 1; // registered project; empty allowed only when exactly one exists
+  string id = 2;
+  string note = 3; // required
+}
+message CompleteOwnerTaskResponse { TaskDetail task = 1; }
 
 // DeleteTask removes a backlog task file. Tasks that are not done drop the id
 // from their depends_on so they are not left blocked on a missing task; done
@@ -2251,6 +2291,10 @@ service SessionService {
   rpc CreateTask(CreateTaskRequest) returns (CreateTaskResponse);
   // DeleteTask removes a backlog task and its id from open tasks' dependencies.
   rpc DeleteTask(DeleteTaskRequest) returns (DeleteTaskResponse);
+  // ListOwnerTasks lists open owner tasks across every registered project.
+  rpc ListOwnerTasks(ListOwnerTasksRequest) returns (ListOwnerTasksResponse);
+  // CompleteOwnerTask marks an owner task done with the user's outcome note.
+  rpc CompleteOwnerTask(CompleteOwnerTaskRequest) returns (CompleteOwnerTaskResponse);
   // GetBacklogGroom reports a project's daemon-scheduled backlog grooming:
   // whether it is on, the live automatic groom, and the latest run.
   rpc GetBacklogGroom(GetBacklogGroomRequest) returns (GetBacklogGroomResponse);

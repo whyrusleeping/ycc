@@ -65,6 +65,8 @@ export const paths = {
     `/p/${enc(project)}/plans${name ? `/${enc(name)}` : ""}`,
   /** Live sessions and the notice board (shown while session coordination is on). */
   coordination: (project: string) => `/p/${enc(project)}/live`,
+  /** Open owner tasks across every project: what the agents are waiting on you for. */
+  yours: () => "/yours",
   /** Registered projects: add, rename, remove. */
   projects: () => "/projects",
   /**

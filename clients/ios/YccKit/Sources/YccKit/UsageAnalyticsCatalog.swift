@@ -16,7 +16,17 @@ public enum UsageAnalyticsCatalog {
         "new_session", "quick_capture", "add_project", "task_edit", "start_work",
         "watch_create", "watch_edit",
         "project_choice_backlog", "project_choice_new_session", "project_choice_capture", "loop_start",
+        "complete_owner_task",
     ]
+
+    /// The shared view name of a pushed home screen, from its route kind.
+    public static func viewName(screenKind: String) -> String {
+        switch screenKind {
+        case "workLoop": return "workloop"
+        case "yourTasks": return "your_tasks"
+        default: return screenKind
+        }
+    }
 
     public static let views: [String] = [
         "home", "session", "task", "backlog", "workloop", "workstreams", "usage", "memory", "file",
@@ -25,7 +35,7 @@ public enum UsageAnalyticsCatalog {
         "model_editor", "tier_editor", "health", "watches", "watch", "activity",
         "quick_replies", "review_tiers", "history", "select_text",
         "live", "session_coordination", "palette",
-        "keyboard_shortcuts", "subscription_account_editor",
+        "keyboard_shortcuts", "subscription_account_editor", "your_tasks",
     ] + flows
 
     public static let actions: [String] = [
@@ -53,7 +63,8 @@ public enum UsageAnalyticsCatalog {
         "usage.allowance_meter",
         "backlog.move", "backlog.groom", "backlog.groom_details", "backlog.watch_groom",
         "backlog.project_menu",
-        "task.status", "task.start_work", "task.start_work_options", "task.delete",
+        "task.status", "task.start_work", "task.start_work_options", "task.delete", "task.owner_done",
+        "home.your_tasks", "your_tasks.open_task", "your_tasks.done",
         "loop.start", "loop.stop", "loop.resize",
         "new_session.workstream", "new_session.project_menu",
         "workstreams.preview", "workstreams.merge", "workstreams.retry", "workstreams.discard",

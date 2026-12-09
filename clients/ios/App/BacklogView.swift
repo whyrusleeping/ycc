@@ -1370,6 +1370,10 @@ private struct BacklogCard: View {
                         .font(.caption2)
                         .foregroundStyle(Color.secondary)
                         .lineLimit(1)
+                } else if BacklogModel.isOpenOwnerTask(assignee: task.assignee, status: task.status) {
+                    Label("Your task", systemImage: "person.crop.circle")
+                        .font(.caption2)
+                        .foregroundStyle(Theme.attention)
                 } else if task.ready, status == .todo, holder == nil {
                     // `ready` only means "dependencies done"; a proposed,
                     // blocked or in-review task is not ready to work, so the
@@ -1471,9 +1475,10 @@ private struct BacklogRow: View {
             // (instead of squeezing the title) and replaces Ready.
             let annotation = BacklogModel.blockedAnnotation(for: task)
             let deferredUntil = BacklogModel.deferredUntil(task)
+            let owner = BacklogModel.isOpenOwnerTask(assignee: task.assignee, status: task.status)
             let ready = annotation == nil && task.ready
-                && TaskStatus(status: task.status) == .todo && holder == nil
-            if annotation != nil || deferredUntil != nil || ready || holder != nil {
+                && TaskStatus(status: task.status) == .todo && holder == nil && !owner
+            if annotation != nil || deferredUntil != nil || ready || holder != nil || owner {
                 HStack(spacing: 6) {
                     if let annotation {
                         Label(annotation, systemImage: "lock.fill")
@@ -1486,6 +1491,14 @@ private struct BacklogRow: View {
                         }
                         .font(.caption)
                         .foregroundStyle(Color.secondary)
+                        .accessibilityElement(children: .combine)
+                    } else if owner {
+                        HStack(spacing: 3) {
+                            Image(systemName: "person.crop.circle")
+                            Text("Your task")
+                        }
+                        .font(.caption)
+                        .foregroundStyle(Theme.attention)
                         .accessibilityElement(children: .combine)
                     } else if ready {
                         // An HStack, not a Label: list rows give a Label's icon its

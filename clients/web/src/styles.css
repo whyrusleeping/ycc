@@ -8158,6 +8158,60 @@ button.unread-dot:focus-visible {
   overflow-wrap: anywhere;
 }
 
+.your-tasks-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.your-task {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.your-task-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.your-task-title {
+  font-weight: 600;
+  color: inherit;
+  text-decoration: none;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.your-task-title:hover {
+  text-decoration: underline;
+}
+
+.your-task-done {
+  margin-left: auto;
+}
+
+.your-task-unblocks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+
+.your-task-dependent {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
 .health-list {
   list-style: none;
   margin: 10px 0 0;
@@ -9441,7 +9495,8 @@ a.held-task {
   margin-right: auto;
 }
 
-.col-title .held-badge {
+.col-title .held-badge,
+.col-title .owner-tag {
   margin-left: 8px;
 }
 

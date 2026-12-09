@@ -26,6 +26,7 @@ import {
   deferredTitle,
   deferredUntil,
   isActionable,
+  isOpenOwnerTask,
   normalizeTaskId,
   splitWorkLog,
   statusLabel,
@@ -45,7 +46,8 @@ import {
   type OpenDraft,
   type TaskDraft,
 } from "./draft";
-import { PriorityBadge, StatusPill, TaskLink } from "./parts";
+import { OwnerTag, PriorityBadge, StatusPill, TaskLink } from "./parts";
+import { CompleteOwnerTaskDialog } from "./YourTasks";
 import { HeldBadge } from "../coordination/parts";
 
 function handleAuth(err: unknown): boolean {
@@ -95,6 +97,7 @@ export function TaskDetailView({
   const [statusBusy, setStatusBusy] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [completingOwner, setCompletingOwner] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
   const summary = backlog.data?.find((t) => t.id === id);
@@ -121,6 +124,12 @@ export function TaskDetailView({
 
   const setStatus = async (status: TaskStatus) => {
     if (statusBusy) return;
+    const current = task ?? summary;
+    if (status === "done" && current && isOpenOwnerTask(current)) {
+      // The user completes an owner task with a note for its dependents.
+      setCompletingOwner(true);
+      return;
+    }
     setStatusBusy(status);
     await changeTaskStatus(qc, project, id, status);
     setStatusBusy(null);
@@ -183,7 +192,7 @@ export function TaskDetailView({
   const latest = useRef({ startWork, beginEdit, setStatus });
   latest.current = { startWork, beginEdit, setStatus };
   const liveStatus = (task ?? summary)?.status.toLowerCase() ?? "";
-  const canStart = !!task && liveStatus !== "done" && liveStatus !== "proposed" && !starting;
+  const canStart = !!task && liveStatus !== "done" && liveStatus !== "proposed" && !isOpenOwnerTask(task) && !starting;
   const canEdit = !!task && !open;
   useAction(
     useMemo<AppAction | null>(
@@ -244,7 +253,8 @@ export function TaskDetailView({
   // The holder follows the polled backlog row (as the table and board do), so
   // an open pane notices a claim or release; the detail's covers a row not yet loaded.
   const holder = summary ? summary.heldBy : header.heldBy;
-  const actionable = isActionable({ status: header.status, ready: header.ready, heldBy: holder });
+  const actionable = isActionable({ status: header.status, ready: header.ready, heldBy: holder, assignee: header.assignee });
+  const openOwner = isOpenOwnerTask(header);
   const until = deferredUntil(header);
 
   return (
@@ -296,6 +306,7 @@ export function TaskDetailView({
       <div className="task-status-row">
         <StatusPill status={header.status} />
         <PriorityBadge priority={header.priority} />
+        <OwnerTag assignee={header.assignee} />
         <HeldBadge project={project} holder={holder} />
         {actionable && (
           <span className="tag ok" title="Accepted work whose dependencies are done: the work loop may pick it">
@@ -341,8 +352,21 @@ export function TaskDetailView({
             {statusBusy === "todo" ? "Promoting…" : "Promote to todo"}
           </button>
         )}
+        {openOwner && (
+          <button
+            type="button"
+            className="btn primary small"
+            disabled={statusBusy !== null}
+            data-track="task.owner_done"
+            onClick={() => setCompletingOwner(true)}
+            title="Mark this owner task done with a note for the agents waiting on it"
+          >
+            Done…
+          </button>
+        )}
         {statusBusy && statusBusy !== "todo" && <span className="muted small">Saving…</span>}
       </div>
+      <CompleteOwnerTaskDialog project={project} id={id} title={header.title} open={completingOwner} onClose={() => setCompletingOwner(false)} />
       {open ? (
         <TaskEditor
           key={`${project}\u0000${id}`}
@@ -367,7 +391,7 @@ export function TaskDetailView({
               the status to Done, or continue work to finish what’s left.
             </p>
           )}
-          {task && status !== "done" && status !== "proposed" && (
+          {task && status !== "done" && status !== "proposed" && !openOwner && (
             <div className="task-actions">
               <button type="button" className="btn primary" disabled={starting} data-track="task.startWork" onClick={() => void startWork(task)}>
                 {starting ? "Starting…" : status === "in_review" ? "Continue work on this task" : "Start work on this task"}

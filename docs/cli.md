@@ -196,7 +196,7 @@ criteria` / `## Work log` scaffold (headers you already provide are not
 duplicated).
 
 `ycc task list` — one row per task (`id [status] pN  title  (deps: …)` with a
-`[READY]` / `[blocked by …]` mark for open todo/blocked tasks) plus a trailing
+`[READY]` / `[blocked by …]` mark for open todo/blocked tasks, or `[your task]` for an open owner task) plus a trailing
 ready-to-start summary. Completed (done) tasks are hidden unless `--all`/`-a`.
 Through a daemon whose project has session coordination on, a task that a live
 session is still working on also gets a `[held by <session>]` mark.

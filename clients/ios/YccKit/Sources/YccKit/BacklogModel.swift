@@ -485,6 +485,7 @@ public final class BacklogModel {
         summary.ready = detail.ready
         summary.blockedBy = detail.blockedBy
         summary.notBeforeUnix = detail.notBeforeUnix
+        summary.assignee = detail.assignee
         if detail.hasHeldBy { summary.heldBy = detail.heldBy }
         return summary
     }
@@ -669,6 +670,12 @@ public final class BacklogModel {
                 || task.id.localizedCaseInsensitiveContains(needle)
                 || (!idNeedle.isEmpty && normalizeTaskID(task.id) == idNeedle)
         }
+    }
+
+    /// An open task assigned to the user (spec §6.2): the work loop never
+    /// picks it, so rows say "Your task" instead of Ready.
+    public static func isOpenOwnerTask(assignee: String, status: String) -> Bool {
+        assignee == "owner" && TaskStatus(status: status) != .done
     }
 
     /// A short readiness annotation for a summary row: `nil` when ready (no

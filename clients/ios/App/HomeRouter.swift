@@ -104,6 +104,7 @@ extension HomeDestination {
         case .history(let project): return "history:\(project)"
         case .commitDiff(let project, let sha): return "diff:\(project):\(sha)"
         case .settings: return "settings"
+        case .yourTasks: return "yourTasks"
         }
     }
 
@@ -131,7 +132,7 @@ extension HomeDestination {
              .liveSessions(let project), .watches(let project), .usage(let project),
              .memory(let project), .history(let project):
             return project
-        case .session, .taskDetail, .watch, .file, .commitDiff, .settings:
+        case .session, .taskDetail, .watch, .file, .commitDiff, .settings, .yourTasks:
             return nil
         }
     }
@@ -149,7 +150,7 @@ extension HomeDestination {
         case .usage(let current) where !current.isEmpty: return .usage(project: project)
         case .memory: return .memory(project: project)
         case .history: return .history(project: project)
-        case .workstreams, .usage, .session, .taskDetail, .watch, .file, .commitDiff, .settings:
+        case .workstreams, .usage, .session, .taskDetail, .watch, .file, .commitDiff, .settings, .yourTasks:
             return nil
         }
     }
