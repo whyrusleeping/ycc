@@ -1,10 +1,10 @@
 ---
 id: "0322"
 title: Review-loop circuit breaker and accepted-finding ledger
-status: proposed
+status: todo
 priority: 1
 created: "2026-08-12"
-updated: "2026-08-12"
+updated: "2026-12-09"
 depends_on: []
 spec_refs:
     - §7.3 Subagents and asynchronous jobs
@@ -23,3 +23,4 @@ Make iterative review converge instead of allowing unbounded retain/revise/re-re
 
 ## Work log
 - 2026-11-22 groom: moved the acceptance list under the empty Acceptance criteria heading. Flagged in 0550 its overlap with 0577, 0578 and 0579 (review-cycle follow-ups); no other change.
+- 2026-12-09: promoted to `todo` by user decision. 0577 (coordinator handoff delivery), 0578 (review-loop prompt calibration), and 0579 (`ready_to_deploy` verdict for operational criteria) are now done; remaining scope here is the normalized finding ledger, the configured round-cap circuit breaker (including unattended runs), and unavailable-reviewer handling.
