@@ -182,20 +182,24 @@ const (
 	batchHint   = "Batch independent tool calls in one turn; sequence dependent calls and never guess unread values."
 )
 
-func workspaceNote(root string) string {
+func workspaceNote(root string, editing bool) string {
+	if !editing {
+		return "Workspace root: " + root + ". Relative paths and fresh Bash shells start here. Read may inspect outside paths."
+	}
 	return "Workspace root: " + root + ". Relative paths and fresh Bash shells start here. " +
 		"Read may inspect outside paths; Write/Edit stay within the workspace and configured write roots."
 }
 
-// sys assembles the full system prompt every agent uses: the role's base prompt,
-// shared tooling guidance, workspace note, and (for daemon work loops) an
-// unattended-execution note. One assembly path keeps shared rules byte-identical.
+// sys assembles the full system prompt for coordinators and mutating workers:
+// the role's base prompt, shared tooling guidance, workspace note, optional
+// unattended-execution note, committed project instructions, and advisory memory.
 func sys(base string, unattended bool, root string) string {
 	return assemble(base, unattended, root, true)
 }
 
-// inspectSys assembles the system prompt for read-only roles (reviewers): the
-// same shared guidance minus the editing sentence.
+// inspectSys assembles the system prompt for read-only roles (reviewers and
+// read-only subagents): the shared read/search guidance and committed project
+// instructions, omitting editing hints and coordinator operational memory.md.
 func inspectSys(base, root string) string {
 	return assemble(base, false, root, false)
 }
@@ -205,12 +209,14 @@ func assemble(base string, unattended bool, root string, editing bool) string {
 	if editing {
 		hint += " " + editHint
 	}
-	s := projectDocRefs(base, root) + "\n\n" + hint + "\n" + batchHint + "\n" + workspaceNote(root)
+	s := projectDocRefs(base, root) + "\n\n" + hint + "\n" + batchHint + "\n" + workspaceNote(root, editing)
 	if unattended {
 		s += "\n\n" + unattendedGuidance
 	}
 	s += instructionsSection(root)
-	s += memorySection(root)
+	if editing {
+		s += memorySection(root)
+	}
 	return s
 }
 
@@ -260,15 +266,15 @@ func memorySection(root string) string {
 func createTask(d *Deps) *gollama.Tool {
 	return &gollama.Tool{
 		Name: "create_task",
-		Description: "Create a backlog task; returns its id. Unaccepted ideas must be proposed: only user " +
-			"acceptance promotes them to work." + backlogRulesNote(d.Workspace, "Follow the backlog-task rules in "+docStyleFile+"."),
+		Description: "Create a backlog task; returns its id. Size tasks as coherent, independently verifiable outcomes; keep ordinary steps in the current task and split only for a justified boundary. " +
+			"Unaccepted ideas must be proposed: only user acceptance promotes them to work." + backlogRulesNote(d.Workspace, "Follow the backlog-task rules in "+docStyleFile+"."),
 		Params: tools.Obj(map[string]any{
 			"title":       tools.StrProp("short title"),
 			"description": tools.StrProp("markdown description and acceptance criteria"),
 			"priority":    map[string]any{"type": "integer", "minimum": 1, "maximum": 5, "description": "1 (highest) .. 5; default 3"},
 			"status":      map[string]any{"type": "string", "enum": []string{"todo", "in_progress", "proposed"}, "description": "todo (default, eligible for the work loop) or in_progress (starting now; claims focus for this session) for accepted work; proposed for unaccepted ideas"},
 			"not_before":  tools.StrProp("defer work until this RFC 3339 timestamp (stored in UTC)"),
-			"assignee":    map[string]any{"type": "string", "enum": []string{"owner"}, "description": "owner: an action only the user can take (buy, create an account, run sudo, give a verdict); never work-loop eligible. Add its id to the waiting task's depends_on. Name credentials by KEY_ENV for `ycc token set`, never their values"},
+			"assignee":    map[string]any{"type": "string", "enum": []string{"owner"}, "description": "owner: action only the user can take (buy, account, sudo, verdict); never work-loop eligible (reuse an open one asking the same; add its id to the waiting task's depends_on). Name credentials by KEY_ENV for `ycc token set`, never values"},
 			"depends_on":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "prerequisite task ids"},
 			"spec_refs":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "entry-point spec section title or path#Section"},
 		}, "title"),

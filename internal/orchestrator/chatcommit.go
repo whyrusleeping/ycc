@@ -16,29 +16,23 @@ import (
 const pushTimeout = 2 * time.Minute
 
 // chatFinishGuidance tells a chat agent what to do with finished work under the
-// project's [chat] finished_work policy (spec §9).
+// project's [chat] finished_work policy (spec §9). Commit scoping and task
+// finalization details live on the commit tool schema.
 func chatFinishGuidance(policy string) string {
-	const scope = `The commit tool commits only the files this session changed, whole (paths adds more), and only
-this session's own lines of backlog task files and memory.md; a file another live session also
-changed is refused unless named in paths. Pass task_id and outcome when the
-work completes a backlog task so it is marked done. Do not commit
-partial, exploratory, or unverified work, or work the user asked you to hold.`
+	const guard = "Do not commit partial, exploratory, or unverified work, or work the user asked you to hold."
 	switch policy {
 	case docs.ChatAsk:
-		return `Finished work: this project asks before committing. When a change is complete and verified, ask
-with ask_user whether to commit it (options such as "Commit" and "Leave uncommitted") unless the
-user already said; never end on a prose "should I commit?". Commit only after a yes.
-` + scope
+		return "Finished work: this project asks before committing. When a change is complete and verified, ask " +
+			"with ask_user whether to commit it (options such as \"Commit\" and \"Leave uncommitted\") unless the " +
+			"user already said; never end on a prose \"should I commit?\". Commit only after a yes. " + guard
 	case docs.ChatCommitPush:
-		return `Finished work: commit and push it. When a change the user asked for is complete and verified,
-call commit before your final reply; it also pushes the current branch. Do not ask whether to
-commit. Your reply names what you committed (short sha) and whether the push succeeded.
-` + scope
+		return "Finished work: commit and push it. When a change the user asked for is complete and verified, " +
+			"call commit before your final reply (it also pushes the current branch); do not ask whether to commit. " +
+			"Name the short sha and push result in your reply. " + guard
 	default:
-		return `Finished work: commit it. When a change the user asked for is complete and verified, call commit
-before your final reply. Do not ask whether to commit, and push only when the user asks. Your
-reply names what you committed (short sha).
-` + scope
+		return "Finished work: commit it. When a change the user asked for is complete and verified, call commit " +
+			"before your final reply; do not ask whether to commit, and push only when asked. " +
+			"Name the short sha in your reply. " + guard
 	}
 }
 

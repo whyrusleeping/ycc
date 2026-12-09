@@ -2238,26 +2238,20 @@ const loopShellWaitCap = 10 * time.Minute
 // workLoopPrompt opens every loop session. The session chooses its own task;
 // the loop does not assign one.
 const workLoopPrompt = `Work on the backlog as one session of an unattended work loop.
-Other work-loop and live sessions may be working in this project in parallel: the list_backlog
-footer lists them with their state, focused tasks and session notices. Choose the best next ready
-task marked eligible in list_backlog, considering backlog priority and order and what those
-sibling sessions are doing; leave tasks they hold to them and avoid colliding with the areas they
-are changing. Leave tasks or areas that a recent chat or pm session is visibly discussing or
-redesigning with the user to that session rather than racing it. A task's size is not a reason to skip it. If a task genuinely needs splitting, split
-it at most once in this session, then work the first piece in this same session. Claim your choice
-with update_task in_progress; a claim fails when another live session holds the task, so choose
-again then. Once claimed, state in a session notice (notice tool) the areas or files and any external resources
-(hosts, services, GPUs, databases) the work will touch. Deploy or restart a shared service only
-while holding acquire_lease for that target, and release it when done; if another session holds
-it, do other work rather than wait. For active compute or a short wait (minutes to about 1–2 hours),
-use a background shell job, report progress and end your turn; completion resumes you. Waiting
-slots are limited. For a scheduled check-in hours or days away, set not_before with update_task,
-or commit finished work and create a deferred check-in task with not_before. Finish the session;
-do not keep it alive with sleep. For another task use depends_on. When progress needs the user's
-action or decision, create an owner task (assignee owner, or reuse an open one asking the same)
-and add it to your task's depends_on. For an unscheduled external event no one in the project
-controls, record the unblock condition and mark the task blocked, rather than holding an
-indefinite follow stream.`
+Other live sessions may run in parallel: list_backlog's footer shows their state, focused tasks,
+and session notices. Choose the best next ready task marked eligible in list_backlog, weighing
+priority, order, and sibling activity; avoid tasks they hold, areas they are changing, or tasks
+and areas a recent chat or pm session is visibly discussing or redesigning with the user. Do not
+skip a task for size; if splitting is genuinely needed, split once and work the first piece in
+this session. Claim your choice with update_task in_progress (choose again if another live
+session holds it), then set a session notice (notice tool) naming the areas or files and external
+resources (hosts, services, GPUs, databases) you will touch. Hold acquire_lease around
+shared-service deploys or restarts. For active compute or a short wait (minutes to ~1–2 hours),
+use a background shell job, report progress, and end your turn so completion resumes you. Waiting
+slots are limited: for a scheduled check-in hours or days away, set not_before via update_task
+(or commit finished work and create a deferred check-in task) and finish rather than sleeping.
+For another task or user action use depends_on (with an owner task when needed); for an
+unscheduled external event, mark the task blocked rather than holding an indefinite follow stream.`
 
 // addEvents records a finished session's focus, task creations and changes,
 // commits and review verdicts from its events.

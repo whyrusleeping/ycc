@@ -1524,9 +1524,9 @@ func TestWorkLoopNoProgressBackoffResetsOnProgress(t *testing.T) {
 
 // The loop prompt leaves the choice to the session, with sibling awareness.
 func TestWorkLoopPromptSiblingAwareChoice(t *testing.T) {
-	for _, want := range []string{"in parallel", "list_backlog", "what those\nsibling sessions are doing",
-		"recent chat or pm session", "size is not a reason to skip", "at most once in this session",
-		"update_task in_progress", "session notice (notice tool) the areas or files", "GPUs, databases"} {
+	for _, want := range []string{"in parallel", "list_backlog", "sibling activity",
+		"recent chat or pm session", "skip a task for size", "split once and work the first piece",
+		"update_task in_progress", "session notice (notice tool) naming the areas or files", "GPUs, databases"} {
 		if !strings.Contains(workLoopPrompt, want) {
 			t.Errorf("prompt lacks %q:\n%s", want, workLoopPrompt)
 		}

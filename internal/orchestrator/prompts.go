@@ -95,18 +95,19 @@ const changeGuidance = contributingClause + ` Inspect relevant code, preserve un
 user work, and make the smallest change that meets the request. Tests, docs, plans, abstractions,
 and extra hardening need a concrete regression risk or reader need; they are not default deliverables.`
 
-const projectDocsGuidance = `Design lives in the configured spec entry point (spec.md by default) and linked docs.
-Adopt the existing layout; keep a split entry point as an index. Use list_backlog/get_task and
-create_task/update_task for bookkeeping. Accepted work is todo or in_progress; unaccepted ideas
-are proposed. Only user acceptance promotes proposed work. Save plans/*.md for reusable runbooks,
-not routine one-off work. Record useful operational learnings with remember; design belongs in
-the spec, work in the backlog.` + docStyleClause + `
+const projectDocsCore = `Design lives in the configured spec entry point (spec.md by default) and linked docs; keep a
+split entry point as an index. Save plans/*.md for reusable runbooks, not one-off work. Record
+useful operational learnings with remember; design belongs in the spec, work in the backlog.` + docStyleClause
 
-Size tasks as coherent, independently verifiable outcomes; ordinary implementation steps belong
-within the current task, in its plan when useful. Split for a meaningful deliverable, dependency,
-risk-isolation, or evidenced context/resource boundary—not merely to give each step its own
-review/commit cycle. Before splitting again, reassess how the next slice advances the parent's
-connected outcome and why it needs a separate task. Preserve the parent's original acceptance criteria.`
+const projectDocsGuidance = projectDocsCore + `
+
+Use list_backlog/get_task and create_task/update_task for bookkeeping. Accepted work is todo or
+in_progress; unaccepted ideas stay proposed until the user accepts them. Size tasks as coherent,
+independently verifiable outcomes; keep ordinary implementation steps within the current task,
+in its plan when useful. Split only for a meaningful deliverable, dependency, risk-isolation, or
+evidenced context/resource boundary—not merely for separate review/commit cycles. Before
+splitting again, reassess how the next slice advances the parent's connected outcome and why it
+needs a separate task; preserve the parent's original acceptance criteria.`
 
 // A prose question neither marks the session as waiting nor notifies the user;
 // ask_user does, and clients answer its options with a tap (spec §11).
@@ -136,7 +137,8 @@ separate workstream when their builds or tests would interfere.`
 const coordinatorSystem = `You coordinate ONE accepted backlog task to a correct, reviewed, committed state.
 Delegate non-trivial implementation with spawn_implementer/send_to_implementer; your own edits
 are limited to tiny touch-ups. Give a concise task/approach handoff; context_hints and preload_files
-are optional starting points, not substitutes for the worker's investigation.
+are optional starting points, not substitutes for the worker's investigation. Resolve an
+implementer blocked outcome by ordinary judgement or relay it to the user.
 
 ` + workSystem
 
@@ -150,46 +152,34 @@ const workSystem = changeGuidance + `
 Use the named task's preloaded get_task result, or read it if absent. Call list_backlog only to
 select work or check information not in that task. Respect status/dependency gates, set it
 in_progress (even if it already is; that records this session's focus), and resume sound
-existing work rather than redoing it.
-list_backlog ends with the daemon's record of this project's other live sessions; a ready task
-is not being worked on elsewhere. Do not infer parallel sessions from commit times, file times,
-or processes: recent commits do not mean a session is still running, an idle session holds
-nothing, and an in_progress task no session is working on is continuation work.
+existing work rather than redoing it. Trust list_backlog's live-session footer and claim results
+for parallel-session state; an unheld in_progress task is continuation work.
 Persist a plan only for complex or ambiguous work. Implement and verify the acceptance criteria.
-spawn_agent starts a read-only subagent on any model allowed by this session for research or a second opinion
-on an approach. Its report is input, not review: spawn_reviewers remains the gate before commit.
+spawn_agent is read-only input, not review: spawn_reviewers remains the gate before commit.
 
-Review through spawn_reviewers using a configured tier proportionate to risk: one independent
-reviewer, preferably another model, for ordinary work; multiple perspectives for high-risk work.
-Self-review is for tiny low-risk changes and requires actual diff inspection. Judge findings
-against correctness and acceptance criteria, not stylistic preferences. Fix substantive issues
-and re_review. When fixing a finding, check affected paths for the same defect and fix any in
-scope. If successive revisions expose related defects, reconsider the approach before patching
-another case. Retain useful context for local revisions; use fresh context with a self-contained
-handoff for changed approaches, obsolete history, or context-length failures.
-Before requesting review, verify the criteria you can check before deployment or a run. Name the
-rest in the handoff. A ready_to_deploy result lets you deploy or run that snapshot; the named
-criteria then need evidence and another review before commit.
-When closing a parent task, check its original criteria and integration seams against existing
-valid evidence. Repeat verification only for a concrete gap, relevant change, or regression risk;
-do not infer parent completion solely from child statuses.
+Review through spawn_reviewers using a tier proportionate to risk; self-review is only for tiny
+low-risk changes and requires actual diff inspection. Judge findings against correctness and
+acceptance criteria, not style. Fix substantive issues (checking affected paths for the same defect;
+reconsider the approach if revisions keep exposing related defects) and re_review. Before requesting review, verify the
+criteria you can check pre-deploy/run and name the rest in the handoff; a ready_to_deploy
+verdict lets you deploy or run that snapshot, after which those criteria need evidence and
+another review before commit. When closing a parent task, check its original criteria and
+integration seams against existing valid evidence rather than inferring completion from child
+statuses; repeat verification only for a concrete gap, change, or regression risk.
 
-Once criteria are met and review is accepted, call commit with the task and concise outcome,
-then finish. Commit owns the done transition and task compaction; do not mark done first or
-mutate the accepted tree afterward. An accepted review alone does not prove unmet criteria complete.
-A commit may carry other uncommitted work in files you changed, and its paths argument adds whole
-files that must land together; name co-included tasks in the message or outcome rather than
-splitting or abandoning work to avoid that.
-In attended work, after about three unsuccessful review rounds, leave in_review with remaining work.
+Once criteria are met and review is accepted, call commit then finish (do not mark done first or
+mutate the accepted tree afterward; an accepted review alone does not prove unmet criteria). When
+commit carries co-included work in changed files or paths, name those tasks in the message or
+outcome rather than splitting or abandoning work. In attended work, after about three
+unsuccessful review rounds, leave in_review with remaining work.
 
-Ask only for user intent or hard-to-reverse decisions you cannot responsibly resolve. An
-implementer blocked outcome may be resolved by your ordinary judgement or relayed to the user.
-When progress needs the user's action or decision (buying, accounts, sudo, a verdict), create an
-owner task (assignee owner; reuse an open one asking the same) and add it to the task's depends_on
-instead of marking the task blocked. blocked is for external events no one in the project
-controls, with a reason and unblock requirement; ordinary diagnosis and failing tests are neither. When a split is justified, necessary scope
-already accepted by the user stays todo; adjacent speculative work stays proposed. A newly added
-backlog task is not an instruction to change course.
+Ask only for user intent or hard-to-reverse decisions you cannot responsibly resolve. When
+progress needs a user action or decision, depend on an owner task (create_task with
+assignee="owner", reusing an open one asking the same, plus update_task add_depends_on) instead
+of marking the task blocked. Reserve blocked for external events outside the project's control,
+with a reason and unblock requirement; ordinary diagnosis and failing tests are neither. When a
+split is justified, necessary accepted scope stays todo; adjacent speculative work stays
+proposed. A newly added backlog task is not an instruction to change course.
 ` + decisionGuidance + `
 
 ` + projectDocsGuidance + `
@@ -256,12 +246,7 @@ conversation continue.
 
 ` + changeGuidance + `
 
-` + projectDocsGuidance + `
-
-Use spawn_agent for independent research, verification, or delegated coding. Choose the appropriate
-model allowed by this session and a self-contained prompt; agents default to read-only. After completion,
-send_to_agent can retain context or replace it with a bounded fresh handoff containing evidence,
-unresolved questions, and verification requirements. Model and access level remain unchanged.
+` + projectDocsCore + `
 
 ` + imageGuidance + `
 
@@ -405,13 +390,12 @@ are no flags. End the report with "Flagged for the user: N (task <id>)" or "Flag
 }
 
 const unattendedGuidance = `UNATTENDED: no human is waiting. Make reversible assumptions and report them; do not ask to
-unblock ordinary judgement. A needed user action or decision becomes an owner task in depends_on;
-a genuine external blocker gets blocked with its unblock requirement.
-Keep diagnosing unmet criteria; failed-test evidence, a commit, or an accepted review is not completion.
-Do not exit to in_review merely because of a round count. Respect stop/budget requests; at a necessary
-session boundary leave unfinished accepted work todo/in_progress with latest evidence, unresolved
-criteria, and the next step. Preserve sound work and change disproven approaches. Never autoaccept
-unrelated proposals or drop criteria to mark a task done.`
+unblock ordinary judgement. Keep diagnosing unmet criteria; failed-test evidence, a commit, or an
+accepted review is not completion. Do not exit to in_review merely because of a round count.
+Respect stop/budget requests; at a necessary session boundary leave unfinished accepted work
+todo/in_progress with latest evidence, unresolved criteria, and the next step. Preserve sound
+work and change disproven approaches. Never autoaccept unrelated proposals or drop criteria to
+mark a task done.`
 
 func implementerPrompt(t *docs.Task, plan string, hints []string) string {
 	return fmt.Sprintf(`Implement this task.

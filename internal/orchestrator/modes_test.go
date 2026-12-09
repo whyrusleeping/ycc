@@ -1119,7 +1119,9 @@ func TestAssembleInjectsMemory(t *testing.T) {
 	}
 }
 
-// Committed project instructions reach the prompt ahead of advisory memory.
+// Committed project instructions reach editing prompts ahead of advisory memory;
+// read-only prompts (reviewers and read-only subagents via inspectSys) keep
+// committed project instructions but omit advisory memory.md and editing hints.
 func TestAssembleInjectsProjectInstructionsBeforeMemory(t *testing.T) {
 	ws := t.TempDir()
 	if err := os.WriteFile(filepath.Join(ws, "CLAUDE.md"), []byte("run make check before committing\n"), 0o644); err != nil {
@@ -1128,10 +1130,52 @@ func TestAssembleInjectsProjectInstructionsBeforeMemory(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(ws, "memory.md"), []byte("# Project memory\n\n## Lessons learned\n- 2026-01-01: use -run while iterating\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	prompt := inspectSys("BASE PROMPT", ws)
+	prompt := sys("BASE PROMPT", false, ws)
 	instr, mem := strings.Index(prompt, "run make check before committing"), strings.Index(prompt, "PROJECT MEMORY")
 	if instr < 0 || mem < 0 || instr > mem || !strings.Contains(prompt, "committed CLAUDE.md") {
-		t.Fatalf("instructions missing or misplaced:\n%s", prompt)
+		t.Fatalf("instructions missing or misplaced in sys prompt:\n%s", prompt)
+	}
+	inspect := inspectSys("BASE PROMPT", ws)
+	if !strings.Contains(inspect, "run make check before committing") || !strings.Contains(inspect, "committed CLAUDE.md") {
+		t.Fatalf("inspectSys missing project instructions:\n%s", inspect)
+	}
+	if strings.Contains(inspect, "PROJECT MEMORY") || strings.Contains(inspect, "use -run while iterating") {
+		t.Fatalf("inspectSys should omit advisory memory.md:\n%s", inspect)
+	}
+	if strings.Contains(inspect, "Write/Edit") {
+		t.Fatalf("inspectSys should omit editing workspace note:\n%s", inspect)
+	}
+}
+
+// chatModeSystem omits routine task-splitting prose while create_task,
+// update_task, work, and pm retain the core backlog guardrails.
+func TestChatModeSystemOmitsTaskSplittingProse(t *testing.T) {
+	d := depsFor(t)
+	chatReg, chatSys := BuildMode("chat", d, false)
+	if strings.Contains(chatSys, "Split only for a meaningful deliverable") || strings.Contains(chatSys, "Use list_backlog/get_task") {
+		t.Fatalf("chat system prompt still carries work/pm backlog-splitting prose:\n%s", chatSys)
+	}
+	descs := map[string]string{}
+	for _, def := range chatReg.APIDefs() {
+		if def.Function != nil {
+			descs[def.Function.Name] = def.Function.Description
+		}
+	}
+	if !strings.Contains(descs["create_task"], "Size tasks as coherent, independently verifiable outcomes; keep ordinary steps in the current task") {
+		t.Fatalf("create_task description lacks sizing rule: %q", descs["create_task"])
+	}
+	if !strings.Contains(descs["update_task"], "Promote a 'proposed' task to 'todo' or 'in_progress' only after explicit user acceptance.") {
+		t.Fatalf("update_task description lacks promotion gate: %q", descs["update_task"])
+	}
+	for _, mode := range []string{"work", "pm"} {
+		_, s := BuildMode(mode, d, false)
+		if !strings.Contains(s, "Size tasks as coherent") || !strings.Contains(s, "Before\nsplitting again, reassess") {
+			t.Errorf("%s system prompt lost task-sizing/re-split guidance", mode)
+		}
+	}
+	_, workSys := BuildMode("work", d, false)
+	if !strings.Contains(workSys, "self-review is only for tiny\nlow-risk changes") {
+		t.Fatalf("work system prompt lost tiny/low-risk self-review restriction")
 	}
 }
 

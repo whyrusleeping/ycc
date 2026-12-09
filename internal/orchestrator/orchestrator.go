@@ -1933,8 +1933,8 @@ func commitTool(d *Deps) *gollama.Tool {
 func updateTask(d *Deps) *gollama.Tool {
 	return &gollama.Tool{
 		Name: "update_task",
-		Description: "Update a task's status, scheduled check-in (not_before), assignee, or dependencies. Promoting a 'proposed' task to 'todo' marks it accepted by the user. " +
-			"When progress needs the user's action or decision, create an owner task (or reuse an open one asking the same) and add it with add_depends_on instead of marking the task blocked.",
+		Description: "Update a task's status, scheduled check-in (not_before), assignee, or dependencies. Promote a 'proposed' task to 'todo' or 'in_progress' only after explicit user acceptance. " +
+			"For a needed user action or decision, depend on an owner task (add_depends_on) instead of status=blocked.",
 		Params: tools.Obj(map[string]any{
 			"task_id":        tools.StrProp("task id"),
 			"status":         map[string]any{"type": "string", "enum": []string{"proposed", "todo", "in_progress", "in_review", "done", "blocked"}, "description": "new status"},

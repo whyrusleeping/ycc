@@ -152,7 +152,7 @@ func RunCapture(ctx context.Context, cd CaptureDeps, rec event.Recorder, descrip
 				"pace your quick investigation so you finish by calling create_task (or ask_clarification) "+
 				"well before running out.", captureMaxTurns) +
 			"\n\n" + batchHint +
-			"\n" + workspaceNote(cd.Workspace),
+			"\n" + workspaceNote(cd.Workspace, false),
 		Tools:           reg,
 		Emitter:         emitter,
 		MaxTok:          cd.MaxTok,
