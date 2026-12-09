@@ -225,7 +225,7 @@ func (r *Repo) runStdin(env []string, stdin []byte, args ...string) error {
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("git %s: %v: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
+		return gitError(args, err, stderr.String())
 	}
 	return nil
 }

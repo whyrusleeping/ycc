@@ -1363,6 +1363,7 @@ func (l *Loop) Run(ctx context.Context) (*Result, error) {
 				// matched by that result; the next durable-emit check then stops.
 				return nil, context.Cause(ctx)
 			}
+			res.Content = boundToolResult(res.Content, res.IsError)
 			resultData := map[string]any{
 				"name":        call.Function.Name,
 				"result":      res.Content,

@@ -253,3 +253,19 @@ func TestBackgroundJobExitWaitsForForegroundAttribution(t *testing.T) {
 		t.Fatalf("fg.txt claims = %s", got)
 	}
 }
+
+// Untracked ycc runtime state is never claimed, even where .gitignore does not
+// ignore .ycc/, and it does not count toward the dirty-set limit.
+func TestShellLeavesUntrackedYccStateUnclaimed(t *testing.T) {
+	root, _, ownership, open := newClaimTestTree(t)
+	s := open("s_a")
+	res := dispatch(t, s.reg, "Bash", `{"command":"mkdir -p .ycc/tmp/archive && touch .ycc/tmp/archive/a .ycc/config.toml src.txt"}`)
+	if res.IsError {
+		t.Fatalf("Bash: %s", res.Content)
+	}
+	for rel, want := range map[string]string{"src.txt": "s_a:definite", ".ycc/config.toml": "s_a:definite", ".ycc/tmp/archive/a": ""} {
+		if got := claimSummary(ownership, root, rel); got != want {
+			t.Fatalf("%s claims = %q, want %q", rel, got, want)
+		}
+	}
+}

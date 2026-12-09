@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/whyrusleeping/ycc/internal/credenv"
+	gitrepo "github.com/whyrusleeping/ycc/internal/git"
 	"github.com/whyrusleeping/ycc/internal/workspacelease"
 )
 
@@ -113,13 +114,18 @@ func (w *Workspace) snapshotDirty(located func(*shellSnapshot)) (*shellSnapshot,
 		out, err := cmd.Output()
 		return string(out), err
 	}
-	out, err := git("rev-parse", "--show-toplevel", "--absolute-git-dir")
-	lines := strings.Split(strings.TrimSpace(out), "\n")
-	if err != nil || len(lines) != 2 {
+	// --show-prefix prints an empty line at the top level.
+	out, err := git("rev-parse", "--show-toplevel", "--absolute-git-dir", "--show-prefix")
+	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
+	if err != nil || len(lines) < 2 || len(lines) > 3 {
 		return nil, ""
 	}
 	snap := &shellSnapshot{top: lines[0], gen: w.Ownership.Generation()}
 	gitDir := lines[1]
+	prefix := ""
+	if len(lines) == 3 {
+		prefix = lines[2]
+	}
 	if located != nil {
 		located(snap)
 	}
@@ -127,16 +133,25 @@ func (w *Workspace) snapshotDirty(located func(*shellSnapshot)) (*shellSnapshot,
 	if err != nil {
 		return snap, gitDir
 	}
+	// Untracked ycc runtime state (session logs, job output, .ycc/tmp) is
+	// never attributed, so it neither counts toward the limit nor gets stamped.
 	records := strings.Split(out, "\x00")
-	if len(records) > shellSnapshotLimit {
-		return snap, gitDir
-	}
-	snap.dirty = true
-	snap.entries = make(map[string]fileStamp, len(records))
+	kept := records[:0]
 	for _, record := range records {
 		if len(record) <= 3 {
 			continue
 		}
+		if rel := record[3:]; strings.HasPrefix(record, "?? ") && strings.HasPrefix(rel, prefix) && gitrepo.IsStatePath(rel[len(prefix):]) {
+			continue
+		}
+		kept = append(kept, record)
+	}
+	if len(kept) > shellSnapshotLimit {
+		return snap, gitDir
+	}
+	snap.dirty = true
+	snap.entries = make(map[string]fileStamp, len(kept))
+	for _, record := range kept {
 		rel := record[3:]
 		var stamp fileStamp
 		if info, err := os.Lstat(filepath.Join(snap.top, filepath.FromSlash(rel))); err == nil {

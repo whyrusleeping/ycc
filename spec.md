@@ -584,7 +584,10 @@ instead of rerunning; a background job's report names its output file the same w
 bounded to 64 MiB per session (oldest evicted first, a later result naming any evicted file), and
 agents without a session directory get the preview only. Durable tool
 result events retain the exact delivered projection separately from capture metadata, and replay uses
-that projection rather than a capture or a later read of its file.
+that projection rather than a capture or a later read of its file. Every tool result, whatever the
+tool, is capped before it is recorded or delivered (256 KiB, or 32 KiB for an error), keeping its
+head and tail around a note of the bytes cut; replay applies the same cap, so a log holding an
+older oversized result can still resume.
 
 ### 7.3 Subagents and asynchronous jobs
 
@@ -759,6 +762,13 @@ delegates to) is an attribution scope. Writes record a claim on the path for tha
 
 Session logs may hold calls to `release_claim`, a former tool that released a session's claims, and
 the `claim_released` events it recorded; they replay unchanged.
+
+A shell snapshot over 20,000 dirty paths attributes nothing, so that command's writes go unclaimed.
+Untracked ycc runtime state (anything under the workspace's `.ycc/` except `.ycc/config.toml`) is
+never attributed and stays out of changesets, even where the project's `.gitignore` does not ignore
+`.ycc/`: shell snapshots skip it, so it does not count toward that limit, and the worktree snapshot
+leaves it out. A session takes such a file by naming it in `paths`; state files the project already
+tracks count like any other file.
 
 Backlog task files and `memory.md` are the exception: they are shared bookkeeping, never claimed,
 and attributed by line instead. Each scoped write of one, whether a structured docs-store write or a

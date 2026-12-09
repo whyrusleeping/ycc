@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/whyrusleeping/ycc/internal/credenv"
 )
@@ -301,13 +302,61 @@ func (r *Repo) PushUpstream(ctx context.Context) (string, error) {
 }
 
 func (r *Repo) runWithEnv(env []string, args ...string) (string, error) {
+	return r.runInput(env, nil, args...)
+}
+
+// runInput runs git with stdin (when non-nil) as its standard input.
+func (r *Repo) runInput(env []string, stdin []byte, args ...string) (string, error) {
 	cmd := exec.Command("git", args...)
 	cmd.Dir = r.Dir
 	cmd.Env = append(credenv.Scrub(os.Environ()), env...)
+	if stdin != nil {
+		cmd.Stdin = bytes.NewReader(stdin)
+	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("git %s: %v: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
+		return "", gitError(args, err, stderr.String())
 	}
 	return stdout.String(), nil
+}
+
+// Bounds on the command line and stderr a git error repeats: errors reach
+// model-facing tool results, and a command over thousands of paths would
+// otherwise echo every one of them.
+const (
+	maxErrorArgsBytes   = 1024
+	maxErrorStderrBytes = 4096
+)
+
+// gitError describes a failed git command, keeping the start of its command
+// line and of its stderr.
+func gitError(args []string, err error, stderr string) error {
+	line := strings.Join(args, " ")
+	if len(line) > maxErrorArgsBytes {
+		line = fmt.Sprintf("%s … (%d arguments, %d bytes)", clipUTF8(line, maxErrorArgsBytes), len(args), len(line))
+	}
+	stderr = strings.TrimSpace(stderr)
+	if len(stderr) > maxErrorStderrBytes {
+		stderr = fmt.Sprintf("%s … (%d bytes)", clipUTF8(stderr, maxErrorStderrBytes), len(stderr))
+	}
+	return fmt.Errorf("git %s: %v: %s", line, err, stderr)
+}
+
+// clipUTF8 returns at most limit bytes of s, cut at a rune boundary.
+func clipUTF8(s string, limit int) string {
+	if len(s) <= limit {
+		return s
+	}
+	for limit > 0 && !utf8.RuneStart(s[limit]) {
+		limit--
+	}
+	return s[:limit]
+}
+
+// pathspecInput is paths as NUL-separated top-level literal pathspecs, for
+// --pathspec-from-file=- --pathspec-file-nul: any number of paths fit, where
+// the same list as arguments can exceed the system's argument size limit.
+func pathspecInput(paths []string) []byte {
+	return []byte(strings.Join(topLiteralPathspecs(paths), "\x00"))
 }

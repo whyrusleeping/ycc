@@ -2,9 +2,11 @@ package git
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"strconv"
 	"strings"
 	"testing"
@@ -471,6 +473,118 @@ func TestScopedPathsAreAlwaysLiteral(t *testing.T) {
 			}
 			if got, _ := os.ReadFile(filepath.Join(r.Dir, "victim.txt")); string(got) != "pre-existing dirty\n" {
 				t.Fatalf("victim worktree changed to %q", got)
+			}
+		})
+	}
+}
+
+func TestScopedChangesetBeyondArgumentLimit(t *testing.T) {
+	r, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedTracked(t, r, map[string]string{"victim.txt": "clean\n"})
+	writeFile(t, filepath.Join(r.Dir, "victim.txt"), "pre-existing dirty\n")
+	baseline, err := r.CaptureBaseline()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// About 3 MB of pathspec arguments (1,500 paths of about 2 KB), past
+	// Linux's 2 MB default; few files, since git matches pathspecs pairwise.
+	const n = 1500
+	dir := r.Dir
+	for i := 0; i < 9; i++ {
+		dir = filepath.Join(dir, strings.Repeat(strconv.Itoa(i), 200))
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	pad := strings.Repeat("p", 100)
+	for i := 0; i < n; i++ {
+		if err := os.WriteFile(filepath.Join(dir, pad+strconv.Itoa(i)), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	changes, err := r.Changes(baseline)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(changes.Paths) != n {
+		t.Fatalf("scope has %d paths, want %d", len(changes.Paths), n)
+	}
+	if _, err := r.Commit(changes, "many paths"); err != nil {
+		t.Fatal(err)
+	}
+	if got := gitAt(t, r.Dir, "show", "HEAD:victim.txt"); got != "clean" {
+		t.Fatalf("victim committed as %q", got)
+	}
+	if got := strings.Count(gitAt(t, r.Dir, "ls-files", "--", strings.Repeat("0", 200)), "\n") + 1; got != n {
+		t.Fatalf("index tracks %d new files, want %d", got, n)
+	}
+}
+
+func TestGitErrorBoundsCommandLineAndStderr(t *testing.T) {
+	args := []string{"add", "--"}
+	for i := 0; i < 5000; i++ {
+		args = append(args, ":(top,literal)some/long/path/"+strconv.Itoa(i))
+	}
+	msg := gitError(args, os.ErrInvalid, strings.Repeat("e", 10000)+"\nfatal: tail").Error()
+	if len(msg) > 6000 {
+		t.Fatalf("error is %d bytes", len(msg))
+	}
+	if !strings.Contains(msg, "(5002 arguments,") || !strings.Contains(msg, "git add -- :(top,literal)some/long/path/0") {
+		t.Fatalf("error lost its command summary: %.300s", msg)
+	}
+}
+
+// Where .gitignore does not ignore .ycc/, untracked ycc runtime state still
+// stays out of changesets unless named; .ycc/config.toml and tracked state
+// files count as usual.
+func TestChangesLeaveOutUntrackedYccState(t *testing.T) {
+	for _, tracked := range []bool{false, true} {
+		t.Run(fmt.Sprintf("tracked=%v", tracked), func(t *testing.T) {
+			dir := t.TempDir()
+			writeFile(t, filepath.Join(dir, ".gitignore"), "*.log\n")
+			r, err := Open(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tracked {
+				seedTracked(t, r, map[string]string{".ycc/tmp/kept/notes.md": "old\n"})
+			}
+			baseline, err := r.CaptureBaseline()
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, rel := range []string{".ycc/config.toml", ".ycc/sessions/s_a/events.jsonl", ".ycc/tmp/archive/a/b.txt", ".ycc/tmp/scratch.txt", ".ycc/state.json", "src.go"} {
+				writeFile(t, filepath.Join(dir, rel), rel+"\n")
+			}
+			want := []string{".ycc/config.toml", "src.go"}
+			if tracked {
+				writeFile(t, filepath.Join(dir, ".ycc/tmp/kept/notes.md"), "new\n")
+				want = []string{".ycc/config.toml", ".ycc/tmp/kept/notes.md", "src.go"}
+			}
+			changes, err := r.Changes(baseline)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(changes.Paths, want) {
+				t.Fatalf("paths = %q, want %q", changes.Paths, want)
+			}
+			named, err := r.ChangesIncluding(baseline, ".ycc/tmp/archive/a/b.txt")
+			if err != nil {
+				t.Fatal(err)
+			}
+			want = append(want, ".ycc/tmp/archive/a/b.txt")
+			sort.Strings(want)
+			if !reflect.DeepEqual(named.Paths, want) {
+				t.Fatalf("named paths = %q, want %q", named.Paths, want)
+			}
+			if _, err := r.Commit(named, "with named state"); err != nil {
+				t.Fatal(err)
+			}
+			if got := gitAt(t, dir, "show", "HEAD:.ycc/tmp/archive/a/b.txt"); got != ".ycc/tmp/archive/a/b.txt" {
+				t.Fatalf("named state committed as %q", got)
 			}
 		})
 	}

@@ -321,6 +321,9 @@ func ReplayHistoryReconciled(events []event.Event, reconciled map[string]bool) [
 			if _, recorded := ev.Data["delivered_result"]; recorded {
 				delivered = str(ev.Data, "delivered_result")
 			}
+			// Logs from before the cap may hold a result too large to send again.
+			isError, _ := ev.Data["error"].(bool)
+			delivered = boundToolResult(delivered, isError)
 			history = append(history, gollama.Message{Role: "tool", ToolCallID: id, Content: delivered})
 			// Batch complete: every tool call on the current assistant turn is
 			// answered, so any deferred mid-batch user injections land here —

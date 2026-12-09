@@ -500,7 +500,7 @@ func (r *Repo) inspectIncluding(b *Baseline, adopted []string, attr *Attribution
 	if err != nil {
 		return nil, fmt.Errorf("inspect changeset index: %w", err)
 	}
-	worktreeTree, oversized, err := r.writeWorktreeTree(head, nil)
+	worktreeTree, oversized, err := r.writeWorktreeTree(head, nil, adopted...)
 	if err != nil {
 		return nil, fmt.Errorf("inspect changeset worktree: %w", err)
 	}
@@ -1017,13 +1017,19 @@ func (r *Repo) publishIndex(recovery *CommitRecovery, source, onlyUnchangedSince
 		}
 	}
 	if len(keepStaged) > 0 && len(paths) > 0 {
-		out, err := r.runEnv([]string{"GIT_INDEX_FILE=" + work}, append([]string{"diff-index", "--cached", "--name-only", "-z", "--no-renames", recovery.BaseCommit, "--"}, topLiteralPathspecs(keepStaged)...)...)
-		if err != nil {
-			return fmt.Errorf("inspect staged paths: %w", err)
-		}
 		staged := map[string]bool{}
-		for _, path := range strings.Split(out, "\x00") {
-			staged[path] = path != ""
+		// diff-index takes no pathspec file, so long lists go in chunks.
+		for start := 0; start < len(keepStaged); start += 256 {
+			chunk := keepStaged[start:min(start+256, len(keepStaged))]
+			out, err := r.runEnv([]string{"GIT_INDEX_FILE=" + work}, append([]string{"diff-index", "--cached", "--name-only", "-z", "--no-renames", recovery.BaseCommit, "--"}, topLiteralPathspecs(chunk)...)...)
+			if err != nil {
+				return fmt.Errorf("inspect staged paths: %w", err)
+			}
+			for _, path := range strings.Split(out, "\x00") {
+				if path != "" {
+					staged[path] = true
+				}
+			}
 		}
 		kept := paths[:0:0]
 		for _, path := range paths {
@@ -1034,8 +1040,7 @@ func (r *Repo) publishIndex(recovery *CommitRecovery, source, onlyUnchangedSince
 		paths = kept
 	}
 	if len(paths) > 0 {
-		resetArgs := append([]string{"reset", "-q", source, "--"}, topLiteralPathspecs(paths)...)
-		if _, err := r.runEnv([]string{"GIT_INDEX_FILE=" + work}, resetArgs...); err != nil {
+		if _, err := r.runInput([]string{"GIT_INDEX_FILE=" + work}, pathspecInput(paths), "reset", "-q", "--pathspec-from-file=-", "--pathspec-file-nul", source); err != nil {
 			return fmt.Errorf("prepare post-commit index: %w", err)
 		}
 	}
@@ -1364,8 +1369,9 @@ func MaxUntrackedSnapshotMiB() int64 { return maxUntrackedSnapshotBytes >> 20 }
 // writeWorktreeTree materializes the requested worktree paths over base in a
 // temporary index. A nil path list means the whole visible worktree, minus
 // untracked files over maxUntrackedSnapshotBytes, which it returns
-// (workspace-relative) as oversized.
-func (r *Repo) writeWorktreeTree(base string, paths []string) (tree string, oversized []string, err error) {
+// (workspace-relative) as oversized, and minus untracked ycc runtime state
+// (untrackedState) other than the repository-relative paths in keep.
+func (r *Repo) writeWorktreeTree(base string, paths []string, keep ...string) (tree string, oversized []string, err error) {
 	dir, err := os.MkdirTemp("", "ycc-index-*")
 	if err != nil {
 		return "", nil, err
@@ -1376,26 +1382,99 @@ func (r *Repo) writeWorktreeTree(base string, paths []string) (tree string, over
 	if _, err := r.runEnv(env, "read-tree", base); err != nil {
 		return "", nil, err
 	}
-	args := []string{"add", "-A", "--"}
 	if paths == nil {
 		if oversized, err = r.oversizedUntracked(env); err != nil {
 			return "", nil, fmt.Errorf("list untracked files: %w", err)
 		}
-		args = append(args, ".")
+		state, err := r.untrackedState(env)
+		if err != nil {
+			return "", nil, fmt.Errorf("list untracked ycc state: %w", err)
+		}
+		specs := []string{"."}
 		for _, path := range oversized {
-			args = append(args, ":(literal,exclude)"+path)
+			specs = append(specs, ":(literal,exclude)"+path)
+		}
+		for _, path := range state {
+			specs = append(specs, ":(top,literal,exclude)"+path)
+		}
+		if _, err := r.runInput(env, []byte(strings.Join(specs, "\x00")), "add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"); err != nil {
+			return "", nil, err
+		}
+		// Naming a state path (keep) is how a session takes it; ignored files
+		// stay out, as everywhere else.
+		var named []string
+		for _, path := range keep {
+			for _, excluded := range state {
+				if path == excluded || strings.HasPrefix(path, excluded+"/") {
+					named = append(named, path)
+					break
+				}
+			}
+		}
+		if len(named) > 0 {
+			out, err := r.runEnv(env, append([]string{"ls-files", "-z", "--others", "--exclude-standard", "--full-name", "--"}, topLiteralPathspecs(named)...)...)
+			if err != nil {
+				return "", nil, fmt.Errorf("list named ycc state: %w", err)
+			}
+			if out = strings.TrimSuffix(out, "\x00"); out != "" {
+				if _, err := r.runInput(env, pathspecInput(strings.Split(out, "\x00")), "add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"); err != nil {
+					return "", nil, err
+				}
+			}
 		}
 	} else if len(paths) > 0 {
-		args = append(args, topLiteralPathspecs(paths)...)
-	} else {
-		out, err := r.runEnv(env, "write-tree")
-		return strings.TrimSpace(out), nil, err
-	}
-	if _, err := r.runEnv(env, args...); err != nil {
-		return "", nil, err
+		if _, err := r.runInput(env, pathspecInput(paths), "add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"); err != nil {
+			return "", nil, err
+		}
 	}
 	out, err := r.runEnv(env, "write-tree")
 	return strings.TrimSpace(out), oversized, err
+}
+
+// IsStatePath reports whether rel, relative to the workspace root, is ycc's
+// runtime state: anything under .ycc/ except the committed .ycc/config.toml.
+// Untracked state stays out of changesets and shell attribution even where
+// the project's .gitignore does not ignore .ycc/.
+func IsStatePath(rel string) bool {
+	return strings.HasPrefix(rel, ".ycc/") && rel != ".ycc/config.toml"
+}
+
+// untrackedState lists the untracked, non-ignored ycc runtime state under
+// r.Dir (IsStatePath) as repository-relative paths, a wholly untracked
+// directory as the directory without its trailing slash. env selects the
+// snapshot's base-seeded index, as for oversizedUntracked.
+func (r *Repo) untrackedState(env []string) ([]string, error) {
+	prefix, err := r.runEnv(env, "rev-parse", "--show-prefix")
+	if err != nil {
+		return nil, err
+	}
+	prefix = strings.TrimSpace(prefix)
+	out, err := r.runEnv(env, "ls-files", "-z", "--others", "--exclude-standard", "--directory", "--no-empty-directory", "--full-name", "--", ":(literal).ycc")
+	if err != nil {
+		return nil, err
+	}
+	var state []string
+	for _, entry := range strings.Split(out, "\x00") {
+		rel := strings.TrimPrefix(entry, prefix)
+		switch {
+		case entry == "" || !strings.HasPrefix(entry, prefix):
+		case rel == ".ycc/":
+			// All of .ycc is untracked: list its entries so that
+			// .ycc/config.toml stays in.
+			entries, err := os.ReadDir(filepath.Join(r.Dir, ".ycc"))
+			if err != nil {
+				return nil, err
+			}
+			for _, e := range entries {
+				if IsStatePath(".ycc/" + e.Name()) {
+					state = append(state, prefix+".ycc/"+e.Name())
+				}
+			}
+		case IsStatePath(rel):
+			state = append(state, strings.TrimSuffix(entry, "/"))
+		}
+	}
+	return state, nil
 }
 
 // oversizedUntracked lists untracked, non-ignored regular files under r.Dir
