@@ -378,10 +378,13 @@ public final class YccClient: Sendable {
     /// plus each project's first history page and work-loop session ids. A
     /// daemon without the RPC answers `unimplemented`, which surfaces as
     /// ``HomeSessionsUnsupported`` so callers can fall back to the per-project
-    /// requests.
+    /// requests. Pages also pin their rows beyond the first page that are to
+    /// revisit or waiting on a question, for the "Needs you" queue; the
+    /// session lists leave those out (``SessionListModel/isListedPin(_:)``).
     public func listHomeSessions(limit: Int32) async throws -> Ycc_V1_ListHomeSessionsResponse {
         var request = Ycc_V1_ListHomeSessionsRequest()
         request.limit = limit
+        request.pinNeedsYou = true
         let response = await generated.listHomeSessions(request: request)
         switch response.result {
         case .success(let message):

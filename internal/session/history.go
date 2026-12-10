@@ -839,12 +839,22 @@ func (m *Manager) workstreamSessionOwners(absWS string) (owners map[string]strin
 // Pinned contains live and follow-up-flagged rows outside the first bounded
 // page only, so clients can surface them without paging.
 func (m *Manager) ListSessionHistoryPage(project string, limit int, cursor string) (page, pinned []SessionSummary, next string, err error) {
-	return m.ListSessionHistoryPagePinning(project, limit, cursor, false)
+	return m.ListSessionHistoryPagePinning(project, limit, cursor, HistoryPins{})
 }
 
-// ListSessionHistoryPagePinning is ListSessionHistoryPage that, with
-// pinToRevisit, also pins to-revisit rows (for clients showing To revisit).
-func (m *Manager) ListSessionHistoryPagePinning(project string, limit int, cursor string, pinToRevisit bool) (page, pinned []SessionSummary, next string, err error) {
+// HistoryPins selects the rows a first history page pins beyond itself, on
+// top of the live and follow-up-flagged rows it always pins.
+type HistoryPins struct {
+	// ToRevisit pins to-revisit rows (for clients showing To revisit).
+	ToRevisit bool
+	// Waiting pins rows waiting on a human question, live or restorable (for
+	// the iOS "Needs you" queue).
+	Waiting bool
+}
+
+// ListSessionHistoryPagePinning is ListSessionHistoryPage that also pins the
+// rows pins selects.
+func (m *Manager) ListSessionHistoryPagePinning(project string, limit int, cursor string, pins HistoryPins) (page, pinned []SessionSummary, next string, err error) {
 	if limit < 0 || (limit == 0 && cursor != "") {
 		return nil, nil, "", ErrInvalidHistoryCursor
 	}
@@ -894,7 +904,7 @@ func (m *Manager) ListSessionHistoryPagePinning(project string, limit int, curso
 	}
 	if cursor == "" {
 		for _, row := range all[end:] {
-			if row.Live || row.FollowUp || pinToRevisit && row.ToRevisit {
+			if row.Live || row.FollowUp || pins.ToRevisit && row.ToRevisit || pins.Waiting && row.Waiting {
 				pinned = append(pinned, row)
 			}
 		}

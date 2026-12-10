@@ -228,7 +228,7 @@ struct WorkspaceDrawer: View {
                     DrawerRow(
                         title: "Recent sessions",
                         systemImage: "clock.arrow.circlepath",
-                        isSelected: model.selectedProject == nil,
+                        isSelected: model.selectedProject == nil && !model.showsNeedsYou,
                         activity: model.totalActivity
                     ) { onSelectProject(nil) }
 
@@ -271,6 +271,11 @@ struct WorkspaceDrawer: View {
         }
     }
 
+    /// The scope the sidebar's session page shows.
+    private var scopeName: String {
+        model.showsNeedsYou ? "Needs you" : model.selectedProject ?? "Recent"
+    }
+
     private var header: some View {
         VStack(alignment: .leading, spacing: 10) {
             headerTitle
@@ -305,7 +310,7 @@ struct WorkspaceDrawer: View {
             if let onReturnToSessions {
                 Button(action: onReturnToSessions) {
                     HStack(spacing: 4) {
-                        Text(model.selectedProject ?? "Recent")
+                        Text(scopeName)
                             .lineLimit(1)
                         Image(systemName: "chevron.forward")
                             .font(.caption.weight(.semibold))
@@ -317,7 +322,7 @@ struct WorkspaceDrawer: View {
                     .background(Color.accentColor.opacity(0.12), in: Capsule())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Back to \(model.selectedProject ?? "Recent") sessions")
+                .accessibilityLabel(model.showsNeedsYou ? "Back to Needs you" : "Back to \(scopeName) sessions")
             }
         }
     }

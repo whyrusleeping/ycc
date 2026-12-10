@@ -747,6 +747,27 @@ func (s *Session) AnswerOption(idx int, text string) error {
 	return nil
 }
 
+// ErrQuestionChanged reports that an answer named a question other than the
+// one pending (AnswerOptionAt).
+var ErrQuestionChanged = errors.New("the pending question is not the one answered")
+
+// AnswerOptionAt is AnswerOption that answers only while the pending gate is
+// the ask recorded at askSeq (a single question or a one-question batch);
+// another pending question fails with ErrQuestionChanged.
+func (s *Session) AnswerOptionAt(askSeq int64, idx int, text string) error {
+	if err := s.logFailure(); err != nil {
+		return fmt.Errorf("session event log failed: %w", err)
+	}
+	answered, matched := s.inter.AnswerOptionAt(askSeq, idx, text)
+	switch {
+	case !matched:
+		return fmt.Errorf("session %s: %w", s.ID, ErrQuestionChanged)
+	case !answered:
+		return fmt.Errorf("session %s has no pending question", s.ID)
+	}
+	return nil
+}
+
 // AnswerBatch responds to a pending batch (multi-question) ask_user call. idxs
 // and texts are positional and parallel: the i-th answer resolves to option
 // idxs[i] of the i-th question when in range, otherwise to free text texts[i].

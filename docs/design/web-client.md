@@ -220,8 +220,9 @@ Undo. The section heading carries the count; chip counts, unread marks, follow-u
 notifications are unchanged.
 
 Backlog tasks do not join this list: in review is a stage, not a request to the user. Snoozing
-with a note, a feed of routine completions, and the iOS client are left until the trial has been
-reviewed.
+with a note and a feed of routine completions are left until the trial has been reviewed. The iOS
+client lists to-revisit rows, with Done and Undo, in its "Needs you" queue
+(docs/design/ios-client.md).
 
 ### Session input and pictures
 

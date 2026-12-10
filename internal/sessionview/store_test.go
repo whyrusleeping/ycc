@@ -860,3 +860,14 @@ func TestSubscriptionEventsMakeNoRows(t *testing.T) {
 		t.Fatalf("rows = %v, want the start and the idle report only", ids)
 	}
 }
+
+func TestQuestionRowIDRoundTrip(t *testing.T) {
+	if got := QuestionSeq(QuestionRowID(42)); got != 42 {
+		t.Fatalf("round trip = %d", got)
+	}
+	for _, id := range []string{"", "seq-", "seq-0", "seq-x", "row-42", "42"} {
+		if got := QuestionSeq(id); got != 0 {
+			t.Fatalf("QuestionSeq(%q) = %d", id, got)
+		}
+	}
+}

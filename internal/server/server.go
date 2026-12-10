@@ -364,7 +364,8 @@ func (s *Server) ListSessions(_ context.Context, req *connect.Request[v1.ListSes
 // on-disk logs), most-recent first. Unlike ListSessions it includes
 // sessions that are no longer live in memory.
 func (s *Server) ListSessionHistory(_ context.Context, req *connect.Request[v1.ListSessionHistoryRequest]) (*connect.Response[v1.ListSessionHistoryResponse], error) {
-	sums, pinned, next, err := s.mgr.ListSessionHistoryPagePinning(req.Msg.Project, int(req.Msg.Limit), req.Msg.Cursor, req.Msg.PinToRevisit)
+	sums, pinned, next, err := s.mgr.ListSessionHistoryPagePinning(req.Msg.Project, int(req.Msg.Limit), req.Msg.Cursor,
+		session.HistoryPins{ToRevisit: req.Msg.PinToRevisit})
 	if err != nil {
 		if errors.Is(err, session.ErrUnknownProject) || errors.Is(err, session.ErrInvalidHistoryCursor) {
 			return nil, connect.NewError(connect.CodeInvalidArgument, err)
@@ -419,7 +420,7 @@ func (s *Server) ListHomeSessions(_ context.Context, req *connect.Request[v1.Lis
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			pages[i] = s.homePage(name, limit)
+			pages[i] = s.homePage(name, limit, req.Msg.PinNeedsYou)
 		}()
 	}
 	wg.Wait()
@@ -427,9 +428,10 @@ func (s *Server) ListHomeSessions(_ context.Context, req *connect.Request[v1.Lis
 }
 
 // homePage is one project's ListHomeSessions page.
-func (s *Server) homePage(name string, limit int) *v1.ProjectSessionPage {
+func (s *Server) homePage(name string, limit int, pinNeedsYou bool) *v1.ProjectSessionPage {
 	page := &v1.ProjectSessionPage{Project: name}
-	sums, pinned, next, err := s.mgr.ListSessionHistoryPage(name, limit, "")
+	sums, pinned, next, err := s.mgr.ListSessionHistoryPagePinning(name, limit, "",
+		session.HistoryPins{ToRevisit: pinNeedsYou, Waiting: pinNeedsYou})
 	if err != nil {
 		page.Error = err.Error()
 		return page
@@ -690,7 +692,8 @@ func presentationState(st sessionview.State) *v1.SessionViewState {
 		Phase: st.Phase, ErrorMessage: truncatePresentationString(st.ErrorMessage, 2048), ErrorRetryable: st.ErrorRetryable,
 		CoordinatorModel: truncatePresentationString(st.Coordinator, 256), ContextTokens: st.ContextTokens, HasContextTokens: st.HasContext,
 		RolloverAvailable: st.Rollover, PendingRowId: truncatePresentationString(st.PendingRowID, 256), PauseRequested: st.PauseRequested,
-		AwaitingJobs: st.Phase == "idle" && st.AwaitingJobs, IndexGeneration: st.Generation, PlanOnly: st.PlanOnly}
+		AwaitingJobs: st.Phase == "idle" && st.AwaitingJobs, IndexGeneration: st.Generation, PlanOnly: st.PlanOnly,
+		PendingQuestionSeq: sessionview.QuestionSeq(st.PendingRowID)}
 	for _, task := range st.FocusTasks {
 		if len(out.FocusTasks) == 32 {
 			break
@@ -1309,7 +1312,12 @@ func (s *Server) AnswerQuestion(_ context.Context, req *connect.Request[v1.Answe
 	if err != nil {
 		return nil, err
 	}
-	if err := sess.AnswerOption(int(req.Msg.OptionIndex), req.Msg.Text); err != nil {
+	if seq := req.Msg.ExpectedQuestionSeq; seq > 0 {
+		err = sess.AnswerOptionAt(seq, int(req.Msg.OptionIndex), req.Msg.Text)
+	} else {
+		err = sess.AnswerOption(int(req.Msg.OptionIndex), req.Msg.Text)
+	}
+	if err != nil {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, err)
 	}
 	s.mgr.TouchProjectWorkspace(sess.Workspace)

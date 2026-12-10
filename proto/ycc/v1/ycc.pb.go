@@ -3011,9 +3011,17 @@ type AnswerQuestionRequest struct {
 	Text      string                 `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
 	// option_index selects a suggested option from the question's options list
 	// (0-based) when >= 0; otherwise text is taken as a free-text answer.
-	OptionIndex   int32 `protobuf:"varint,3,opt,name=option_index,json=optionIndex,proto3" json:"option_index,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	OptionIndex int32 `protobuf:"varint,3,opt,name=option_index,json=optionIndex,proto3" json:"option_index,omitempty"`
+	// expected_question_seq, when set, answers only while the pending gate is
+	// the ask recorded at this question_asked seq
+	// (SessionViewState.pending_question_seq), a single question or a
+	// one-question batch, live or restored on reopen; otherwise FailedPrecondition
+	// and nothing is answered. A client answering from a copy that may be stale
+	// (the iOS "Needs you" queue) sets it, so an option index cannot land on a
+	// question asked since, however it is worded.
+	ExpectedQuestionSeq int64 `protobuf:"varint,4,opt,name=expected_question_seq,json=expectedQuestionSeq,proto3" json:"expected_question_seq,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *AnswerQuestionRequest) Reset() {
@@ -3063,6 +3071,13 @@ func (x *AnswerQuestionRequest) GetText() string {
 func (x *AnswerQuestionRequest) GetOptionIndex() int32 {
 	if x != nil {
 		return x.OptionIndex
+	}
+	return 0
+}
+
+func (x *AnswerQuestionRequest) GetExpectedQuestionSeq() int64 {
+	if x != nil {
+		return x.ExpectedQuestionSeq
 	}
 	return 0
 }
@@ -4994,7 +5009,10 @@ func (x *SearchSessionsResponse) GetTotalSessions() int32 {
 type ListHomeSessionsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// First-page size per project; zero means 50. Capped at 500.
-	Limit         int32 `protobuf:"varint,1,opt,name=limit,proto3" json:"limit,omitempty"`
+	Limit int32 `protobuf:"varint,1,opt,name=limit,proto3" json:"limit,omitempty"`
+	// Each page also pins its rows beyond the first page that are to_revisit
+	// or waiting_input (live or restorable), for the iOS "Needs you" queue.
+	PinNeedsYou   bool `protobuf:"varint,2,opt,name=pin_needs_you,json=pinNeedsYou,proto3" json:"pin_needs_you,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5034,6 +5052,13 @@ func (x *ListHomeSessionsRequest) GetLimit() int32 {
 		return x.Limit
 	}
 	return 0
+}
+
+func (x *ListHomeSessionsRequest) GetPinNeedsYou() bool {
+	if x != nil {
+		return x.PinNeedsYou
+	}
+	return false
 }
 
 // One project's first bounded ListSessionHistory page.
@@ -6138,9 +6163,13 @@ type SessionViewState struct {
 	PlanOnly bool `protobuf:"varint,16,opt,name=plan_only,json=planOnly,proto3" json:"plan_only,omitempty"`
 	// Distinct backlog task ids the session focused (task_focus), first seen
 	// first, as in SessionSummary.focus_tasks; at most 32.
-	FocusTasks    []string `protobuf:"bytes,17,rep,name=focus_tasks,json=focusTasks,proto3" json:"focus_tasks,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	FocusTasks []string `protobuf:"bytes,17,rep,name=focus_tasks,json=focusTasks,proto3" json:"focus_tasks,omitempty"`
+	// The seq of the question_asked event behind pending_row_id (0 when none),
+	// which AnswerQuestion.expected_question_seq names. Daemons before it
+	// leave it 0: clients then answer in the session instead.
+	PendingQuestionSeq int64 `protobuf:"varint,18,opt,name=pending_question_seq,json=pendingQuestionSeq,proto3" json:"pending_question_seq,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *SessionViewState) Reset() {
@@ -6290,6 +6319,13 @@ func (x *SessionViewState) GetFocusTasks() []string {
 		return x.FocusTasks
 	}
 	return nil
+}
+
+func (x *SessionViewState) GetPendingQuestionSeq() int64 {
+	if x != nil {
+		return x.PendingQuestionSeq
+	}
+	return 0
 }
 
 type GetSessionViewRequest struct {
@@ -19548,12 +19584,13 @@ const file_ycc_v1_ycc_proto_rawDesc = "" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12/\n" +
 	"\x06images\x18\x03 \x03(\v2\x17.ycc.v1.ImageAttachmentR\x06images\"\x13\n" +
-	"\x11SendInputResponse\"m\n" +
+	"\x11SendInputResponse\"\xa1\x01\n" +
 	"\x15AnswerQuestionRequest\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12!\n" +
-	"\foption_index\x18\x03 \x01(\x05R\voptionIndex\"\x18\n" +
+	"\foption_index\x18\x03 \x01(\x05R\voptionIndex\x122\n" +
+	"\x15expected_question_seq\x18\x04 \x01(\x03R\x13expectedQuestionSeq\"\x18\n" +
 	"\x16AnswerQuestionResponse\"G\n" +
 	"\x0eQuestionAnswer\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\x12!\n" +
@@ -19698,9 +19735,10 @@ const file_ycc_v1_ycc_proto_rawDesc = "" +
 	"nextCursor\x12\x1a\n" +
 	"\bindexing\x18\x03 \x01(\bR\bindexing\x12)\n" +
 	"\x10indexed_sessions\x18\x04 \x01(\x05R\x0findexedSessions\x12%\n" +
-	"\x0etotal_sessions\x18\x05 \x01(\x05R\rtotalSessions\"/\n" +
+	"\x0etotal_sessions\x18\x05 \x01(\x05R\rtotalSessions\"S\n" +
 	"\x17ListHomeSessionsRequest\x12\x14\n" +
-	"\x05limit\x18\x01 \x01(\x05R\x05limit\"\xf3\x01\n" +
+	"\x05limit\x18\x01 \x01(\x05R\x05limit\x12\"\n" +
+	"\rpin_needs_you\x18\x02 \x01(\bR\vpinNeedsYou\"\xf3\x01\n" +
 	"\x12ProjectSessionPage\x12\x18\n" +
 	"\aproject\x18\x01 \x01(\tR\aproject\x122\n" +
 	"\bsessions\x18\x02 \x03(\v2\x16.ycc.v1.SessionSummaryR\bsessions\x12.\n" +
@@ -19773,7 +19811,7 @@ const file_ycc_v1_ycc_proto_rawDesc = "" +
 	"has_detail\x18\x05 \x01(\bR\thasDetail\"G\n" +
 	"\x13SessionViewQuestion\x12\x16\n" +
 	"\x06prompt\x18\x01 \x01(\tR\x06prompt\x12\x18\n" +
-	"\aoptions\x18\x02 \x03(\tR\aoptions\"\xf0\x05\n" +
+	"\aoptions\x18\x02 \x03(\tR\aoptions\"\xa2\x06\n" +
 	"\x10SessionViewState\x12.\n" +
 	"\x13indexed_through_seq\x18\x01 \x01(\x03R\x11indexedThroughSeq\x120\n" +
 	"\x14last_event_timestamp\x18\x02 \x01(\tR\x12lastEventTimestamp\x12\x14\n" +
@@ -19793,7 +19831,8 @@ const file_ycc_v1_ycc_proto_rawDesc = "" +
 	"\x10index_generation\x18\x0f \x01(\x03R\x0findexGeneration\x12\x1b\n" +
 	"\tplan_only\x18\x10 \x01(\bR\bplanOnly\x12\x1f\n" +
 	"\vfocus_tasks\x18\x11 \x03(\tR\n" +
-	"focusTasks\"\x88\x01\n" +
+	"focusTasks\x120\n" +
+	"\x14pending_question_seq\x18\x12 \x01(\x03R\x12pendingQuestionSeq\"\x88\x01\n" +
 	"\x15GetSessionViewRequest\x12\x18\n" +
 	"\aproject\x18\x01 \x01(\tR\aproject\x12\x1d\n" +
 	"\n" +

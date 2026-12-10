@@ -34,6 +34,7 @@ type resumableQuestion struct {
 	callID    string // raw recorded ask_user tool_call id
 	index     int    // the call's position among its turn's recorded tool calls
 	batch     bool   // asked via the `questions` list form
+	askSeq    int64  // the question_asked event's seq
 	questions []orchestrator.Question
 
 	// Filled in by Reopen once the replayed history's synthetic placeholder for
@@ -87,6 +88,7 @@ func findResumableQuestion(events []event.Event) *resumableQuestion {
 			if q != nil {
 				q.callID = lastCallID
 				q.index = lastIndex
+				q.askSeq = int64(ev.Seq)
 			}
 		case event.QuestionAnswered, event.ModelTurn, event.ContextViewChanged:
 			if ev.Actor == "coordinator" {
@@ -206,7 +208,7 @@ func (s *Session) restoreQuestion(rq *resumableQuestion, history []gollama.Messa
 	if rq.historyCallID == "" {
 		return false
 	}
-	rq.wait = s.inter.restore(rq.questions, rq.batch)
+	rq.wait = s.inter.restore(rq.questions, rq.batch, rq.askSeq)
 	s.resumeQuestion = rq
 	return true
 }

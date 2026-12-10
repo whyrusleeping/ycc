@@ -258,3 +258,85 @@ func TestAskManyContextCancel(t *testing.T) {
 		t.Fatal("AskMany did not return on cancel")
 	}
 }
+
+// AnswerOptionAt answers only the ask the client showed, named by its
+// question_asked seq: not another pending question, even one worded the same.
+func TestAnswerOptionAtGuardsTheAsk(t *testing.T) {
+	opts := []string{"Yes", "No"}
+	asked := make(chan int64, 8)
+	in := newInteraction(false, event.NewEmitter(event.NewFuncRecorder(func(ev event.Event) {
+		if ev.Type == event.QuestionAsked {
+			asked <- int64(ev.Seq)
+		}
+	}), "coordinator"))
+	if answered, matched := in.AnswerOptionAt(1, 0, ""); answered || !matched {
+		t.Fatalf("nothing pending: answered=%v matched=%v", answered, matched)
+	}
+	ask := func() (int64, chan string) {
+		got := make(chan string, 1)
+		go func() { a, _ := in.Ask(context.Background(), "Proceed?", opts); got <- a }()
+		select {
+		case seq := <-asked:
+			return seq, got
+		case <-time.After(2 * time.Second):
+			t.Fatal("question never asked")
+			return 0, nil
+		}
+	}
+	first, got := ask()
+	for _, stale := range []int64{0, first + 100} {
+		if answered, matched := in.AnswerOptionAt(stale, 0, ""); answered || matched {
+			t.Fatalf("seq %d: answered=%v matched=%v", stale, answered, matched)
+		}
+	}
+	if answered, matched := in.AnswerOptionAt(first, 1, ""); !answered || !matched {
+		t.Fatalf("matching answer: answered=%v matched=%v", answered, matched)
+	}
+	if a := <-got; a != "No" {
+		t.Fatalf("answer = %q, want No", a)
+	}
+	// The same wording asked again is another ask: the first one's answer is refused.
+	second, got := ask()
+	if answered, matched := in.AnswerOptionAt(first, 0, ""); answered || matched {
+		t.Fatalf("stale ask answered the repeated question: answered=%v matched=%v", answered, matched)
+	}
+	if answered, _ := in.AnswerOptionAt(second, 0, ""); !answered {
+		t.Fatal("the current ask was not answered")
+	}
+	if a := <-got; a != "Yes" {
+		t.Fatalf("answer = %q, want Yes", a)
+	}
+
+	// A restored gate keeps its recorded seq.
+	wait := in.restore([]orchestrator.Question{{Prompt: "Proceed?", Options: opts}}, false, 42)
+	if answered, matched := in.AnswerOptionAt(41, 0, ""); answered || matched {
+		t.Fatal("restored gate answered under another seq")
+	}
+	if answered, _ := in.AnswerOptionAt(42, 0, ""); !answered {
+		t.Fatal("restored gate not answered under its seq")
+	}
+	if a, err := wait(context.Background()); err != nil || len(a) != 1 || a[0] != "Yes" {
+		t.Fatalf("restored answers %q %v", a, err)
+	}
+
+	// A one-question batch is answered under its seq; a longer batch never.
+	for _, qs := range [][]orchestrator.Question{
+		{{Prompt: "Proceed?", Options: opts}},
+		{{Prompt: "Proceed?", Options: opts}, {Prompt: "When?"}},
+	} {
+		got := make(chan []string, 1)
+		go func() { a, _ := in.AskMany(context.Background(), qs); got <- a }()
+		seq := <-asked
+		answered, matched := in.AnswerOptionAt(seq, 0, "")
+		if one := len(qs) == 1; answered != one || matched != one {
+			t.Fatalf("%d-question batch: answered=%v matched=%v", len(qs), answered, matched)
+		}
+		if len(qs) == 1 {
+			if a := <-got; len(a) != 1 || a[0] != "Yes" {
+				t.Fatalf("batch answers %q", a)
+			}
+		} else if !in.pending() || !in.AnswerAll([]answer{{idx: 0}, {idx: -1, text: "now"}}) {
+			t.Fatal("a refused answer claimed the batch")
+		}
+	}
+}

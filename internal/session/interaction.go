@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/whyrusleeping/ycc/internal/event"
 	"github.com/whyrusleeping/ycc/internal/orchestrator"
@@ -18,9 +19,15 @@ type interaction struct {
 	unattended bool
 	emitter    *event.Emitter
 
-	mu          sync.Mutex
-	waiting     chan string // non-nil only while a question is pending
-	options     []string    // suggested answers for the pending question, if any
+	mu      sync.Mutex
+	waiting chan string // non-nil only while a question is pending
+	options []string    // suggested answers for the pending question, if any
+	// askSeq is the question_asked seq of the pending gate (single or batch),
+	// 0 until that event is recorded; AnswerOptionAt matches it. askReady is
+	// closed once askSeq is set for the gate armed with it, so a guarded
+	// answer that read the published event before then waits for it.
+	askSeq      int64
+	askReady    chan struct{}
 	assumptions []string
 
 	// batch question state (ask_user with multiple questions). Only one of the
@@ -67,8 +74,10 @@ func (in *interaction) Ask(ctx context.Context, question string, options []strin
 	}
 
 	ch := make(chan string, 1)
+	ready := make(chan struct{})
 	in.mu.Lock()
 	in.waiting = ch
+	in.askSeq, in.askReady = 0, ready
 	in.options = options
 	in.mu.Unlock()
 	// Stop pointing at this channel when we leave, whatever the outcome.
@@ -81,7 +90,7 @@ func (in *interaction) Ask(ctx context.Context, question string, options []strin
 		in.mu.Unlock()
 	}()
 
-	in.emitter.Emit(event.QuestionAsked, askData(question, options, false))
+	in.markAsked(in.emitter.Emit(event.QuestionAsked, askData(question, options, false)), ready, ch, nil)
 	select {
 	case ans := <-ch:
 		in.emitter.Emit(event.QuestionAnswered, map[string]any{"answer": ans})
@@ -112,9 +121,11 @@ func (in *interaction) AskMany(ctx context.Context, questions []orchestrator.Que
 	}
 
 	ch := make(chan []string, 1)
+	ready := make(chan struct{})
 	in.mu.Lock()
 	in.batchWaiting = ch
 	in.batchQuestions = questions
+	in.askSeq, in.askReady = 0, ready
 	in.mu.Unlock()
 	defer func() {
 		in.mu.Lock()
@@ -125,7 +136,7 @@ func (in *interaction) AskMany(ctx context.Context, questions []orchestrator.Que
 		in.mu.Unlock()
 	}()
 
-	in.emitter.Emit(event.QuestionAsked, askManyData(questions, false))
+	in.markAsked(in.emitter.Emit(event.QuestionAsked, askManyData(questions, false)), ready, nil, ch)
 	select {
 	case answers := <-ch:
 		in.emitter.Emit(event.QuestionAnswered, map[string]any{"answers": answers})
@@ -141,12 +152,13 @@ func (in *interaction) AskMany(ctx context.Context, questions []orchestrator.Que
 // installed synchronously so answers are accepted immediately; the returned
 // wait blocks for the answer and records question_answered exactly like
 // Ask/AskMany. A single question returns a one-element slice.
-func (in *interaction) restore(questions []orchestrator.Question, batch bool) func(context.Context) ([]string, error) {
+func (in *interaction) restore(questions []orchestrator.Question, batch bool, askSeq int64) func(context.Context) ([]string, error) {
 	if batch {
 		ch := make(chan []string, 1)
 		in.mu.Lock()
 		in.batchWaiting = ch
 		in.batchQuestions = questions
+		in.askSeq, in.askReady = askSeq, nil
 		in.mu.Unlock()
 		return func(ctx context.Context) ([]string, error) {
 			defer func() {
@@ -169,6 +181,7 @@ func (in *interaction) restore(questions []orchestrator.Question, batch bool) fu
 	ch := make(chan string, 1)
 	in.mu.Lock()
 	in.waiting = ch
+	in.askSeq, in.askReady = askSeq, nil
 	if len(questions) > 0 {
 		in.options = questions[0].Options
 	}
@@ -205,8 +218,10 @@ func (in *interaction) Confirm(ctx context.Context, question string) (bool, erro
 	opts := []string{yes, no}
 
 	ch := make(chan string, 1)
+	ready := make(chan struct{})
 	in.mu.Lock()
 	in.waiting = ch
+	in.askSeq, in.askReady = 0, ready
 	in.options = opts
 	in.mu.Unlock()
 	defer func() {
@@ -218,7 +233,7 @@ func (in *interaction) Confirm(ctx context.Context, question string) (bool, erro
 		in.mu.Unlock()
 	}()
 
-	in.emitter.Emit(event.QuestionAsked, askData(question, opts, false))
+	in.markAsked(in.emitter.Emit(event.QuestionAsked, askData(question, opts, false)), ready, ch, nil)
 	select {
 	case ans := <-ch:
 		ok := isAffirmative(ans)
@@ -357,6 +372,67 @@ func (in *interaction) AnswerOption(idx int, text string) bool {
 	}
 	ch <- text
 	return true
+}
+
+// markAsked records the question_asked seq of the gate it belongs to, if that
+// gate is still the pending one.
+func (in *interaction) markAsked(ev event.Event, ready chan struct{}, single chan string, batch chan []string) {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	if single != nil && in.waiting == single || batch != nil && in.batchWaiting == batch {
+		in.askSeq = int64(ev.Seq)
+	}
+	close(ready)
+}
+
+// askReadyWait bounds how long a guarded answer waits for the gate's
+// question_asked seq, which is set right after the event is recorded.
+const askReadyWait = 2 * time.Second
+
+// AnswerOptionAt is AnswerOption for a client answering from a copy of the
+// question that may be stale: it answers only while the pending gate is the
+// ask recorded at askSeq (a single question, or a one-question batch), checked
+// and claimed under one lock. matched is false when another gate is pending;
+// answered is false when nothing was answered.
+func (in *interaction) AnswerOptionAt(askSeq int64, idx int, text string) (answered, matched bool) {
+	in.mu.Lock()
+	// The client may have read the question_asked event in the moment
+	// between its recording and markAsked: wait for the seq rather than
+	// refuse a correct answer.
+	if (in.waiting != nil || in.batchWaiting != nil) && in.askSeq == 0 && in.askReady != nil {
+		ready := in.askReady
+		in.mu.Unlock()
+		select {
+		case <-ready:
+		case <-time.After(askReadyWait):
+		}
+		in.mu.Lock()
+	}
+	if in.waiting == nil && in.batchWaiting == nil {
+		in.mu.Unlock()
+		return false, true
+	}
+	if askSeq <= 0 || in.askSeq != askSeq {
+		in.mu.Unlock()
+		return false, false
+	}
+	if ch := in.waiting; ch != nil {
+		opts := in.options
+		in.waiting = nil
+		in.options = nil
+		in.mu.Unlock()
+		if idx >= 0 && idx < len(opts) {
+			text = opts[idx]
+		}
+		ch <- text
+		return true, true
+	}
+	if len(in.batchQuestions) != 1 {
+		in.mu.Unlock()
+		return false, false
+	}
+	// in.mu is released by answerBatchFirstLocked.
+	return in.answerBatchFirstLocked(idx, text), true
 }
 
 // AnswerAll delivers a batch of user answers to the pending batch question,

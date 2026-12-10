@@ -2041,6 +2041,12 @@ the log ends while the coordinator waits on one, reopen restores that exact ques
 (marking `session_reopened` with `question_restored`) instead of handing the model a placeholder
 result, and the answer is recorded as usual before the model continues. Answering such a persisted
 question reopens the session; answer RPCs never resume a transcript with no restorable question.
+Each ask is named by the seq of its `question_asked` event, which session view state reports as
+`pending_question_seq` and a restored gate keeps. `AnswerQuestion` with `expected_question_seq`
+answers only while the pending gate is that ask, a single question or a one-question batch,
+checked and claimed together; otherwise it fails with FailedPrecondition and answers nothing, even
+for a later ask worded the same. Clients answering from a copy that may be stale (the iOS "Needs
+you" queue) set it, and offer such answers only when the daemon reports the seq.
 
 `ForkSession(project, session, at_seq)` branches a session at one of its user turns (a
 `user_input` seq). It writes a new persisted session in the same workspace whose log is a copy of
@@ -2137,9 +2143,11 @@ clamped to the daemon's clock, and compare at full precision, so a Done from a s
 later reply listed. Done also advances the read mark to that stamp. The response returns the
 previous mark, and `restore` sets it back exactly, removing it when empty, which is how clients
 undo. A history request with `pin_to_revisit` also pins to-revisit rows beyond the first bounded
-page, as it does live and flagged ones; other requests (the iOS client, `ListHomeSessions`) keep
-their pins unchanged, and the web client leaves rows listed only for To revisit out of its badge
-counts and notifications.
+page, as it does live and flagged ones, and a `ListHomeSessions` request with `pin_needs_you` pins
+both to-revisit rows and rows waiting on a question, live or restorable; other requests keep their
+pins unchanged. The web client leaves rows listed only for To revisit out of its badge counts and
+notifications, and the iOS client keeps pins that are neither live nor flagged out of its session
+lists and badges, showing them only in its "Needs you" queue.
 
 Quick replies are canned messages that clients send in one gesture from an idle session.
 `GetQuickReplies` returns a daemon-wide list and then the project's own extras. The daemon-wide

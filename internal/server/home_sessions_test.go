@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 	"github.com/whyrusleeping/ycc/internal/config"
@@ -158,5 +159,65 @@ func TestListHomeSessionsWithoutProjects(t *testing.T) {
 	resp, err := srv.ListHomeSessions(context.Background(), connect.NewRequest(&v1.ListHomeSessionsRequest{}))
 	if err != nil || len(resp.Msg.Projects) != 0 || len(resp.Msg.Pages) != 0 {
 		t.Fatalf("empty home: %+v %v", resp, err)
+	}
+}
+
+// With pin_needs_you, a to-revisit chat and a stopped watch run's question
+// beyond the first page are pinned; without, only live and flagged rows are.
+func TestListHomeSessionsPinsNeedsYouOnRequest(t *testing.T) {
+	ws := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(ws, ".ycc"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	baseline := time.Now().UTC().Add(-time.Hour).Format(time.RFC3339Nano)
+	if err := os.WriteFile(filepath.Join(ws, ".ycc", "session-done-marks.json"),
+		[]byte(`{"baseline_at":"`+baseline+`","sessions":{}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	record := func(id string, events func(lg *event.Log)) {
+		lg, err := event.OpenLog(filepath.Join(ws, ".ycc", "sessions", id, "events.jsonl"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		events(lg)
+		if err := lg.Close(); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	record("s_revisit", func(lg *event.Log) {
+		lg.Record("", event.SessionStarted, map[string]any{"mode": "chat", "origin": session.OriginUser})
+		lg.Record("user", event.UserInput, map[string]any{"text": "look into it", "opening": true})
+		lg.Record("coordinator", event.SessionIdle, map[string]any{"report": "Found it"})
+	})
+	record("s_watch_ask", func(lg *event.Log) {
+		lg.Record("", event.SessionStarted, map[string]any{"mode": "chat", "origin": session.OriginWatch})
+		lg.Record("coordinator", event.ToolCall, map[string]any{"name": "ask_user", "id": "ask-1"})
+		lg.Record("coordinator", event.QuestionAsked, map[string]any{"question": "Proceed?", "options": []string{"Yes", "No"}})
+	})
+	writeHistoryLogs(t, ws, "s_newer")
+	mgr := session.NewManager(config.NewRegistry(nil), ws)
+	defer mgr.ReclaimAll()
+	srv := New(mgr)
+	for _, pin := range []bool{false, true} {
+		resp, err := srv.ListHomeSessions(context.Background(), connect.NewRequest(&v1.ListHomeSessionsRequest{Limit: 1, PinNeedsYou: pin}))
+		if err != nil || len(resp.Msg.Pages) != 1 {
+			t.Fatalf("home: %+v %v", resp, err)
+		}
+		page := resp.Msg.Pages[0]
+		if len(page.Sessions) != 1 || page.Sessions[0].SessionId != "s_newer" {
+			t.Fatalf("pin=%v first page %+v", pin, page.Sessions)
+		}
+		var ids []string
+		for _, row := range page.Pinned {
+			ids = append(ids, row.SessionId)
+			if row.SessionId == "s_revisit" && !row.ToRevisit || row.SessionId == "s_watch_ask" && (!row.WaitingInput || row.Live) {
+				t.Fatalf("pinned row %+v", row)
+			}
+		}
+		slices.Sort(ids)
+		if want := []string{"s_revisit", "s_watch_ask"}; pin != slices.Equal(ids, want) || !pin && len(ids) != 0 {
+			t.Fatalf("pin=%v pinned %v", pin, ids)
+		}
 	}
 }

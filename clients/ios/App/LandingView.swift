@@ -101,6 +101,15 @@ struct LandingView: View {
     /// The subscription allowance at a glance (drawer header meter, home
     /// warning pill); created with the list model for the same connection.
     @State private var allowance: SubscriptionAllowanceMeterModel?
+    /// The "Needs you" queue's gates, one-tap answers and Done.
+    @State private var needsYou: NeedsYouModel?
+    /// The latest Done, while its Undo bar shows.
+    @State private var doneReceipt: NeedsYouDoneReceipt?
+    /// Open on "Needs you" once a load that succeeds after this moment
+    /// completes, when the queue holds anything (phone layout in portrait):
+    /// set at launch and on returning after a while away; nil once decided.
+    @State private var needsYouDefaultAfter: Date? = .distantPast
+    @State private var backgroundedAt: Date?
     // Split into shell → presentations → observers because a single modifier
     // chain of this length makes the type checker give up ("unable to
     // type-check this expression in reasonable time").
@@ -385,7 +394,52 @@ struct LandingView: View {
     /// The lifecycle and change observers hung off the shell. Two groups: as
     /// one modifier chain the type checker no longer finishes in time.
     private func observers(_ content: some View) -> some View {
-        modelObservers(lifecycleObservers(content))
+        needsYouObservers(modelObservers(lifecycleObservers(content)))
+    }
+
+    /// The "Needs you" queue: its gates, its default, its Undo bar.
+    private func needsYouObservers(_ content: some View) -> some View {
+        content
+        // Read each asking row's gate while the queue shows, again whenever
+        // the row changes (a new question, or the same one after activity).
+        .onChange(of: needsYouQuestionRows.map { $0.session.sessionID + "|" + $0.session.lastActivity },
+                  initial: true) { _, _ in
+            let rows = needsYouQuestionRows
+            guard !rows.isEmpty else { return }
+            needsYou?.load(rows)
+        }
+        .onChange(of: needsYou?.unauthorized ?? false) { _, isUnauthorized in
+            if isUnauthorized { app.handleUnauthorized() }
+        }
+        // Each successful load stamps lastUpdated (also when its
+        // supplemental requests finish after the loading flag clears).
+        .onChange(of: model?.lastUpdated) { _, _ in applyNeedsYouDefault() }
+        .onChange(of: scenePhase) { _, phase in
+            switch phase {
+            case .background:
+                backgroundedAt = Date()
+            case .active:
+                // Back after ten minutes or more: a fresh check-in, which
+                // opens on what needs the user once the list reloads.
+                if let away = backgroundedAt, Date().timeIntervalSince(away) >= 600 {
+                    needsYouDefaultAfter = Date()
+                }
+                backgroundedAt = nil
+            default:
+                break
+            }
+        }
+        // The Undo bar stays a few seconds, and goes with the queue.
+        .task(id: doneReceipt) {
+            guard doneReceipt != nil else { return }
+            try? await Task.sleep(nanoseconds: 8_000_000_000)
+            guard !Task.isCancelled else { return }
+            withAnimation(.snappy) { doneReceipt = nil }
+        }
+        .onChange(of: model?.showsNeedsYou ?? false) { _, shows in
+            if !shows { doneReceipt = nil }
+            needsYou?.clearError()
+        }
     }
 
     /// Load, polling, scene and navigation triggers.
@@ -752,17 +806,28 @@ struct LandingView: View {
                 ProgressView()
             }
         }
+        // A Done's Undo, over the queue (or its empty state) for a few seconds.
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if let receipt = doneReceipt, model?.showsNeedsYou == true {
+                NeedsYouUndoBar(title: receipt.title) { undoDone(receipt) }
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
         .topBar {
             VStack(spacing: 0) {
                 if let model, model.showsProjectFilter {
                     ScopeChipBar(model: model, onTogglePin: { project in
                         Analytics.action(model.isPinned(project) ? "scope.unpin" : "scope.pin", via: .contextMenu)
                         withAnimation(.snappy) { model.togglePin(project) }
+                    }, onSelectNeedsYou: {
+                        guard !model.showsNeedsYou else { return }
+                        Analytics.action("scope.needs_you", attrs: ["from": "chip"])
+                        model.selectNeedsYou()
                     }) { project, position in
                         // Tapping the selected chip again flips its scope
                         // between latest and live; another chip switches scope
                         // (landing on latest).
-                        if project == model.selectedProject {
+                        if project == model.selectedProject && !model.showsNeedsYou {
                             Analytics.action("scope.toggle_live",
                                 attrs: ["from": "chip", "to": model.showsLiveOnly ? "latest" : "live"])
                             model.showsLiveOnly.toggle()
@@ -1141,7 +1206,7 @@ struct LandingView: View {
         }
         for position in 0..<9 {
             actions.append(KeyAction(
-                "nav.scope_\(position + 1)", "Scope: Recent, then projects (again: live)", group: "Navigate",
+                "nav.scope_\(position + 1)", "Scope: Needs you, Recent, then projects (again: live)", group: "Navigate",
                 .key(String(position + 1), .command),
                 listLabel: "⌘1…⌘9", hidden: position > 0, inSwitcher: false
             ) { selectScopeFromKeyboard(position) })
@@ -1463,17 +1528,24 @@ struct LandingView: View {
         }
     }
 
-    /// ⌘1…⌘9: the scope chip at that position; the selected one again
-    /// toggles its live view, like a second tap.
+    /// ⌘1…⌘9: the scope chip at that position (⌘1 Needs you, ⌘2 Recent);
+    /// the selected one again toggles its live view, like a second tap.
     private func selectScopeFromKeyboard(_ position: Int) {
         guard let model, model.showsProjectFilter else { return }
         let projects = model.scopeChipProjects
-        guard position <= projects.count else { return }
-        let scope = position == 0 ? nil : projects[position - 1].name
-        if scope == model.selectedProject {
-            model.showsLiveOnly.toggle()
+        guard position <= projects.count + 1 else { return }
+        if position == 0 {
+            if !model.showsNeedsYou {
+                Analytics.action("scope.needs_you", via: .keyboard, attrs: ["from": "keyboard"])
+                model.selectNeedsYou()
+            }
         } else {
-            model.selectedProject = scope
+            let scope = position == 1 ? nil : projects[position - 2].name
+            if scope == model.selectedProject && !model.showsNeedsYou {
+                model.showsLiveOnly.toggle()
+            } else {
+                model.selectedProject = scope
+            }
         }
         revealList()
         listCursor = nil
@@ -1626,6 +1698,22 @@ struct LandingView: View {
                     systemImage: "exclamationmark.triangle",
                     description: Text(errorMessage))
             }
+        } else if model.sessions.isEmpty && model.showsNeedsYou {
+            refreshableUnavailable(model) {
+                ContentUnavailableView {
+                    Label("Nothing needs you", systemImage: "tray")
+                } description: {
+                    // A failed Undo of the last row's Done says so here.
+                    Text(needsYou?.errorMessage ?? model.partialWarning
+                        ?? "No session is asking a question, and no finished conversation is left to revisit.")
+                } actions: {
+                    Button("Recent sessions") {
+                        Analytics.action("scope.select", attrs: ["from": "needs_you_empty", "pos": "0"])
+                        model.selectedProject = nil
+                    }
+                    .buttonStyle(.accent)
+                }
+            }
         } else if model.sessions.isEmpty {
             refreshableUnavailable(model) {
                 ContentUnavailableView {
@@ -1743,6 +1831,7 @@ struct LandingView: View {
 
     /// The scope's name, marked while its live view shows.
     private static func title(_ model: SessionListModel) -> String {
+        if model.showsNeedsYou { return "Needs you" }
         let scope = model.selectedProject ?? "Recent"
         guard model.showsLiveOnly else { return scope }
         return model.selectedProject.map { "\($0) · live" } ?? "Live"
@@ -1841,6 +1930,11 @@ struct LandingView: View {
                     .foregroundStyle(Theme.attention)
                     .accessibilityLabel("Partial results. \(warning)")
             }
+            if model.showsNeedsYou, let error = needsYou?.errorMessage {
+                Label(error, systemImage: "exclamationmark.triangle.fill")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.attention)
+            }
             // The daemon was unreachable: keep the rows, say so quietly.
             if let reason = model.staleReason {
                 Label(SessionListModel.staleNote(lastUpdated: model.lastUpdated),
@@ -1853,8 +1947,9 @@ struct LandingView: View {
                 sessionSection(section, model: model)
             }
             // The live view is complete from the first page (the daemon pins
-            // every live row), so older pages hold nothing for it.
-            if model.hasMoreHistory && !model.showsLiveOnly {
+            // every live row), so older pages hold nothing for it; the queue
+            // lists what the loaded pages hold.
+            if model.hasMoreHistory && !model.showsLiveOnly && !model.showsNeedsYou {
                 Button {
                     Task { await model.loadMoreHistory() }
                 } label: {
@@ -1907,6 +2002,9 @@ struct LandingView: View {
                     } else if section.kind == .followUp {
                         Image(systemName: "flag.fill")
                             .foregroundStyle(Theme.attention)
+                    } else if section.kind == .toRevisit {
+                        Image(systemName: "arrowshape.turn.up.left.fill")
+                            .foregroundStyle(Color.accentColor)
                     }
                 }
                 .textCase(nil)
@@ -1916,6 +2014,112 @@ struct LandingView: View {
 
     @ViewBuilder
     private func sessionRow(
+        _ session: Ycc_V1_SessionSummary, in section: SessionSection, model: SessionListModel
+    ) -> some View {
+        if model.showsNeedsYou, let needsYou {
+            needsYouRow(session, in: section, model: model, needsYou: needsYou)
+        } else {
+            listRow(session, in: section, model: model)
+        }
+    }
+
+    /// A "Needs you" queue row: a question to answer (in one tap when it
+    /// offers options) or a reply to revisit, with Done.
+    @ViewBuilder
+    private func needsYouRow(
+        _ session: Ycc_V1_SessionSummary, in section: SessionSection,
+        model: SessionListModel, needsYou: NeedsYouModel
+    ) -> some View {
+        let destination = sessionDestination(session, model: model)
+        let open = {
+            Analytics.action("needs_you.open", attrs: ["kind": section.kind.rawValue])
+            openFromList(destination)
+        }
+        if section.kind == .toRevisit {
+            NeedsYouRevisitRow(
+                session: session, project: model.displayProject(for: session),
+                isUpdating: needsYou.doneUpdatingIDs.contains(session.sessionID),
+                isUnread: model.isUnread(session),
+                isCursor: isListCursor(session.sessionID),
+                open: open,
+                done: { markDone(session, model: model, needsYou: needsYou, via: .tap) })
+            .swipeActions(edge: .trailing) {
+                Button {
+                    markDone(session, model: model, needsYou: needsYou, via: .swipe)
+                } label: {
+                    Label("Done", systemImage: "checkmark")
+                }
+                .tint(Color.accentColor)
+            }
+        } else {
+            let state = needsYou.question(for: session)
+            NeedsYouQuestionRow(
+                session: session, project: model.displayProject(for: session),
+                state: state,
+                isCurrent: needsYou.isCurrent(session),
+                isAnswering: needsYou.answeringIDs.contains(session.sessionID),
+                isUnread: model.isUnread(session),
+                isCursor: isListCursor(session.sessionID),
+                open: open,
+                answer: { index, _ in
+                    // The ask these buttons were drawn for, which the
+                    // daemon checks the answer against.
+                    guard case .loaded(let question) = state else { return }
+                    Analytics.action("needs_you.answer", attrs: ["option": String(index + 1)])
+                    Task {
+                        await needsYou.answer(session, project: model.project(for: session),
+                                              askSeq: question.askSeq, optionIndex: index, list: model)
+                    }
+                })
+        }
+    }
+
+    private func markDone(
+        _ session: Ycc_V1_SessionSummary, model: SessionListModel,
+        needsYou: NeedsYouModel, via: UsageAnalytics.Via
+    ) {
+        Analytics.action("needs_you.done", via: via)
+        Task {
+            if let receipt = await needsYou.markDone(session, list: model) {
+                withAnimation(.snappy) { doneReceipt = receipt }
+            }
+        }
+    }
+
+    private func undoDone(_ receipt: NeedsYouDoneReceipt) {
+        guard let model, let needsYou else { return }
+        Analytics.action("needs_you.undo_done")
+        withAnimation(.snappy) { doneReceipt = nil }
+        Task { await needsYou.undoDone(receipt, list: model) }
+    }
+
+    /// The asking rows whose gates the queue reads, keyed by row version.
+    private var needsYouQuestionRows: [(session: Ycc_V1_SessionSummary, project: String)] {
+        guard let model, model.showsNeedsYou, homeListVisible else { return [] }
+        return model.needsYouQueue.filter { $0.kind == .needsAnswer }
+            .flatMap(\.sessions)
+            .map { ($0, model.project(for: $0)) }
+    }
+
+    /// Open on "Needs you" when a load finishes after launch or a return
+    /// from a while away, if the phone-layout home list in portrait shows
+    /// and the queue holds anything. Only once per such moment: a question
+    /// arriving later never pulls the user off the scope they chose.
+    private func applyNeedsYouDefault() {
+        // Only a load that succeeded since then decides; the model's idle
+        // state before its first load, or a failed reload, does not.
+        guard let after = needsYouDefaultAfter, let model,
+              let updated = model.lastUpdated, updated > after else { return }
+        needsYouDefaultAfter = nil
+        guard !twoPane, isPortrait, router.path.isEmpty, !drawerOpen, !model.showsNeedsYou else { return }
+        let counts = model.needsYouCounts
+        guard counts.questions + counts.toRevisit > 0 else { return }
+        Analytics.action("scope.needs_you", attrs: ["from": "default"])
+        model.selectNeedsYou()
+    }
+
+    @ViewBuilder
+    private func listRow(
         _ session: Ycc_V1_SessionSummary, in section: SessionSection, model: SessionListModel
     ) -> some View {
         let destination = HomeDestination.session(
@@ -2044,6 +2248,7 @@ struct LandingView: View {
             allowance = SubscriptionAllowanceMeterModel(source: client, cache: app.dataCache)
             presetActions = PresetActionsModel(source: client, cache: app.dataCache)
             search = SessionSearchModel(source: client)
+            needsYou = NeedsYouModel(source: client)
         }
         // Health and the preset actions are supplementary: never hold the
         // session list up for them.

@@ -92,8 +92,16 @@ private struct ScopedRows {
     let project: String?
     let followUpOnly: Bool
     let liveOnly: Bool
+    let needsYou: Bool
     let followUpCount: Int
     let sessions: [Ycc_V1_SessionSummary]
+    let sections: [SessionSection]
+}
+
+/// The "Needs you" queue derived from the loaded pages, cached until they
+/// change: the scope chip reads its count on every render.
+private struct NeedsYouRows {
+    let revision: Int
     let sections: [SessionSection]
 }
 
@@ -175,6 +183,9 @@ public struct SessionSection: Identifiable, Sendable {
         case needsAnswer
         /// Sessions the user flagged for follow-up, pinned below needs-answer.
         case followUp
+        /// The "Needs you" queue's finished conversations the user has not
+        /// settled yet (`to_revisit`), oldest reply first.
+        case toRevisit
         /// Everything else, most-recent-first.
         case all
     }
@@ -212,8 +223,22 @@ public final class SessionListModel {
     /// locally, without a network round-trip.
     public var selectedProject: String? {
         // The live view belongs to one visit of a scope: a scope change
-        // (chip, drawer, deep link) lands on its latest view.
-        didSet { if selectedProject != oldValue { showsLiveOnly = false } }
+        // (chip, drawer, deep link) lands on its latest view. Any pick of a
+        // scope, Recent included, leaves the "Needs you" queue.
+        didSet {
+            if selectedProject != oldValue { showsLiveOnly = false }
+            showsNeedsYou = false
+        }
+    }
+    /// The cross-project "Needs you" queue shows in place of a scope's list
+    /// (``needsYouSections(from:)``). Picking any scope clears it.
+    public private(set) var showsNeedsYou = false
+    /// Show the "Needs you" queue: the unscoped feed's routing and toolbar
+    /// (New chat asks or guesses a project), with the queue as its rows.
+    public func selectNeedsYou() {
+        selectedProject = nil
+        showsLiveOnly = false
+        showsNeedsYou = true
     }
     /// Filter the loaded rows in the current scope, without fetching all history.
     public var showsFollowUpOnly = false
@@ -323,17 +348,26 @@ public final class SessionListModel {
         let project = selectedProject
         let followUpOnly = showsFollowUpOnly
         let liveOnly = showsLiveOnly
+        let needsYou = showsNeedsYou
         if let cached = scopedCache, cached.revision == revision, cached.project == project,
-           cached.followUpOnly == followUpOnly, cached.liveOnly == liveOnly {
+           cached.followUpOnly == followUpOnly, cached.liveOnly == liveOnly, cached.needsYou == needsYou {
             return cached
         }
         var rows: [Ycc_V1_SessionSummary]
         let sections: [SessionSection]
+        if needsYou {
+            sections = needsYouQueue
+            let value = ScopedRows(revision: revision, project: project,
+                followUpOnly: followUpOnly, liveOnly: liveOnly, needsYou: true,
+                followUpCount: 0, sessions: sections.flatMap(\.sessions), sections: sections)
+            scopedCache = value
+            return value
+        }
         if let project {
             if let load = historyLoads[project] {
                 var scoped = load.sessions
                 let seen = Set(scoped.map(\.sessionID))
-                scoped.append(contentsOf: load.pinned.filter { !seen.contains($0.sessionID) })
+                scoped.append(contentsOf: load.pinned.filter { Self.isListedPin($0) && !seen.contains($0.sessionID) })
                 rows = Self.sortedByRecency(scoped)
             } else {
                 rows = []
@@ -362,7 +396,7 @@ public final class SessionListModel {
                     pinsFollowUp: !followUpOnly, remainderTitle: "All sessions")
         }
         let value = ScopedRows(revision: revision, project: project,
-            followUpOnly: followUpOnly, liveOnly: liveOnly, followUpCount: followUpCount,
+            followUpOnly: followUpOnly, liveOnly: liveOnly, needsYou: false, followUpCount: followUpCount,
             sessions: rows, sections: sections)
         scopedCache = value
         return value
@@ -484,6 +518,14 @@ public final class SessionListModel {
         session.origin != "watch" || session.waitingInput || session.followUp || session.humanParticipated
     }
 
+    /// Whether a pinned row (one the daemon added beyond the first page)
+    /// belongs in the session lists: live or flagged, as the daemon pins for
+    /// every client. Rows pinned only for being to revisit or for a stopped
+    /// session's question serve the "Needs you" queue alone.
+    public nonisolated static func isListedPin(_ session: Ycc_V1_SessionSummary) -> Bool {
+        session.live || session.followUp
+    }
+
     /// Whether a row belongs in the live view: a live session blocked on a
     /// question or with work in flight (running, paused, or idle while its
     /// own background jobs will resume it), whatever its origin.
@@ -536,6 +578,114 @@ public final class SessionListModel {
         let asking = listed.filter { $0.live && $0.waitingInput }
         let unread = listed.filter { !($0.live && $0.waitingInput) && isUnread($0) }
         return asking + unread
+    }
+
+    // MARK: - Needs you
+
+    @ObservationIgnored private var needsYouCache: NeedsYouRows?
+
+    private var needsYouRows: NeedsYouRows {
+        let revision = dataRevision
+        if let cached = needsYouCache, cached.revision == revision { return cached }
+        // Every loaded row of every project, not only the aggregate feed: an
+        // old reply to revisit that another project's paging frontier holds
+        // back from Recent still waits on the user.
+        var seen = Set<String>()
+        var rows: [Ycc_V1_SessionSummary] = []
+        for project in loadedProjects {
+            guard let load = historyLoads[project] else { continue }
+            for session in load.sessions + load.pinned where seen.insert(session.sessionID).inserted {
+                rows.append(session)
+            }
+        }
+        let settled = settledReplies
+        if !settled.isEmpty {
+            // A Done the daemon has not reported back yet (or a reload that
+            // raced it) still settles that exact reply, never a newer one.
+            for i in rows.indices where rows[i].toRevisit
+                && settled[rows[i].sessionID]?.turnEndedAt == rows[i].turnEndedAt {
+                rows[i].toRevisit = false
+            }
+        }
+        let value = NeedsYouRows(revision: revision, sections: Self.needsYouSections(from: rows))
+        needsYouCache = value
+        return value
+    }
+
+    /// The cross-project "Needs you" queue over every loaded page
+    /// (``needsYouSections(from:)``).
+    public var needsYouQueue: [SessionSection] { needsYouRows.sections }
+
+    /// How many questions and replies to revisit the queue holds, for its chip.
+    public var needsYouCounts: (questions: Int, toRevisit: Int) {
+        let sections = needsYouRows.sections
+        return (sections.first { $0.kind == .needsAnswer }?.sessions.count ?? 0,
+                sections.first { $0.kind == .toRevisit }?.sessions.count ?? 0)
+    }
+
+    /// Group rows into the "Needs you" queue: sessions asking a question
+    /// (watch runs included, and a stopped or restarted session's restorable
+    /// question, which answering reopens), newest first as in "Needs answer",
+    /// then the user's finished conversations still to revisit, oldest reply
+    /// first. A row appears once, in the first section it qualifies for.
+    public static func needsYouSections(from rows: [Ycc_V1_SessionSummary]) -> [SessionSection] {
+        let listed = rows.filter(isListed)
+        let asking = sortedByRecency(listed.filter(\.waitingInput))
+        let revisit = listed.filter { $0.toRevisit && !$0.waitingInput }
+            .map { row in (row: row, ended: parseTimestamp(row.turnEndedAt) ?? recencyDate(row) ?? .distantPast) }
+            .sorted { a, b in
+                if a.ended != b.ended { return a.ended < b.ended }
+                return a.row.sessionID < b.row.sessionID
+            }
+            .map(\.row)
+        var out: [SessionSection] = []
+        if !asking.isEmpty {
+            out.append(SessionSection(kind: .needsAnswer, title: "Needs answer", sessions: asking))
+        }
+        if !revisit.isEmpty {
+            out.append(SessionSection(kind: .toRevisit, title: "To revisit", sessions: revisit))
+        }
+        return out
+    }
+
+    /// Replies the user marked Done here, by session: the `turn_ended_at`
+    /// settled and, once the daemon confirmed the Done, the refresh
+    /// generation then. The queue leaves out that exact reply (a newer one
+    /// still shows) while the Done is in flight and until a refresh that
+    /// started after it succeeded; from then on the daemon's rows decide, so
+    /// a later Undo elsewhere lists the reply again.
+    private var settledReplies: [String: (turnEndedAt: String, project: String, confirmedAt: Int?)] = [:]
+
+    /// Take a reply off the queue at once, as a Done does.
+    public func settleReply(sessionID: String, turnEndedAt: String, project: String) {
+        settledReplies[sessionID] = (turnEndedAt, project, nil)
+        dataRevision &+= 1
+    }
+
+    /// The daemon recorded the Done: the next refresh that starts retires
+    /// the local copy.
+    public func confirmSettledReply(sessionID: String) {
+        guard settledReplies[sessionID] != nil else { return }
+        settledReplies[sessionID]?.confirmedAt = refreshGeneration
+    }
+
+    /// Put a settled reply back, as a failed Done or an Undo does.
+    public func unsettleReply(sessionID: String) {
+        guard settledReplies.removeValue(forKey: sessionID) != nil else { return }
+        dataRevision &+= 1
+    }
+
+    /// Drop the settled replies a successful refresh that started at
+    /// `generation` already reflects: those confirmed before it whose
+    /// project's page it loaded (a project that failed keeps its old rows).
+    private func retireSettledReplies(before generation: Int) {
+        let retired = settledReplies.filter { entry in
+            (entry.value.confirmedAt ?? .max) < generation
+                && historyLoads[entry.value.project].map { $0.hasHistory && $0.error == nil } == true
+        }.keys
+        guard !retired.isEmpty else { return }
+        for id in retired { settledReplies.removeValue(forKey: id) }
+        dataRevision &+= 1
     }
 
     /// Clear the unread flag on a single row without opening it.
@@ -725,6 +875,31 @@ public final class SessionListModel {
         }
     }
 
+    /// Locally clear one answered question: only rows (in the feed or any
+    /// loaded page, queue-only pins included) still at the version the
+    /// answer was given from, so a newer question loaded meanwhile stays.
+    public func markAnswered(sessionID: String, atLastActivity lastActivity: String) {
+        func clear(_ row: inout Ycc_V1_SessionSummary) -> Bool {
+            guard row.sessionID == sessionID, row.lastActivity == lastActivity, row.waitingInput else { return false }
+            row.waitingInput = false
+            row.humanParticipated = true
+            return true
+        }
+        var changed = false
+        for i in allSessions.indices where clear(&allSessions[i]) { changed = true }
+        for project in Array(historyLoads.keys) {
+            guard var load = historyLoads[project] else { continue }
+            var touched = false
+            for i in load.sessions.indices where clear(&load.sessions[i]) { touched = true }
+            for i in load.pinned.indices where clear(&load.pinned[i]) { touched = true }
+            if touched {
+                historyLoads[project] = load
+                changed = true
+            }
+        }
+        if changed { dataRevision &+= 1 }
+    }
+
     /// Find a loaded row even when the current filter or aggregate frontier hides it.
     public func session(sessionID: String) -> Ycc_V1_SessionSummary? {
         allSessions.first { $0.sessionID == sessionID }
@@ -853,6 +1028,7 @@ public final class SessionListModel {
     }
 
     private func performRefresh() async {
+        let generation = refreshGeneration
         let loadSpan = LatencyDiagnostics.shared.begin("home.load")
         isLoading = true
         defer {
@@ -867,6 +1043,7 @@ public final class SessionListModel {
             succeeded = await refreshHistories(cachedProjects: projects)
         }
         if succeeded {
+            retireSettledReplies(before: generation)
             lastSuccessfulRefresh = clock()
             lastUpdated = Date()
             staleReason = nil
@@ -1232,7 +1409,8 @@ public final class SessionListModel {
                     routes[session.sessionID] = load.project
                 }
             }
-            for session in load.pinned where seenSessionIDs.insert(session.sessionID).inserted {
+            for session in load.pinned where Self.isListedPin(session)
+                && seenSessionIDs.insert(session.sessionID).inserted {
                 merged.append(session)
                 routes[session.sessionID] = load.project
             }
@@ -1529,7 +1707,7 @@ public final class SessionListModel {
     /// (sorting, frontier checks, unread comparisons against read marks), and
     /// ISO-8601 parsing dominates those paths. The cache is bounded and
     /// thread-safe.
-    static func parseTimestamp(_ value: String) -> Date? {
+    public static func parseTimestamp(_ value: String) -> Date? {
         if value.isEmpty { return nil }
         return timestampCache.value(for: value) { text in
             isoWithFraction.date(from: text) ?? isoPlain.date(from: text)

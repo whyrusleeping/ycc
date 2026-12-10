@@ -340,6 +340,14 @@ message AnswerQuestionRequest {
   // option_index selects a suggested option from the question's options list
   // (0-based) when >= 0; otherwise text is taken as a free-text answer.
   int32 option_index = 3;
+  // expected_question_seq, when set, answers only while the pending gate is
+  // the ask recorded at this question_asked seq
+  // (SessionViewState.pending_question_seq), a single question or a
+  // one-question batch, live or restored on reopen; otherwise FailedPrecondition
+  // and nothing is answered. A client answering from a copy that may be stale
+  // (the iOS "Needs you" queue) sets it, so an option index cannot land on a
+  // question asked since, however it is worded.
+  int64 expected_question_seq = 4;
 }
 message AnswerQuestionResponse {}
 
@@ -598,6 +606,9 @@ message SearchSessionsResponse {
 message ListHomeSessionsRequest {
   // First-page size per project; zero means 50. Capped at 500.
   int32 limit = 1;
+  // Each page also pins its rows beyond the first page that are to_revisit
+  // or waiting_input (live or restorable), for the iOS "Needs you" queue.
+  bool pin_needs_you = 2;
 }
 // One project's first bounded ListSessionHistory page.
 message ProjectSessionPage {
@@ -767,6 +778,10 @@ message SessionViewState {
   // Distinct backlog task ids the session focused (task_focus), first seen
   // first, as in SessionSummary.focus_tasks; at most 32.
   repeated string focus_tasks = 17;
+  // The seq of the question_asked event behind pending_row_id (0 when none),
+  // which AnswerQuestion.expected_question_seq names. Daemons before it
+  // leave it 0: clients then answer in the session instead.
+  int64 pending_question_seq = 18;
 }
 message GetSessionViewRequest {
   string project = 1;

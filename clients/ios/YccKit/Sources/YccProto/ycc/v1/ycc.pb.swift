@@ -1072,6 +1072,15 @@ public nonisolated struct Ycc_V1_AnswerQuestionRequest: Sendable {
   /// (0-based) when >= 0; otherwise text is taken as a free-text answer.
   public var optionIndex: Int32 = 0
 
+  /// expected_question_seq, when set, answers only while the pending gate is
+  /// the ask recorded at this question_asked seq
+  /// (SessionViewState.pending_question_seq), a single question or a
+  /// one-question batch, live or restored on reopen; otherwise FailedPrecondition
+  /// and nothing is answered. A client answering from a copy that may be stale
+  /// (the iOS "Needs you" queue) sets it, so an option index cannot land on a
+  /// question asked since, however it is worded.
+  public var expectedQuestionSeq: Int64 = 0
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -1793,6 +1802,10 @@ public nonisolated struct Ycc_V1_ListHomeSessionsRequest: Sendable {
   /// First-page size per project; zero means 50. Capped at 500.
   public var limit: Int32 = 0
 
+  /// Each page also pins its rows beyond the first page that are to_revisit
+  /// or waiting_input (live or restorable), for the iOS "Needs you" queue.
+  public var pinNeedsYou: Bool = false
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -2233,6 +2246,14 @@ public nonisolated struct Ycc_V1_SessionViewState: @unchecked Sendable {
   public var focusTasks: [String] {
     get {_storage._focusTasks}
     set {_uniqueStorage()._focusTasks = newValue}
+  }
+
+  /// The seq of the question_asked event behind pending_row_id (0 when none),
+  /// which AnswerQuestion.expected_question_seq names. Daemons before it
+  /// leave it 0: clients then answer in the session instead.
+  public var pendingQuestionSeq: Int64 {
+    get {_storage._pendingQuestionSeq}
+    set {_uniqueStorage()._pendingQuestionSeq = newValue}
   }
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -8995,7 +9016,7 @@ nonisolated extension Ycc_V1_SendInputResponse: SwiftProtobuf.Message, SwiftProt
 
 nonisolated extension Ycc_V1_AnswerQuestionRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AnswerQuestionRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}session_id\0\u{1}text\0\u{3}option_index\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}session_id\0\u{1}text\0\u{3}option_index\0\u{3}expected_question_seq\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -9006,6 +9027,7 @@ nonisolated extension Ycc_V1_AnswerQuestionRequest: SwiftProtobuf.Message, Swift
       case 1: try { try decoder.decodeSingularStringField(value: &self.sessionID) }()
       case 2: try { try decoder.decodeSingularStringField(value: &self.text) }()
       case 3: try { try decoder.decodeSingularInt32Field(value: &self.optionIndex) }()
+      case 4: try { try decoder.decodeSingularInt64Field(value: &self.expectedQuestionSeq) }()
       default: break
       }
     }
@@ -9021,6 +9043,9 @@ nonisolated extension Ycc_V1_AnswerQuestionRequest: SwiftProtobuf.Message, Swift
     if self.optionIndex != 0 {
       try visitor.visitSingularInt32Field(value: self.optionIndex, fieldNumber: 3)
     }
+    if self.expectedQuestionSeq != 0 {
+      try visitor.visitSingularInt64Field(value: self.expectedQuestionSeq, fieldNumber: 4)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -9028,6 +9053,7 @@ nonisolated extension Ycc_V1_AnswerQuestionRequest: SwiftProtobuf.Message, Swift
     if lhs.sessionID != rhs.sessionID {return false}
     if lhs.text != rhs.text {return false}
     if lhs.optionIndex != rhs.optionIndex {return false}
+    if lhs.expectedQuestionSeq != rhs.expectedQuestionSeq {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -10297,7 +10323,7 @@ nonisolated extension Ycc_V1_SearchSessionsResponse: SwiftProtobuf.Message, Swif
 
 nonisolated extension Ycc_V1_ListHomeSessionsRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ListHomeSessionsRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}limit\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}limit\0\u{3}pin_needs_you\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -10306,6 +10332,7 @@ nonisolated extension Ycc_V1_ListHomeSessionsRequest: SwiftProtobuf.Message, Swi
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularInt32Field(value: &self.limit) }()
+      case 2: try { try decoder.decodeSingularBoolField(value: &self.pinNeedsYou) }()
       default: break
       }
     }
@@ -10315,11 +10342,15 @@ nonisolated extension Ycc_V1_ListHomeSessionsRequest: SwiftProtobuf.Message, Swi
     if self.limit != 0 {
       try visitor.visitSingularInt32Field(value: self.limit, fieldNumber: 1)
     }
+    if self.pinNeedsYou != false {
+      try visitor.visitSingularBoolField(value: self.pinNeedsYou, fieldNumber: 2)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Ycc_V1_ListHomeSessionsRequest, rhs: Ycc_V1_ListHomeSessionsRequest) -> Bool {
     if lhs.limit != rhs.limit {return false}
+    if lhs.pinNeedsYou != rhs.pinNeedsYou {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -11007,7 +11038,7 @@ nonisolated extension Ycc_V1_SessionViewQuestion: SwiftProtobuf.Message, SwiftPr
 
 nonisolated extension Ycc_V1_SessionViewState: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".SessionViewState"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}indexed_through_seq\0\u{3}last_event_timestamp\0\u{1}phase\0\u{3}error_message\0\u{3}error_retryable\0\u{3}coordinator_model\0\u{3}context_tokens\0\u{3}has_context_tokens\0\u{3}rollover_available\0\u{3}pending_questions\0\u{3}pending_row_id\0\u{3}pending_questions_truncated\0\u{3}pause_requested\0\u{3}awaiting_jobs\0\u{3}index_generation\0\u{3}plan_only\0\u{3}focus_tasks\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}indexed_through_seq\0\u{3}last_event_timestamp\0\u{1}phase\0\u{3}error_message\0\u{3}error_retryable\0\u{3}coordinator_model\0\u{3}context_tokens\0\u{3}has_context_tokens\0\u{3}rollover_available\0\u{3}pending_questions\0\u{3}pending_row_id\0\u{3}pending_questions_truncated\0\u{3}pause_requested\0\u{3}awaiting_jobs\0\u{3}index_generation\0\u{3}plan_only\0\u{3}focus_tasks\0\u{3}pending_question_seq\0")
 
   fileprivate class _StorageClass {
     var _indexedThroughSeq: Int64 = 0
@@ -11027,6 +11058,7 @@ nonisolated extension Ycc_V1_SessionViewState: SwiftProtobuf.Message, SwiftProto
     var _indexGeneration: Int64 = 0
     var _planOnly: Bool = false
     var _focusTasks: [String] = []
+    var _pendingQuestionSeq: Int64 = 0
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -11054,6 +11086,7 @@ nonisolated extension Ycc_V1_SessionViewState: SwiftProtobuf.Message, SwiftProto
       _indexGeneration = source._indexGeneration
       _planOnly = source._planOnly
       _focusTasks = source._focusTasks
+      _pendingQuestionSeq = source._pendingQuestionSeq
     }
   }
 
@@ -11089,6 +11122,7 @@ nonisolated extension Ycc_V1_SessionViewState: SwiftProtobuf.Message, SwiftProto
         case 15: try { try decoder.decodeSingularInt64Field(value: &_storage._indexGeneration) }()
         case 16: try { try decoder.decodeSingularBoolField(value: &_storage._planOnly) }()
         case 17: try { try decoder.decodeRepeatedStringField(value: &_storage._focusTasks) }()
+        case 18: try { try decoder.decodeSingularInt64Field(value: &_storage._pendingQuestionSeq) }()
         default: break
         }
       }
@@ -11148,6 +11182,9 @@ nonisolated extension Ycc_V1_SessionViewState: SwiftProtobuf.Message, SwiftProto
       if !_storage._focusTasks.isEmpty {
         try visitor.visitRepeatedStringField(value: _storage._focusTasks, fieldNumber: 17)
       }
+      if _storage._pendingQuestionSeq != 0 {
+        try visitor.visitSingularInt64Field(value: _storage._pendingQuestionSeq, fieldNumber: 18)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -11174,6 +11211,7 @@ nonisolated extension Ycc_V1_SessionViewState: SwiftProtobuf.Message, SwiftProto
         if _storage._indexGeneration != rhs_storage._indexGeneration {return false}
         if _storage._planOnly != rhs_storage._planOnly {return false}
         if _storage._focusTasks != rhs_storage._focusTasks {return false}
+        if _storage._pendingQuestionSeq != rhs_storage._pendingQuestionSeq {return false}
         return true
       }
       if !storagesAreEqual {return false}

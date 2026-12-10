@@ -21,6 +21,7 @@ import (
 	"reflect"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -532,7 +533,7 @@ func applyEvent(ctx context.Context, tx *sql.Tx, sid string, st *State, ev event
 	case event.QuestionAsked:
 		st.Pending = nil
 		st.PendingRowID = ""
-		st.OpenQuestionRowID = fmt.Sprintf("seq-%d", ev.Seq)
+		st.OpenQuestionRowID = QuestionRowID(int64(ev.Seq))
 		if ev.Data["auto"] != true {
 			st.Pending = questions(ev.Data)
 			st.PendingRowID = st.OpenQuestionRowID
@@ -1212,4 +1213,16 @@ func stringSlice(v any) []string {
 		return out
 	}
 	return nil
+}
+
+// QuestionRowID is the presentation row id of the question asked at seq.
+func QuestionRowID(seq int64) string { return fmt.Sprintf("seq-%d", seq) }
+
+// QuestionSeq is the question_asked seq behind a QuestionRowID, or 0.
+func QuestionSeq(rowID string) int64 {
+	n, err := strconv.ParseInt(strings.TrimPrefix(rowID, "seq-"), 10, 64)
+	if err != nil || !strings.HasPrefix(rowID, "seq-") || n <= 0 {
+		return 0
+	}
+	return n
 }

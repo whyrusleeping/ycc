@@ -201,11 +201,11 @@ func TestToRevisitPinnedBeyondFirstPage(t *testing.T) {
 	writeDoneMarks(t, ws, `{"baseline_at":"`+now.Add(-2*time.Hour).Format(time.RFC3339Nano)+`","sessions":{}}`)
 	m := NewManager(config.NewRegistry(nil), ws)
 	defer m.ReclaimAll()
-	page, pinned, _, err := m.ListSessionHistoryPagePinning("", 1, "", true)
+	page, pinned, _, err := m.ListSessionHistoryPagePinning("", 1, "", HistoryPins{ToRevisit: true})
 	if err != nil || len(page) != 1 || page[0].ID != "newer" || len(pinned) != 1 || pinned[0].ID != "revisit" || !pinned[0].ToRevisit {
 		t.Fatalf("page %+v pinned %+v %v", page, pinned, err)
 	}
-	// Clients that do not ask (iOS, ListHomeSessions) keep live and flagged pins only.
+	// Clients that do not ask keep live and flagged pins only.
 	if _, pinned, _, err := m.ListSessionHistoryPage("", 1, ""); err != nil || len(pinned) != 0 {
 		t.Fatalf("unrequested revisit pin: %+v %v", pinned, err)
 	}

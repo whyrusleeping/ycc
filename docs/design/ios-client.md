@@ -92,9 +92,9 @@ session, backlog → task) push; task dependency references are lateral hops tha
 screen in place, so a blocked task leads directly to each blocker without growing the stack when
 dependencies cross-link. A deep link identifies a project/session but never carries credentials.
 
-A chip bar above the list switches scope in one tap (Recent, then pinned projects in the order they
+A chip bar above the list switches scope in one tap (Needs you, Recent, then pinned projects in the order they
 were pinned, then the rest by recency; a project chip's long-press menu pins or unpins it, and pins
-persist on the device), each chip carrying a live square per session with work in flight and the loudest question/unread count.
+persist on the device), each project and Recent chip carrying a live square per session with work in flight and the loudest question/unread count.
 A working session (running or paused) has a filled square; one idle and only waiting on its own
 background jobs has a hollow one, and the drawer badges count the two apart the same way. The
 closed Workspaces button mirrors the loudest question/unread dot and, under its icon, the
@@ -106,6 +106,43 @@ paused, idle on their own background jobs, or asking a question, under a "Live" 
 questions pinned above. It lists the same sessions the squares count, running watch runs
 included and marked "watch run", needs no paging since the daemon pins every live row onto the
 first page, and any scope change lands back on the latest view.
+
+Usage analytics showed the phone used mostly for brief check-ins that answer questions and flip
+chips to scan projects, so the first chip, **Needs you**, gathers what waits on the user across
+every project in place of the list. Its chip shows the question count in the attention colour,
+then the to-revisit count.
+
+Under "Needs answer" come sessions asking a question, newest first. They include watch runs and
+a stopped or restarted session's restorable question, which answering reopens. Each row shows its
+project, age, title and the question's prompt, and a batch notes how many questions follow. A
+single question with options shows them as buttons that answer it in one tap. A batch, a
+free-text question or a gate the queue could not read offers "Answer in the session". The queue
+reads each gate with a one-row `GetSessionView`, plus the gate row's detail when the bounded state
+abbreviates a long prompt or option. It reads the gate again whenever the row's `last_activity`
+changes, and meanwhile keeps the earlier gate on screen with its buttons disabled. The tap sends
+`AnswerQuestion` naming the ask its buttons were drawn for (`expected_question_seq`, from the
+state's `pending_question_seq`), so the daemon refuses an index meant for a question since
+answered elsewhere or replaced, however the new one is worded. A daemon that does not report the
+seq gets "Answer in the session" instead of buttons. An answered row leaves the queue
+at once (that row version only, so a newer ask loaded meanwhile stays) and the list reloads. A
+failed or refused answer keeps the row, says why above the queue, and reads its gate again.
+
+Under "To revisit" come the user's finished conversations (`to_revisit`, spec §18.6), oldest
+reply first. Each row shows the reply's age and preview, with Done (also a trailing swipe) calling
+`MarkSessionDone` with the row's `turn_ended_at`. That exact reply leaves the queue at once and
+stays settled through reloads that raced the Done, until a refresh started after the daemon
+confirmed it reloads that project; from then on the daemon's rows decide, and a newer reply lists
+again. An Undo bar
+then stays for eight seconds and restores the previous mark. The home refresh asks
+`ListHomeSessions` for `pin_needs_you`, so replies to revisit and questions beyond a project's
+first page are in the queue too; the session lists and badges leave out pins that are neither live
+nor flagged. Tapping a row opens its session.
+
+In the phone layout in portrait (the Duo's cover display included), the home opens on Needs you
+when the queue holds anything once the first load completes. It does the same after the app
+returns from ten minutes or more in the background, once a reload succeeds. A question that
+arrives later never moves the user off the scope they picked. Picking any other scope leaves the
+queue.
 
 From Recent, New chat and Backlog open straight into a likely project (the one last browsed, else
 the one with the latest activity, else a sole project); the composer or backlog names that project
@@ -258,7 +295,7 @@ comes up over the focused message box, so keys reach that sheet.
 
 The app shell offers ⌘/ (shortcut list), ⌘N (new chat in the open screen's project; from Recent, as
 the New chat button), ⌘B (backlog; from Recent, as the Backlog button), ⌘F (the open screen's project's message search, iOS 18 and later),
-⌘0 (workspaces), ⌘1…⌘9 (scope chips by position, the selected one again toggling live), ⌘\ (two-pane
+⌘0 (workspaces), ⌘1…⌘9 (scope chips by position: ⌘1 Needs you, ⌘2 Recent, the selected one again toggling live), ⌘\ (two-pane
 sidebar), ⌘, (settings) and ⌘[ (back). Tab and ⇧Tab move between the list, transcript and message
 box; ⌃Tab and ⌃⇧Tab open the next or previous session of the list; ⌥Tab and ⌥⇧Tab go through the
 sessions waiting on the user in any project, questions first, then unread. Esc steps out: from the

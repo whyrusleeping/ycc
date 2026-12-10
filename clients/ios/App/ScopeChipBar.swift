@@ -1,7 +1,8 @@
 import SwiftUI
 import YccKit
 
-/// One-tap scope switching for the home session list: "Recent" plus every
+/// One-tap scope switching for the home session list: "Needs you" (the
+/// cross-project queue of questions and replies to revisit), "Recent", and every
 /// registered project — pinned ones first in a fixed order, then the rest
 /// most recently active first — each carrying the drawer's live-activity
 /// cues. Long-press a project chip to pin or unpin it, so the projects being
@@ -13,23 +14,36 @@ struct ScopeChipBar: View {
     let model: SessionListModel
     /// Pin or unpin a project chip (its context menu).
     var onTogglePin: ((String) -> Void)?
+    /// Show the cross-project "Needs you" queue (the first chip).
+    let onSelectNeedsYou: () -> Void
     /// Select the daemon-wide feed (`nil`) or a project; `position` is the
-    /// chip's index (0 = Recent), recorded so analytics can tell whether the
-    /// recency order puts the wanted project within reach.
+    /// chip's index after Needs you (0 = Recent), recorded so analytics can
+    /// tell whether the recency order puts the wanted project within reach.
     let onSelect: (_ project: String?, _ position: Int) -> Void
 
-    /// Scroll id for the Recent chip. Registered project names are never empty.
+    /// Scroll ids for the Needs you and Recent chips. Registered project
+    /// names are never empty, and a newline never occurs in one.
+    private static let needsYouID = "\n"
     private static let recentID = ""
+
+    private var selectedID: String {
+        model.showsNeedsYou ? Self.needsYouID : model.selectedProject ?? Self.recentID
+    }
 
     var body: some View {
         let projects = model.scopeChipProjects
+        let counts = model.needsYouCounts
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
+                    NeedsYouChip(
+                        questions: counts.questions, toRevisit: counts.toRevisit,
+                        isSelected: model.showsNeedsYou, action: onSelectNeedsYou)
+                        .id(Self.needsYouID)
                     ScopeChip(
                         title: "Recent",
                         systemImage: "clock.arrow.circlepath",
-                        isSelected: model.selectedProject == nil,
+                        isSelected: model.selectedProject == nil && !model.showsNeedsYou,
                         isLive: model.selectedProject == nil && model.showsLiveOnly,
                         activity: model.totalActivity
                     ) { onSelect(nil, 0) }
@@ -65,11 +79,63 @@ struct ScopeChipBar: View {
             .fadesAtHorizontalSafeArea()
             // A scope chosen elsewhere (drawer, deep link, new chat) may sit
             // off-screen; bring it into view.
-            .onAppear { proxy.scrollTo(model.selectedProject ?? Self.recentID, anchor: .center) }
-            .onChange(of: model.selectedProject) { _, project in
-                withAnimation { proxy.scrollTo(project ?? Self.recentID, anchor: .center) }
+            .onAppear { proxy.scrollTo(selectedID, anchor: .center) }
+            .onChange(of: selectedID) { _, id in
+                withAnimation { proxy.scrollTo(id, anchor: .center) }
             }
         }
+    }
+}
+
+/// The "Needs you" chip: the questions waiting across every project in the
+/// attention colour, then the replies to revisit in the accent colour.
+private struct NeedsYouChip: View {
+    let questions: Int
+    let toRevisit: Int
+    let isSelected: Bool
+    let action: () -> Void
+
+    private let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: "tray.full")
+                    .font(.caption)
+                Text("Needs you")
+                    .font(.subheadline.monospaced())
+                    .lineLimit(1)
+                if questions > 0 {
+                    count(questions, color: Theme.attention)
+                }
+                if toRevisit > 0 {
+                    count(toRevisit, color: .accentColor)
+                }
+            }
+            .foregroundStyle(isSelected ? Color(.systemBackground) : Color.primary)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(shape.fill(isSelected ? Color.primary : Color.clear))
+            .overlay(shape.strokeBorder(isSelected ? Color.clear : Color(.separator), lineWidth: 1))
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(accessibilityLabel)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private func count(_ count: Int, color: Color) -> some View {
+        Text("\(count)")
+            .font(.caption.monospaced().weight(.semibold))
+            .foregroundStyle(isSelected ? Color(.systemBackground) : color)
+    }
+
+    private var accessibilityLabel: String {
+        var parts = ["Needs you"]
+        if questions > 0 { parts.append("\(questions) waiting for an answer") }
+        if toRevisit > 0 { parts.append("\(toRevisit) to revisit") }
+        if questions == 0 && toRevisit == 0 { parts.append("nothing waiting") }
+        return parts.joined(separator: ", ")
     }
 }
 
