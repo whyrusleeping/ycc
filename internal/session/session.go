@@ -1071,6 +1071,10 @@ func (s *Session) killJobs() error {
 	// Survivors held back for the reopen marker must be able to finish before
 	// teardown joins them.
 	s.recovery.ReleaseMarker()
+	if s.deps != nil {
+		// The session's candidate tree (orchestrator candidate.go) ends with it.
+		s.deps.RemoveCandidate()
+	}
 	if s.deps == nil || s.deps.Jobs == nil {
 		return nil
 	}

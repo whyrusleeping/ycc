@@ -137,6 +137,9 @@ func buildMode(mode string, d *Deps, unattended bool) (*tools.Registry, string) 
 	case "chat":
 		policy := d.Docs.ChatFinishedWork()
 		ws.WriteGate = d.planOnlyWriteGate
+		if d.Repo != nil {
+			ws.Candidate = d.candidateRun
+		}
 		reg.Add(tools.Editing(ws)...)
 		reg.Add(listBacklog(d), getTask(d), createTask(d), updateTask(d),
 			askUser(d), remember(d), forget(d), chatCommitTool(d, policy))
@@ -174,6 +177,9 @@ func buildMode(mode string, d *Deps, unattended bool) (*tools.Registry, string) 
 		base, direct := coordinatorSystem, false
 		if d.WorkImplementation != "delegate" {
 			base, direct = coordinatorDirectSystem, true
+		}
+		if d.Repo != nil {
+			ws.Candidate = d.candidateRun
 		}
 		return CoordinatorTools(d, ws, direct), sys(base, unattended, d.Workspace)
 	}

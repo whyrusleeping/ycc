@@ -67,7 +67,9 @@ func coordinationTools(d *Deps) []*gollama.Tool {
 }
 
 // workDone reports completed work to d.WorkDone, if set, and returns its notes.
+// The work is committed or finished, so the candidate tree is removed.
 func (d *Deps) workDone(taskID string) []string {
+	d.candidate.remove()
 	if d.WorkDone == nil {
 		return nil
 	}

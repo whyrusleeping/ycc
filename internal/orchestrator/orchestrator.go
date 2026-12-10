@@ -262,6 +262,10 @@ type Deps struct {
 	genericSeq   int
 	genericAgent map[string]*genericAgentHandle // stable agent id -> retained loop
 	focus        string                         // backlog task currently in focus; guarded by mu
+	// candidateFailed is the snapshot tree whose pre-review candidate check
+	// last failed; asking for its review again proceeds (candidate.go).
+	candidateFailed string
+	candidate       candidateTree // the session's candidate tree; own lock
 }
 
 type genericAgentHandle struct {
@@ -1656,6 +1660,18 @@ func spawnReviewers(d *Deps) *gollama.Tool {
 			if plan.Err != nil {
 				return tools.ErrResult("spawn_reviewers: %v", plan.Err), nil
 			}
+			// The candidate check gates reviewers before they start. A
+			// background review runs it as the job's first stage, so the
+			// coordinator gets the job id at once.
+			background := tools.GetBool(params, "background", false)
+			var checkNote string
+			if !background || plan.SelfReview {
+				checkRefusal, note := d.candidateCheck(ctx, "spawn_reviewers", preloadedDiff)
+				if checkRefusal != "" {
+					return tools.ErrResult("%s", checkRefusal), nil
+				}
+				checkNote = note
+			}
 
 			// Surface the tier selection in events. A reviewer's label may differ
 			// from its model (a tier can task two focuses at the same model), so
@@ -1675,12 +1691,16 @@ func spawnReviewers(d *Deps) *gollama.Tool {
 				d.mu.Lock()
 				prevReviewers := d.reviewers
 				d.reviewers = nil
+				// An earlier background job still in its candidate check no
+				// longer owns the review, so it starts no reviewers.
+				d.reviewJob = nil
 				d.mu.Unlock()
 				retireReviewers(prevReviewers)
 				return tools.OkResult(fmt.Sprintf("Review tier %q is a coordinator self-review: no reviewer agent was "+
 					"spawned — you (the coordinator) must review this change yourself. Check the identified scoped snapshot "+
-					"against the task's acceptance criteria, then decide whether to commit or send revisions to the implementer.\n\n%s%s%s",
-					plan.Tier, compactReviewDiffEvidence(preloadedDiff), otherChangesCommitNote(preloadedDiff), namedReviewPathsNote(reviewPaths))), nil
+					"against the task's acceptance criteria, then decide whether to commit or send revisions to the implementer.\n\n%s%s%s%s",
+					plan.Tier, compactReviewDiffEvidence(preloadedDiff), otherChangesCommitNote(preloadedDiff), namedReviewPathsNote(reviewPaths),
+					candidateCheckResultNote(checkNote))), nil
 			}
 
 			specs := plan.Specs
@@ -1695,57 +1715,71 @@ func spawnReviewers(d *Deps) *gollama.Tool {
 				})
 			}
 			hasDiff := len(preloadedDiff.History) > 0
-			handoff, _ := tools.GetString(params, "handoff")
-			handoff = boundedRevisionHandoff(handoff)
-			implementationEvidence := reviewerImplementationEvidence(d)
-			if handoff != "" {
-				implementationEvidence = coordinatorReviewEvidence(d, handoff)
-			}
-			if note := d.deployFollowUpNote(t.ID, preloadedDiff); note != "" {
-				implementationEvidence += "\n\n" + note
-			}
-			if ledger := d.ledgerReviewerSection(t.ID); ledger != "" {
-				implementationEvidence += "\n\n" + ledger
-			}
+			suppliedHandoff, _ := tools.GetString(params, "handoff")
+			deployNote := d.deployFollowUpNote(t.ID, preloadedDiff)
+			ledgerSection := d.ledgerReviewerSection(t.ID)
 			round, refusal := d.beginReviewRound("spawn_reviewers", t.ID)
 			if refusal != "" {
 				return tools.ErrResult("%s", refusal), nil
 			}
-			// Backends are built outside d.mu: resolving a subscription credential
-			// may take a network round trip.
-			var handles []*reviewerHandle
-			d.mu.Lock()
-			firstSlot := d.reviewerSeq + 1
-			d.reviewerSeq += len(specs)
-			d.mu.Unlock()
-			for i, spec := range specs {
-				reg := tools.New()
-				actor := "reviewer:" + spec.label()
-				ws := &tools.Workspace{Root: d.Workspace, Env: append([]string(nil), d.Env...),
-					ReviewSnapshot: preloadedDiff.SnapshotID, ReviewTree: preloadedDiff.Tree, OutputDir: d.OutputDir,
-					Ownership: d.Ownership, MutationToken: d.mutationToken(actor)}
-				reg.Add(tools.Reviewer(ws)...)
-				loop := d.newLoop(spec, inspectSys(reviewerSystemFocused(spec.Focus), d.Workspace), reg, actor)
-				loop.ContextLengthHandled = true
-				if hasDiff {
-					// Each loop owns its history slice even though every reviewer sees
-					// the same stable staged snapshot.
-					loop.SetHistory(append([]gollama.Message(nil), preloadedDiff.History...))
-					emitSyntheticReviewDiff(d.Emitter, spec, actor, preloadedDiff)
+			// startReviewers builds the reviewer loops, with the candidate
+			// check's note in their handoff, and installs them as the session's
+			// reviewers. A background job (job non-nil) installs them only while
+			// it is still the session's review job: a newer review that started
+			// during its candidate check keeps its reviewers, and ok is false.
+			startReviewers := func(checkNote string, job *jobs.Job) (_ []*reviewerHandle, ok bool) {
+				handoff := boundedRevisionHandoff(withCandidateCheckNote(checkNote, suppliedHandoff))
+				implementationEvidence := reviewerImplementationEvidence(d)
+				if handoff != "" {
+					implementationEvidence = coordinatorReviewEvidence(d, handoff)
 				}
-				loop.Seed(reviewerPrompt(t, spec.Focus, hasDiff) + "\n\n" + compactReviewDiffEvidence(preloadedDiff) + "\n\n" + implementationEvidence)
-				handles = append(handles, &reviewerHandle{name: spec.label(), slot: fmt.Sprintf("slot%d", firstSlot+i), model: spec.Name, spec: spec,
-					loop: loop, workspace: ws, round: 1, contextMode: "fresh", evidence: preloadedDiff, handoff: handoff})
+				if deployNote != "" {
+					implementationEvidence += "\n\n" + deployNote
+				}
+				if ledgerSection != "" {
+					implementationEvidence += "\n\n" + ledgerSection
+				}
+				// Backends are built outside d.mu: resolving a subscription credential
+				// may take a network round trip.
+				var handles []*reviewerHandle
+				d.mu.Lock()
+				firstSlot := d.reviewerSeq + 1
+				d.reviewerSeq += len(specs)
+				d.mu.Unlock()
+				for i, spec := range specs {
+					reg := tools.New()
+					actor := "reviewer:" + spec.label()
+					ws := &tools.Workspace{Root: d.Workspace, Env: append([]string(nil), d.Env...),
+						ReviewSnapshot: preloadedDiff.SnapshotID, ReviewTree: preloadedDiff.Tree, OutputDir: d.OutputDir,
+						Ownership: d.Ownership, MutationToken: d.mutationToken(actor)}
+					reg.Add(tools.Reviewer(ws)...)
+					loop := d.newLoop(spec, inspectSys(reviewerSystemFocused(spec.Focus), d.Workspace), reg, actor)
+					loop.ContextLengthHandled = true
+					if hasDiff {
+						// Each loop owns its history slice even though every reviewer sees
+						// the same stable staged snapshot.
+						loop.SetHistory(append([]gollama.Message(nil), preloadedDiff.History...))
+						emitSyntheticReviewDiff(d.Emitter, spec, actor, preloadedDiff)
+					}
+					loop.Seed(reviewerPrompt(t, spec.Focus, hasDiff) + "\n\n" + compactReviewDiffEvidence(preloadedDiff) + "\n\n" + implementationEvidence)
+					handles = append(handles, &reviewerHandle{name: spec.label(), slot: fmt.Sprintf("slot%d", firstSlot+i), model: spec.Name, spec: spec,
+						loop: loop, workspace: ws, round: 1, contextMode: "fresh", evidence: preloadedDiff, handoff: handoff})
+				}
+				d.mu.Lock()
+				if job != nil && d.reviewJob != job {
+					d.mu.Unlock()
+					retireReviewers(handles)
+					return nil, false
+				}
+				prevReviewers := d.reviewers
+				d.reviewers = handles
+				d.reviewTask = t.ID
+				d.mu.Unlock()
+				retireReviewers(prevReviewers)
+				return handles, true
 			}
-			d.mu.Lock()
-			prevReviewers := d.reviewers
-			d.reviewers = handles
-			d.reviewTask = t.ID
-			d.reviewJob = nil // cleared for a foreground run; set below for background
-			d.mu.Unlock()
-			retireReviewers(prevReviewers)
 
-			if tools.GetBool(params, "background", false) {
+			if background {
 				if d.Jobs == nil {
 					d.abortReviewRound(t.ID)
 					return tools.ErrResult("spawn_reviewers: background subagents are not available in this session"), nil
@@ -1757,26 +1791,49 @@ func spawnReviewers(d *Deps) *gollama.Tool {
 					d.abortReviewRound(t.ID)
 					return tools.ErrResult("spawn_reviewers: session is shutting down; background reviewers were not started"), nil
 				}
-				for _, h := range handles {
-					trackAgentJob(h.loop, job)
-				}
 				d.mu.Lock()
 				d.reviewJob = job
 				d.mu.Unlock()
 				d.Emitter.Emit(event.JobStarted, map[string]any{"id": job.ID(), "kind": job.Kind(), "label": job.Label(), "mutates": job.Mutates()})
 				go func() {
+					defer job.ExecutionComplete()
+					checkRefusal, checkNote := d.candidateCheck(job.Context(), "spawn_reviewers", preloadedDiff)
+					if checkRefusal != "" {
+						d.abortReviewRound(t.ID)
+						if job.Finish(jobs.Failed, checkRefusal) {
+							emitAgentJobFinished(d.Emitter, job)
+						}
+						return
+					}
+					handles, current := startReviewers(checkNote, job)
+					if !current {
+						d.abortReviewRound(t.ID)
+						if job.Finish(jobs.Failed, fmt.Sprintf("spawn_reviewers: reviewers on task %s were not started: a newer review "+
+							"replaced this one while its candidate check ran", t.ID)) {
+							emitAgentJobFinished(d.Emitter, job)
+						}
+						return
+					}
+					for _, h := range handles {
+						trackAgentJob(h.loop, job)
+					}
 					results, ledger := runReviewers(job.Context(), d, handles, t.ID, job.ID(), round)
-					if job.Finish(jobs.Done, aggregateReviews(results, ledger)+reviewedOtherChangesNote(handles)+namedReviewPathsNote(reviewPaths)) {
+					d.candidate.remove()
+					if job.Finish(jobs.Done, aggregateReviews(results, ledger)+reviewedOtherChangesNote(handles)+namedReviewPathsNote(reviewPaths)+candidateCheckResultNote(checkNote)) {
 						emitAgentJobFinished(d.Emitter, job)
 					}
-					job.ExecutionComplete()
 				}()
 				return tools.OkResult(fmt.Sprintf("started background job %s: reviewers on task %s. "+
 					"Their verdicts arrive automatically when the review finishes, or call wait([%q]).", job.ID(), id, job.ID())), nil
 			}
 
+			d.mu.Lock()
+			d.reviewJob = nil
+			d.mu.Unlock()
+			handles, _ := startReviewers(checkNote, nil)
 			results, ledger := runReviewers(ctx, d, handles, t.ID, "", round)
-			return tools.OkResultView(aggregateReviews(results, ledger)+reviewedOtherChangesNote(handles)+namedReviewPathsNote(reviewPaths), aggregateReviewsView(results)), nil
+			d.candidate.remove()
+			return tools.OkResultView(aggregateReviews(results, ledger)+reviewedOtherChangesNote(handles)+namedReviewPathsNote(reviewPaths)+candidateCheckResultNote(checkNote), aggregateReviewsView(results)), nil
 		},
 	}
 }
@@ -1847,13 +1904,20 @@ func reReview(d *Deps) *gollama.Tool {
 			if currentDiff.Err != nil {
 				return tools.ErrResult("re_review: changeset evidence failed: %v", currentDiff.Err), nil
 			}
+			// The attempted paths are kept even when the check refuses, as
+			// spawn_reviewers keeps them, so candidate Bash reproduces that tree.
+			d.mu.Lock()
+			d.reviewPaths = reviewPaths
+			d.mu.Unlock()
+			checkRefusal, checkNote := d.candidateCheck(ctx, "re_review", currentDiff)
+			if checkRefusal != "" {
+				return tools.ErrResult("%s", checkRefusal), nil
+			}
+			handoff = boundedRevisionHandoff(withCandidateCheckNote(checkNote, handoff))
 			round, refusal := d.beginReviewRound("re_review", t.ID)
 			if refusal != "" {
 				return tools.ErrResult("%s", refusal), nil
 			}
-			d.mu.Lock()
-			d.reviewPaths = reviewPaths
-			d.mu.Unlock()
 			currentEvidence := compactReviewDiffEvidence(currentDiff)
 			ledger := d.ledgerReviewerSection(t.ID)
 			retainedPrompt := reReviewPrompt
@@ -1900,7 +1964,8 @@ func reReview(d *Deps) *gollama.Tool {
 				h.round++
 			}
 			results, ledgerNote := runReviewers(ctx, d, handles, t.ID, "", round)
-			return tools.OkResultView(aggregateReviews(results, ledgerNote)+reviewedOtherChangesNote(handles)+namedReviewPathsNote(reviewPaths), aggregateReviewsView(results)), nil
+			d.candidate.remove()
+			return tools.OkResultView(aggregateReviews(results, ledgerNote)+reviewedOtherChangesNote(handles)+namedReviewPathsNote(reviewPaths)+candidateCheckResultNote(checkNote), aggregateReviewsView(results)), nil
 		},
 	}
 }

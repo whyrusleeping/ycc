@@ -41,6 +41,13 @@ type reviewDiffBuild struct {
 	// this session (see otherChangesReviewNote).
 	Shared      []string
 	Preexisting []string
+	// Partial lists the code files the snapshot takes as this session's line
+	// version, leaving other sessions' lines in the worktree; LeftOut lists
+	// the other code files whose worktree content the snapshot leaves out
+	// (git.Changeset.Separated). Either makes the snapshot separated from
+	// the worktree, so the pre-review candidate check runs (candidate.go).
+	Partial []string
+	LeftOut []string
 	// Named lists the files the coordinator named for review (reviewDiff).
 	Named []string
 	Err   error
@@ -91,6 +98,25 @@ func (d *Deps) reviewDiff(taskID string, paths ...string) reviewDiffBuild {
 		return out
 	}
 	built.Shared, built.Preexisting = code(changes.Shared), code(changes.Preexisting)
+	// Partial and LeftOut ignore docs-layer Markdown, which no build reads.
+	lineDocs := LineDocPaths(d.Workspace, d.Docs)
+	prose := func(path string) bool {
+		return (bookkeeping != nil && bookkeeping(path)) || (lineDocs != nil && lineDocs(path))
+	}
+	for _, path := range changes.Partial {
+		if !prose(path) {
+			built.Partial = append(built.Partial, path)
+		}
+	}
+	partial := make(map[string]bool, len(changes.Partial))
+	for _, path := range changes.Partial {
+		partial[path] = true
+	}
+	for _, path := range changes.Separated {
+		if !partial[path] && !prose(path) {
+			built.LeftOut = append(built.LeftOut, path)
+		}
+	}
 	return built
 }
 

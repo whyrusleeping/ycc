@@ -108,6 +108,12 @@ type Changeset struct {
 	// Lined lists included paths taken as this scope's line version (Partial
 	// among them) rather than whole.
 	Lined []string
+	// Separated lists every path whose content in Tree differs from the
+	// worktree's: Partial paths and all changes the changeset leaves out
+	// (other scopes' work, unattributed or untouched changes, and
+	// baseline-dirty paths left as they were). Oversized untracked files and
+	// ycc state are not compared.
+	Separated []string
 	// Unclaimed lists included paths no file tool of this scope wrote (shell
 	// or generator output, structured docs writes, or another writer that left
 	// no claim); their attribution is approximate.
@@ -724,6 +730,15 @@ func (r *Repo) inspectIncluding(b *Baseline, adopted []string, attr *Attribution
 	if err != nil {
 		return nil, fmt.Errorf("render scoped changeset: %w", err)
 	}
+	separatedSet, err := r.changedPaths(tree, worktreeTree)
+	if err != nil {
+		return nil, err
+	}
+	separated := make([]string, 0, len(separatedSet))
+	for path := range separatedSet {
+		separated = append(separated, path)
+	}
+	sort.Strings(separated)
 	id := snapshotID(b.ID, tree, strings.Join(paths, "\x00"))
 	if len(explicit) > 0 {
 		id = snapshotID(id, strings.Join(explicit, "\x00"))
@@ -738,7 +753,7 @@ func (r *Repo) inspectIncluding(b *Baseline, adopted []string, attr *Attribution
 	return &Changeset{
 		ID: id, BaselineID: b.ID, BaselineOrigin: b.Origin(), BaseCommit: head, Tree: tree, Paths: paths, Diff: diff,
 		ExcludedDirtyPaths: excluded, Foreign: foreign, Shared: shared, Preexisting: reported, Deferred: deferred,
-		Partial: partial, Lined: lined, Unclaimed: unclaimed, Unattributed: unattributed, Untouched: untouched, MovedFrom: movedFrom, Oversized: oversized,
+		Partial: partial, Lined: lined, Separated: separated, Unclaimed: unclaimed, Unattributed: unattributed, Untouched: untouched, MovedFrom: movedFrom, Oversized: oversized,
 		baseline: b, adopted: append([]string(nil), explicit...), attr: attr,
 	}, nil
 }

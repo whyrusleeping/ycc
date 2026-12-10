@@ -882,8 +882,35 @@ session's lines in such a file are all committed (typically its own line version
 is unattributed and the file's executable bit is HEAD's, its claim on the file is retired, so the remaining writer's commit is not
 held by it. Reviewers' `source_bound` builds materialize the snapshot tree, so a build or test
 failure caused only by the other session's lines there does not reach them. Reviewers' plain
-read-only shells and the coordinator's own shell still run in the shared worktree and see both
+read-only shells and the coordinator's ordinary shell still run in the shared worktree and see both
 sessions' lines.
+
+Work and chat coordinators also have a candidate tree: a scratch checkout, outside the workspace, of
+HEAD plus only this session's changeset, the same tree `spawn_reviewers` would review (the focused
+task's changeset, line versions of shared code files included, with the current review paths or
+the given `candidate_paths` adopted whole). Bash with `candidate=true` runs a foreground command
+there, so a build or test failure caused only by another session's in-progress work does not appear
+in it. The tree has its own private Git index; checking it out never reads or moves the shared
+index, worktree or HEAD, which change only through the commit's compare-and-swap. Each command
+checks out the current changeset's tree again, rewriting only files that differ and keeping
+untracked build output, and is refused while a command for an earlier tree still runs there.
+Candidate commands are not registered as worktree shells, so a long build there does not overlap
+other sessions' shells; a write one makes to the shared worktree anyway is left unattributed to
+this session (another shell running then may be taken for its writer). When
+a review snapshot is separated from the worktree (its tree differs from the worktree's content in a
+file other than docs-layer Markdown: a code file's line version, or any change it leaves out, such
+as another session's work or a file already dirty at the baseline), `spawn_reviewers` and
+`re_review` first run the project's candidate check in a fresh private checkout of exactly that
+snapshot's tree, removed afterwards: `[review] candidate_check` in `.ycc/config.toml`, else
+`go vet ./...` for a Go module, else none. A failure, or a Git lookup or checkout that fails, refuses
+the review before any reviewer starts, naming the check, its output tail, the line versions and the
+files left out; asking again for the same snapshot proceeds, with the failure in the reviewers'
+evidence. A background `spawn_reviewers` returns its job id at once and runs the check as the job's
+first stage, ending the job with the refusal instead of starting reviewers; a job whose check ends
+after a newer review has started leaves that review's reviewers in place. A passing check is
+reported to the reviewers too. The candidate tree is
+removed after a commit, when a work session finishes, when a review ends (after any command still
+running there) and when the session ends.
 
 A session's changeset — reviewed, inspected by clients, and committed — then:
 

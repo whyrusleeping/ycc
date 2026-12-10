@@ -1094,6 +1094,15 @@ func bash(ws *Workspace) *gollama.Tool {
 			params["run_in_background"] = BoolProp("start a background job and return its id (default false)")
 		}
 	}
+	if ws.Candidate != nil {
+		desc += " candidate=true runs it (foreground only) in a scratch candidate tree of HEAD plus only this session's " +
+			"changes, the tree spawn_reviewers reviews (line versions of shared files included), so other sessions' " +
+			"in-progress work cannot break your build or tests; it is rebuilt as your changes change and removed after " +
+			"a commit or review. Edit files in the workspace, not there."
+		params["candidate"] = BoolProp("run in this session's candidate tree instead of the shared worktree (default false)")
+		params["candidate_paths"] = StrArrProp("with candidate: files to include whole although attribution leaves them out, " +
+			"as in spawn_reviewers paths; omitted uses the current review paths")
+	}
 	return &gollama.Tool{
 		Name:        "Bash",
 		Description: desc,
@@ -1437,6 +1446,13 @@ func bashCall(ws *Workspace, sandboxed bool) func(context.Context, any) (*gollam
 		if sourceBound && !sandbox.BuildCapable() {
 			return errResult("bash: source-bound verification unavailable: sandbox %s cannot safely support compiler operations on this host", sandbox.Available()), nil
 		}
+		candidate := !sandboxed && getBool(params, "candidate", false)
+		if candidate && ws.Candidate == nil {
+			return errResult("bash: candidate is not available in this session"), nil
+		}
+		if candidate && getBool(params, "run_in_background", false) {
+			return errResult("bash: candidate runs only in the foreground; drop run_in_background, or run the command without candidate"), nil
+		}
 		// Start a background command as a job and return its id immediately. Not offered to the sandboxed reviewer Bash.
 		if !sandboxed && getBool(params, "run_in_background", false) {
 			if ws.Jobs == nil || ws.Emitter == nil {
@@ -1491,7 +1507,19 @@ func bashCall(ws *Workspace, sandboxed bool) func(context.Context, any) (*gollam
 		// most are reads/builds/tests, and serializing every command across
 		// sessions and agents costs far more than the rare clobber it prevents.
 		// Their writes are attributed afterwards instead (see shellclaims.go).
-		if !sandboxed {
+		// A candidate command runs outside the shared worktree, so it is not
+		// registered as a worktree shell: its writes land in the candidate tree,
+		// and a long build there does not mark other sessions' shells as
+		// overlapping.
+		var candidateRun *CandidateRun
+		if candidate {
+			run, err := ws.Candidate(ctx, getStringSlice(params, "candidate_paths"), hasParam(params, "candidate_paths"))
+			if err != nil {
+				return errResult("bash: candidate tree unavailable: %v", err), nil
+			}
+			defer run.Release()
+			candidateRun = run
+		} else if !sandboxed {
 			before := ws.snapshotShell(cmdStr, false)
 			defer func() { toolRes = withNotice(toolRes, ws.claimShellChanges(before)) }()
 		}
@@ -1507,6 +1535,9 @@ func bashCall(ws *Workspace, sandboxed bool) func(context.Context, any) (*gollam
 			signalPath string
 		)
 		workingDir := ws.Root
+		if candidateRun != nil {
+			workingDir = candidateRun.Dir
+		}
 		if sandboxed {
 			var err error
 			scratch, scratchEnv, err = reviewerScratch(ws.Root)
@@ -1599,6 +1630,9 @@ func bashCall(ws *Workspace, sandboxed bool) func(context.Context, any) (*gollam
 		}
 		if elapsed >= bashElapsedThreshold {
 			result.Content += fmt.Sprintf("\n[elapsed: %s]", FormatElapsed(elapsed))
+		}
+		if candidateRun != nil && candidateRun.Note != "" {
+			result.Content += "\n[" + candidateRun.Note + "]"
 		}
 		if sandboxed {
 			snapshot := reviewSnapshot

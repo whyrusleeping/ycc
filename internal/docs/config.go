@@ -47,6 +47,13 @@ type specConfig struct {
 		// Parallel is how many loop sessions may work at once (default 1).
 		Parallel *int `toml:"parallel"`
 	} `toml:"work_loop"`
+	// Review holds per-project review settings.
+	Review struct {
+		// CandidateCheck is the shell command that checks a separated
+		// candidate tree builds before reviewers start (spec §7.3). Empty
+		// uses `go vet ./...` for a Go module and no check otherwise.
+		CandidateCheck string `toml:"candidate_check"`
+	} `toml:"review"`
 }
 
 // Policies for finished chat work ([chat] finished_work).
@@ -80,6 +87,7 @@ func loadSpecConfig(workspaceRoot string) specConfig {
 	cfg.Backlog = raw.Backlog
 	cfg.Chat = raw.Chat
 	cfg.WorkLoop = raw.WorkLoop
+	cfg.Review = raw.Review
 	return cfg
 }
 
@@ -114,6 +122,12 @@ func (s *Store) WorkLoopParallel() int {
 		return 1
 	}
 	return min(*v, MaxWorkLoopParallel)
+}
+
+// CandidateCheck returns the project's configured candidate build check
+// command ([review] candidate_check in .ycc/config.toml), or "" when unset.
+func (s *Store) CandidateCheck() string {
+	return strings.TrimSpace(s.cfg.Review.CandidateCheck)
 }
 
 // ChatFinishedWork returns the project's policy for finished chat work

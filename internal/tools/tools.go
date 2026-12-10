@@ -384,6 +384,13 @@ type Workspace struct {
 	// direct background job's capture, is written there and named in the
 	// result. Empty keeps such results preview-only.
 	OutputDir string
+	// Candidate, when set (work and chat coordinators in a Git repository),
+	// lets foreground Bash run a command with candidate=true in the session's
+	// candidate tree: a scratch tree of HEAD plus only this session's
+	// changeset, with paths adopted whole (named reports whether the caller
+	// supplied them, even empty). The returned run must be released when the
+	// command ends.
+	Candidate func(ctx context.Context, paths []string, named bool) (*CandidateRun, error)
 
 	outputMu    sync.Mutex
 	outputFiles []string // output files named in results, for eviction notices
@@ -391,6 +398,15 @@ type Workspace struct {
 	reviewMu        sync.Mutex
 	reviewReceipts  map[string]reviewExecutionReceipt
 	submittedReview string // latest submit_review report not yet taken
+}
+
+// CandidateRun is a candidate tree checked out for one command: Dir is its
+// root, Note describes the tree for the command's result, and Release ends the
+// command's use of it.
+type CandidateRun struct {
+	Dir     string
+	Note    string
+	Release func()
 }
 
 type reviewExecutionReceipt struct {
