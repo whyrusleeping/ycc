@@ -160,6 +160,9 @@ struct SessionView: View {
     @State private var workingChangesTarget: WorkingChangesTarget?
     /// Presents the file browser rooted at this session's workspace.
     @State private var showFiles = false
+    /// "Send file to project…" from the session menu: the document picker,
+    /// then the upload sheet; the finished path is mentioned in the composer.
+    @State private var showSendFile = false
     /// The daemon-wide and this project's quick replies (empty: the swipe
     /// menu offers only its actions, e.g. against a daemon without them).
     @State private var quickReplies: [QuickReplyChoice] = []
@@ -449,6 +452,12 @@ struct SessionView: View {
             .sheet(isPresented: $showActivity) {
                 SessionActivitySheet(client: client, project: project, sessionID: sessionID, session: model)
                     .trackedView("activity")
+            }
+            .sendFileFlow(isPresented: $showSendFile, project: project) { path in
+                draft = UploadMention.append(
+                    to: draft, path: path,
+                    projectRoot: sessionList?.projects.first { $0.name == project }?.path ?? "",
+                    workspace: sessionList?.session(sessionID: sessionID)?.workspace ?? "")
             }
             // The answer panel follows the pending gate: the event stream is the
             // source of truth (answering here or elsewhere emits
@@ -2282,6 +2291,12 @@ struct SessionView: View {
                     showFiles = true
                 } label: {
                     Label("Browse files", systemImage: "folder")
+                }
+                Button {
+                    Analytics.action("send_file.open", via: .menu, attrs: ["from": "session"])
+                    showSendFile = true
+                } label: {
+                    Label("Send file to project…", systemImage: "square.and.arrow.up")
                 }
                 if model.mode == .live {
                     Divider()

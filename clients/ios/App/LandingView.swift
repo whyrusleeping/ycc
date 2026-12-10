@@ -55,6 +55,9 @@ struct LandingView: View {
     @State private var deepLinkError: String?
     /// Whether the "add project" sheet is shown (from the drawer).
     @State private var showAddProject = false
+    /// "Send file to project…": the document picker, then the upload sheet.
+    @State private var showSendFile = false
+    @State private var sendFileProject = ""
     /// A registered project awaiting destructive deregistration confirmation.
     @State private var projectToRemove: Ycc_V1_ProjectInfo?
     /// A project-removal failure to show independently of session-list content.
@@ -288,6 +291,7 @@ struct LandingView: View {
                     .trackedView("health")
             }
         }
+        .sendFileFlow(isPresented: $showSendFile, project: sendFileProject)
         .confirmationDialog(
             "Remove \(projectToRemove?.name ?? "project")?",
             isPresented: Binding(
@@ -964,6 +968,13 @@ struct LandingView: View {
                     }
                     Button { show(HomeDestination.history(project: project)) } label: {
                         Label("History", systemImage: "clock")
+                    }
+                    Button {
+                        Analytics.action("send_file.open", via: .menu, attrs: ["from": "project"])
+                        sendFileProject = project
+                        showSendFile = true
+                    } label: {
+                        Label("Send file to project…", systemImage: "square.and.arrow.up")
                     }
                     if let presetActions {
                         Section {

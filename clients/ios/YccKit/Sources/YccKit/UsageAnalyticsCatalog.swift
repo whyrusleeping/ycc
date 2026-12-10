@@ -35,7 +35,7 @@ public enum UsageAnalyticsCatalog {
         "model_editor", "tier_editor", "health", "host_performance", "watches", "watch", "activity",
         "quick_replies", "review_tiers", "history", "select_text",
         "live", "session_coordination", "palette",
-        "keyboard_shortcuts", "subscription_account_editor", "your_tasks",
+        "keyboard_shortcuts", "subscription_account_editor", "your_tasks", "send_file",
     ] + flows
 
     public static let actions: [String] = [
@@ -77,6 +77,7 @@ public enum UsageAnalyticsCatalog {
         "history.branch", "history.open_commit", "history.open_session", "history.open_task",
         "history.load_more", "history.show_head",
         "file.publish", "file.unpublish", "files.show_hidden",
+        "send_file.open", "send_file.cancel", "send_file.retry",
         "refresh", "health.check_now",
         "coordination.post_notice", "coordination.clear_notice", "coordination.open_session",
         "settings.session_coordination",

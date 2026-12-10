@@ -289,6 +289,28 @@ still shows. Tapping the header jumps to the opening prompt its title comes from
 history in first and leaving follow-latest off as other scrollback does; a long-press also offers
 each focused task's detail.
 
+"Send file to project…", in the home overflow menu of a selected project and in a session's
+action menu, sends any file from the system document picker into the project's `.ycc/uploads`
+through the chunked upload RPCs (docs/remote-api.md). The sheet comes up at once, while YccKit's
+`FileUploadModel` opens the file (through a file coordinator, so a cloud file downloads first).
+The model then hashes the file, begins the upload with its SHA-256 (the daemon verifies it on
+finish), and sends chunks of at most 4 MiB. After a dropped connection it waits 1, 2, 4 and then
+5 seconds between attempts and resumes from the offset `GetUpload` reports, never from zero.
+After 40 consecutive failures it stops, and Retry resumes; an upload the daemon no longer has
+begins again. If the connection drops while the daemon finishes, Retry only resends the finish
+for the same upload. If a resend finds the upload gone, the file was most likely saved: the sheet
+says so, without a path, and offers no blind resend. A sheet shows progress with Cancel until
+FinishUpload is first sent. Cancel sends `CancelUpload` (resent a few times) for the partial
+upload, including one that `BeginUpload` returns after the tap. A partial upload the daemon never
+hears about stays until a later upload to the project clears stale ones. While the upload runs,
+the sheet stays up, the screen does not auto-lock, and a background-task assertion keeps sending
+briefly after the user switches apps; once iOS suspends the app, sending resumes when it returns
+to the foreground. No background `URLSession` is used. The finished sheet shows the
+project-relative path with Copy.
+From a session, the path is also appended to the composer draft as a code span, so the agent
+learns where the file is. It is absolute when the session works outside the primary checkout (a
+workstream worktree). A share-sheet ("Share → ycc") extension is not built.
+
 Usage analytics (`docs/design/usage-analytics.md`) are recorded by YccKit's `UsageAnalytics`
 (thread-safe, unit-tested off-device) and wired in `App/Analytics.swift`: the home router's top
 destination is the current screen, `.trackedView`/`.trackedFlow` mark sheets and pushed surfaces
