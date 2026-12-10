@@ -216,6 +216,7 @@ struct SessionView: View {
 
     private let client: YccClient
     private let sessionList: SessionListModel?
+    private let needsYou: NeedsYouModel?
     @State private var fallbackFollowUp = false
     /// A `ForkSession` call is in flight (one fork per tap).
     @State private var isForking = false
@@ -249,12 +250,13 @@ struct SessionView: View {
     init(
         client: YccClient, project: String = "", sessionID: String, live: Bool, title: String = "",
         focusRowID: String? = nil, focusTasks: [String] = [],
-        models: SessionModelCache? = nil, sessionList: SessionListModel? = nil
+        models: SessionModelCache? = nil, sessionList: SessionListModel? = nil, needsYou: NeedsYouModel? = nil
     ) {
         self.client = client
         self.focusRowID = focusRowID
         self.focusTasks = focusTasks
         self.sessionList = sessionList
+        self.needsYou = needsYou
         self.project = project
         self.sessionID = sessionID
         let make = {
@@ -542,7 +544,9 @@ struct SessionView: View {
             // follows what this session's stream shows: reload the list when
             // the session finishes, resumes or asks and the row still says
             // otherwise. Initial, so reopening a stale row corrects it too.
-            .onChange(of: listedRowState, initial: true) { reconcileListedRow() }
+            .onChange(of: listedRowState, initial: true) { _, current in
+                reconcileListedRow(current)
+            }
             .task(id: project) {
                 quickReplies = (try? await client.getQuickReplies(project: project)) ?? []
             }
@@ -1316,25 +1320,27 @@ struct SessionView: View {
         var phase: SessionProjection.Phase
         var awaitingJobs: Bool
         var waiting: Bool
+        var finishedTurnEndSeq: Int64?
     }
 
     private var listedRowState: ListedRowState {
         ListedRowState(
             replayed: model.hasCompletedInitialReplay, live: model.mode == .live,
             phase: model.phase, awaitingJobs: model.chrome.awaitingJobs,
-            waiting: model.pendingQuestion != nil)
+            waiting: model.pendingQuestion != nil, finishedTurnEndSeq: model.visibleFinishedTurnEndSeq)
     }
 
-    /// Reload the session list when its row for this session disagrees with
-    /// the stream (``SessionListModel/rowDisagrees(_:live:phase:awaitingJobs:waiting:)``).
-    /// Only a change in the stream's state calls this, so a disagreement the
-    /// reload does not settle is not retried in a loop.
-    private func reconcileListedRow() {
-        let state = listedRowState
-        guard state.replayed, let sessionList,
-              let row = sessionList.session(sessionID: sessionID),
-              SessionListModel.rowDisagrees(row, live: state.live, phase: state.phase,
-                  awaitingJobs: state.awaitingJobs, waiting: state.waiting)
+    /// Reload the session list when its summary disagrees with the stream.
+    /// The trigger observes only stream state, not the list, so a refresh that
+    /// does not settle a disagreement does not trigger another refresh.
+    private func reconcileListedRow(_ current: ListedRowState) {
+        guard current.replayed, let sessionList else { return }
+        let row = sessionList.session(sessionID: sessionID)
+        // A fast turn can finish between renders, leaving phase and flags
+        // unchanged while the list still shows the previous reply (or no row).
+        let updatedReply = (current.finishedTurnEndSeq ?? 0) > (row?.turnEndSeq ?? 0)
+        guard updatedReply || row.map({ SessionListModel.rowDisagrees($0, live: current.live,
+            phase: current.phase, awaitingJobs: current.awaitingJobs, waiting: current.waiting) }) == true
         else { return }
         Task { await sessionList.refresh() }
     }
@@ -1388,6 +1394,9 @@ struct SessionView: View {
                     onEditFailedMessage: { id in restoreFailedMessage(id) }
                 )
                 LiveTranscriptTail(model: model)
+                if let sessionList, let needsYou {
+                    SessionRevisitFooter(transcript: model, list: sessionList, needsYou: needsYou)
+                }
                 // A small marker row tells us geometrically when the latest
                 // content is visible. With this eager VStack the marker remains
                 // mounted while offscreen, so lifecycle callbacks cannot answer

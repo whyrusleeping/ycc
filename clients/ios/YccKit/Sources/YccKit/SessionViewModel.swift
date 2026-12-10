@@ -105,7 +105,8 @@ public final class SessionViewModel {
     /// storage identity detects changes to durable rows and live-tail targets;
     /// reveal frames only update the separately stored paced mirror.
     private func publishProjection() {
-        if !Self.sharesStorage(durableRows, projection.durableRows) {
+        let rowsChanged = !Self.sharesStorage(durableRows, projection.durableRows)
+        if rowsChanged {
             durableRows = projection.durableRows
         }
         if pacesLiveTails {
@@ -116,7 +117,9 @@ public final class SessionViewModel {
             liveTails = projection.liveTails
         }
         let next = Chrome(projection)
+        let phaseChanged = next.phase != chrome.phase
         if next != chrome { chrome = next }
+        if rowsChanged || phaseChanged { updateVisibleTurnEndSeq() }
     }
 
     private func publishLiveTargets() {
@@ -380,10 +383,47 @@ public final class SessionViewModel {
     /// Only the recent page is mounted initially; all rows remain in the reducer
     /// for tool pairing, pending questions, and the reconnect cursor. Keep the
     /// start fixed as live rows arrive so reading scrollback does not remove rows.
-    public private(set) var earlierRowCount = 0
+    public private(set) var earlierRowCount = 0 {
+        didSet {
+            if oldValue != earlierRowCount, !source.supportsIndexedSessionView { updateVisibleTurnEndSeq() }
+        }
+    }
     public var visibleDurableRows: ArraySlice<TranscriptRow> {
         durableRows.dropFirst(source.supportsIndexedSessionView ? 0 : earlierRowCount)
     }
+
+    // A cold mirror so list reconciliation does not observe the hot row array.
+    private var visibleTurnEndSeq: Int64?
+
+    private func updateVisibleTurnEndSeq() {
+        var seq: Int64?
+        switch phase {
+        case .running, .paused: seq = nil
+        case .idle, .error, .stopped:
+            // Copied history before a fork belongs to the parent. Take the max
+            // event seq, not the last row by stable presentation position.
+            seq = visibleDurableRows.reversed().lazy.prefix { row in
+                if case .forked = row.kind { return false }
+                return true
+            }.compactMap(\.turnEndSeq).max()
+        }
+        if seq != visibleTurnEndSeq { visibleTurnEndSeq = seq }
+    }
+
+    /// Latest mounted coordinator turn end, when the stream has finished replay
+    /// and is not waiting for the user or delegated work.
+    public var visibleFinishedTurnEndSeq: Int64? {
+        guard hasCompletedInitialReplay, pendingQuestion == nil, !chrome.awaitingJobs else { return nil }
+        return visibleTurnEndSeq
+    }
+
+    /// The list and stream can arrive in either order. Only settle the exact
+    /// latest mounted turn, and hide Done while an interaction could start work.
+    public func showsRevisitTurn(_ seq: Int64) -> Bool {
+        visibleFinishedTurnEndSeq == seq && pendingControl == nil && !isReopening
+            && !pendingUserMessages.contains { !$0.isFailed }
+    }
+
     /// Bumped whenever an earlier page is prepended, so the view can restore
     /// its "Load earlier" scroll anchor once the rows are actually installed
     /// (a fetched page lands asynchronously, after the anchor request).

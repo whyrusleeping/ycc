@@ -120,6 +120,9 @@ public struct TranscriptRow: Identifiable, Equatable, Sendable {
     /// Latest durable sequence that changed this stable row. For legacy rows it
     /// equals `seq`; indexed page/detail merges use it to reject stale responses.
     public var updatedSeq: Int64
+    /// The actual coordinator idle/error event shown by this row, if any.
+    /// An indexed row's stable position and version need not be this event's seq.
+    fileprivate(set) var turnEndSeq: Int64?
     /// The actor that produced the row.
     public var actor: String
     /// Delivery state for a user message; nil for every other row kind.
@@ -1220,6 +1223,7 @@ public struct SessionProjection: Sendable, Equatable {
             userInputStatus: row.userInputStatus,
             actorEmoji: stableActorEmoji(row.actor), detailAvailable: encoded.hasDetail_p,
             isRoutineActivity: row.isRoutineActivity)
+        row.turnEndSeq = projection.durableRows.lazy.compactMap(\.turnEndSeq).max()
         return row
     }
 
@@ -1241,18 +1245,22 @@ public struct SessionProjection: Sendable, Equatable {
         isRoutineActivity: Bool = false
     ) {
         let actor = actorOverride ?? event.actor
-        durableRows.append(
-            TranscriptRow(
-                id: id ?? "seq-\(event.seq)",
-                kind: kind,
-                seq: event.seq,
-                actor: actor,
-                ts: event.ts,
-                userInputStatus: userInputStatus,
-                actorEmoji: subagentEmoji(for: actor),
-                isRoutineActivity: isRoutineActivity
-            )
+        var row = TranscriptRow(
+            id: id ?? "seq-\(event.seq)",
+            kind: kind,
+            seq: event.seq,
+            actor: actor,
+            ts: event.ts,
+            userInputStatus: userInputStatus,
+            actorEmoji: subagentEmoji(for: actor),
+            isRoutineActivity: isRoutineActivity
         )
+        // Match the daemon's sessionTurnEnd actor/type check, not the render kind.
+        if (event.actor.isEmpty || event.actor == "coordinator"),
+           event.type == "session_idle" || event.type == "session_error" {
+            row.turnEndSeq = event.seq
+        }
+        durableRows.append(row)
     }
 
     // MARK: - Payload parsing

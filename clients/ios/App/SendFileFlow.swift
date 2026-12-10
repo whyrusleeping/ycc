@@ -19,11 +19,13 @@ struct SendFileFlow: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .fileImporter(isPresented: $isPickerPresented, allowedContentTypes: [.item]) { result in
+            .fileImporter(isPresented: $isPickerPresented, allowedContentTypes: [.item], allowsMultipleSelection: false) { result in
                 switch result {
-                case .success(let url): open(url)
+                case .success(let urls): if let url = urls.first { open(url) }
                 case .failure(let error): openError = error.localizedDescription
                 }
+            } onCancellation: {
+                Analytics.action("send_file.cancel", attrs: ["stage": "picker"])
             }
             .sheet(item: $upload) { model in
                 SendFileSheet(model: model, mentionsInComposer: onSent != nil)
@@ -49,7 +51,10 @@ struct SendFileFlow: ViewModifier {
             open: { try await LocalUploadFile.open(url) })
         // Outcomes reach the caller whether or not the sheet is on screen.
         let onSent = onSent, app = app
-        model.onFinish = { path in onSent?(path) }
+        model.onFinish = { path in
+            Analytics.action("send_file.submit", via: .auto)
+            onSent?(path)
+        }
         model.onUnauthorized = { app.handleUnauthorized() }
         upload = model
         model.start()
@@ -102,7 +107,7 @@ private struct SendFileSheet: View {
                     if model.canCancel {
                         ToolbarItem(placement: .cancellationAction) {
                             Button("Cancel", role: .cancel) {
-                                Analytics.action("send_file.cancel")
+                                Analytics.action("send_file.cancel", attrs: ["stage": "upload"])
                                 model.cancel()
                             }
                         }
@@ -163,6 +168,7 @@ private struct SendFileSheet: View {
                         .textSelection(.enabled)
                     Spacer()
                     Button {
+                        Analytics.action("send_file.copy_path")
                         UIPasteboard.general.string = path
                         copied = true
                     } label: {

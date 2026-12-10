@@ -169,6 +169,25 @@ store directly; the header names the raw JSONL directory for deeper digging.
 | `--top N` | max rows per section (default 25, 0 = all) |
 | `--json` | print the raw `GetUiAnalytics` response |
 
+#### Daily counts for a UI action
+
+To count iOS **Done** actions by day (queue and session combined), run this on
+the daemon host. For the web equivalent use `web` and `sessions.done`; find
+other IDs under **Actions** in `ycc analytics --top 0`.
+
+```sh
+dir=$(ycc analytics --days 1 --json | jq -er '.storageDir')
+jq -Rr --arg client ios --arg action needs_you.done '
+  fromjson? | select(.client == $client and .kind == "action" and .name == $action)
+  | .t / 1000 | strftime("%Y-%m-%d")
+' "$dir"/events-*.jsonl | sort | uniq -c
+```
+
+This prints a count and UTC date for each day with a match in the retained
+monthly files (up to 12 months), not just the CLI's trailing window. Counts are
+recorded actions, not unique sessions or necessarily successful operations.
+Missing events can also mean an older client or a dropped batch.
+
 ### `ycc problems` — harness problem reports
 
 Lists the reports that unattended sessions (work loop, automatic grooms) and

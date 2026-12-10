@@ -64,6 +64,7 @@ private final class FakeNeedsYouSource: NeedsYouSource, @unchecked Sendable {
     var questionGate: ListGate?
     var answerGate: ListGate?
     var doneError: Error?
+    var doneGate: ListGate?
     var previousDoneThrough = ""
     private(set) var questionReads: [String] = []
     private(set) var answers: [(sessionID: String, optionIndex: Int, askSeq: Int64)] = []
@@ -93,10 +94,11 @@ private final class FakeNeedsYouSource: NeedsYouSource, @unchecked Sendable {
     func markSessionDone(
         project: String, sessionID: String, doneThrough: String, restore: Bool
     ) async throws -> Ycc_V1_MarkSessionDoneResponse {
-        let error = lock.withLock {
+        let (error, gate) = lock.withLock {
             doneCalls.append((project, sessionID, doneThrough, restore))
-            return doneError
+            return (doneError, doneGate)
         }
+        await gate?.wait()
         if let error { throw error }
         var response = Ycc_V1_MarkSessionDoneResponse()
         response.previousDoneThrough = previousDoneThrough
@@ -324,6 +326,8 @@ final class NeedsYouModelTests: XCTestCase {
         let receipt = await model.markDone(reply, list: list)
         XCTAssertEqual(receipt?.previousDoneThrough, "2026-12-01T00:00:00Z")
         XCTAssertEqual(receipt?.project, "p")
+        XCTAssertEqual(model.doneReceipt, receipt)
+        XCTAssertNil(list.revisitSession(sessionID: "reply"))
         XCTAssertEqual(source.doneCalls.map(\.doneThrough), ["2026-12-08T10:00:00.5Z"])
         XCTAssertEqual(source.doneCalls.map(\.restore), [false])
         XCTAssertTrue(list.sessions.isEmpty)
@@ -356,6 +360,33 @@ final class NeedsYouModelTests: XCTestCase {
         XCTAssertEqual(model.errorMessage, "Couldn’t mark done: offline")
     }
 
+    func testOlderUndoCannotRestoreOverANewerDoneForSameSession() async throws {
+        let first = row("s", lastActivity: "1", toRevisit: true, turnEndedAt: "2026-12-08T10:00:00Z")
+        var next = first
+        next.turnEndedAt = "2026-12-08T10:01:00Z"
+        let pages = QueueListSource(pages: ["p": page([first])])
+        let list = SessionListModel(source: pages, retryDelays: [], partialPublishDelay: nil)
+        await list.refresh()
+        let source = FakeNeedsYouSource(), model = NeedsYouModel(source: source)
+        pages.setPage("p", page([next]))
+        let result = await model.markDone(first, list: list)
+        let old = try XCTUnwrap(result)
+        await list.refresh()
+
+        let started = expectation(description: "second Done admitted")
+        let gate = ListGate()
+        source.doneGate = gate
+        let second = Task { await model.markDone(next, list: list) { started.fulfill() } }
+        await fulfillment(of: [started], timeout: 2)
+        XCTAssertNil(model.doneReceipt, "The stale Undo must disappear before the newer RPC returns")
+        let undo = Task { await model.undoDone(old, list: list) { XCTFail("Stale Undo counted") } }
+        await gate.open()
+        let new = await second.value, restored = await undo.value
+        XCTAssertNotNil(new)
+        XCTAssertFalse(restored)
+        XCTAssertFalse(source.doneCalls.contains(where: \.restore))
+    }
+
     func testRevisitOnlyPinsFeedTheQueueButNotTheLists() async {
         // The daemon pins a to-revisit reply beyond the first page; the
         // lists keep to live and flagged pins, the queue takes it.
@@ -369,6 +400,8 @@ final class NeedsYouModelTests: XCTestCase {
         XCTAssertEqual(list.allSessions.map(\.sessionID), ["recent"])
         list.selectedProject = "p"
         XCTAssertEqual(list.sessions.map(\.sessionID), ["recent"])
+        XCTAssertEqual(list.revisitSession(sessionID: "old-reply"), old)
+        XCTAssertNil(list.revisitSession(sessionID: "recent"))
         XCTAssertEqual(list.activity(forProject: "p").unread, 0)
         list.selectNeedsYou()
         XCTAssertEqual(list.sessions.map(\.sessionID), ["old-reply"])

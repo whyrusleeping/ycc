@@ -46,6 +46,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     ) async {
         guard let link = response.notification.request.content.userInfo["url"] as? String,
               let url = URL(string: link) else { return }
+        if response.actionIdentifier == UNNotificationDefaultActionIdentifier {
+            Analytics.action("push.open_notification", via: .link)
+        }
         await open(url)
     }
 
@@ -133,11 +136,13 @@ struct PushDevicesView: View {
                 if status == .denied {
                     Button("Open iOS Settings") {
                         if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+                            Analytics.action("push.open_settings")
                             UIApplication.shared.open(url)
                         }
                     }
                 } else if status == .notDetermined {
                     Button("Allow notifications") {
+                        Analytics.action("push.allow_notifications")
                         Task {
                             await PushPermission.requestAndRegister()
                             status = await PushPermission.status()
@@ -161,6 +166,7 @@ struct PushDevicesView: View {
                     deviceRow(device)
                         .swipeActions {
                             Button("Remove", role: .destructive) {
+                                Analytics.action("push.remove_device", via: .swipe)
                                 Task {
                                     await model.remove(id: device.id)
                                     if device.id == app.push.device.id, !model.devices.contains(where: { $0.id == device.id }) {

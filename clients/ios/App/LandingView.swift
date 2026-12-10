@@ -109,8 +109,8 @@ struct LandingView: View {
     @State private var allowance: SubscriptionAllowanceMeterModel?
     /// The "Needs you" queue's gates, one-tap answers and Done.
     @State private var needsYou: NeedsYouModel?
-    /// The latest Done, while its Undo bar shows.
-    @State private var doneReceipt: NeedsYouDoneReceipt?
+    /// The queue and the transcript share one timed Undo offer.
+    private var doneReceipt: NeedsYouDoneReceipt? { needsYou?.doneReceipt }
     /// Open on "Needs you" once a load that succeeds after this moment
     /// completes, when the queue holds anything (phone layout in portrait):
     /// set at launch and on returning after a while away; nil once decided.
@@ -441,10 +441,9 @@ struct LandingView: View {
             guard doneReceipt != nil else { return }
             try? await Task.sleep(nanoseconds: 8_000_000_000)
             guard !Task.isCancelled else { return }
-            withAnimation(.snappy) { doneReceipt = nil }
+            withAnimation(.snappy) { needsYou?.dismissDoneReceipt() }
         }
-        .onChange(of: model?.showsNeedsYou ?? false) { _, shows in
-            if !shows { doneReceipt = nil }
+        .onChange(of: model?.showsNeedsYou ?? false) { _, _ in
             needsYou?.clearError()
         }
     }
@@ -556,13 +555,18 @@ struct LandingView: View {
         }
     }
 
+    /// The detail screen takes precedence when the queue is beside it in the sidebar.
+    private var analyticsScreen: String {
+        router.path.last?.analyticsView ?? (homeListVisible && model?.showsNeedsYou == true ? "needs_you" : "home")
+    }
+
     /// Analytics, auth, search and scope observers.
     private func modelObservers(_ content: some View) -> some View {
         content
         // Usage analytics: the stack's top screen, with the drawer as an
         // overlay while it is open.
-        .onChange(of: router.path, initial: true) { _, path in
-            UsageAnalytics.shared.setScreen(path.last?.analyticsView ?? "home")
+        .onChange(of: analyticsScreen, initial: true) { _, screen in
+            UsageAnalytics.shared.setScreen(screen)
         }
         // Two-pane, the other way: a project-wide screen switched to another
         // project by its own picker carries a project-scoped sidebar along.
@@ -1037,7 +1041,7 @@ struct LandingView: View {
                     live: live, title: title,
                     focusRowID: focusRow.isEmpty ? nil : focusRow,
                     focusTasks: tasks,
-                    models: app.dataCache.sessionModels, sessionList: model)
+                    models: app.dataCache.sessionModels, sessionList: model, needsYou: needsYou)
             case let .taskDetail(project, taskID, title):
                 TaskDetailView(
                     client: client, project: project,
@@ -1664,6 +1668,11 @@ struct LandingView: View {
                 focusRow: hit.rowID,
                 tasks: SessionListModel.taskIDs(for: hit.session)))
         } else if let session = model.session(sessionID: id) {
+            if model.showsNeedsYou, let section = model.needsYouQueue.first(where: { section in
+                section.sessions.contains { $0.sessionID == id }
+            }) {
+                Analytics.action("needs_you.open", via: .keyboard, attrs: ["kind": section.kind.rawValue])
+            }
             openFromList(sessionDestination(session, model: model))
         } else {
             return
@@ -2127,19 +2136,20 @@ struct LandingView: View {
         _ session: Ycc_V1_SessionSummary, model: SessionListModel,
         needsYou: NeedsYouModel, via: UsageAnalytics.Via
     ) {
-        Analytics.action("needs_you.done", via: via)
         Task {
-            if let receipt = await needsYou.markDone(session, list: model) {
-                withAnimation(.snappy) { doneReceipt = receipt }
+            await needsYou.markDone(session, list: model) {
+                Analytics.action("needs_you.done", via: via, attrs: ["from": "queue"])
             }
         }
     }
 
     private func undoDone(_ receipt: NeedsYouDoneReceipt) {
         guard let model, let needsYou else { return }
-        Analytics.action("needs_you.undo_done")
-        withAnimation(.snappy) { doneReceipt = nil }
-        Task { await needsYou.undoDone(receipt, list: model) }
+        Task {
+            await needsYou.undoDone(receipt, list: model) {
+                Analytics.action("needs_you.undo_done", attrs: ["from": "queue"])
+            }
+        }
     }
 
     /// The asking rows whose gates the queue reads, keyed by row version.
@@ -2163,7 +2173,7 @@ struct LandingView: View {
         guard !twoPane, isPortrait, router.path.isEmpty, !drawerOpen, !model.showsNeedsYou else { return }
         let counts = model.needsYouCounts
         guard counts.questions + counts.toRevisit > 0 else { return }
-        Analytics.action("scope.needs_you", attrs: ["from": "default"])
+        Analytics.action("scope.needs_you", via: .auto, attrs: ["from": "default"])
         model.selectNeedsYou()
     }
 

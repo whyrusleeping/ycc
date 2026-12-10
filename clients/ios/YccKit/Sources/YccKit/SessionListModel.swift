@@ -616,6 +616,12 @@ public final class SessionListModel {
     /// (``needsYouSections(from:)``).
     public var needsYouQueue: [SessionSection] { needsYouRows.sections }
 
+    /// Consult the same queue as the list (including its pins and optimistic
+    /// settlements), regardless of the scope the session was opened from.
+    public func revisitSession(sessionID: String) -> Ycc_V1_SessionSummary? {
+        needsYouQueue.first { $0.kind == .toRevisit }?.sessions.first { $0.sessionID == sessionID }
+    }
+
     /// How many questions and replies to revisit the queue holds, for its chip.
     public var needsYouCounts: (questions: Int, toRevisit: Int) {
         let sections = needsYouRows.sections

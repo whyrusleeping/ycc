@@ -223,7 +223,54 @@ private struct NeedsYouHeader: View {
     }
 }
 
-/// The bar a Done leaves at the bottom of the queue for a few seconds.
+/// Keep the queue action next to the reply it settles (not in the toolbar,
+/// which is also on screen when reading or searching older history).
+struct SessionRevisitFooter: View {
+    let transcript: SessionViewModel
+    let list: SessionListModel
+    let needsYou: NeedsYouModel
+    @State private var error: String?
+
+    var body: some View {
+        if let row = list.revisitSession(sessionID: transcript.sessionID),
+           !row.turnEndedAt.isEmpty, transcript.showsRevisitTurn(row.turnEndSeq) {
+            HStack {
+                Text("On your To revisit list")
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button("Done") {
+                    Task {
+                        error = nil
+                        let receipt = await needsYou.markDone(row, list: list) {
+                            Analytics.action("needs_you.done", attrs: ["from": "session"])
+                        }
+                        if receipt == nil { error = needsYou.errorMessage }
+                    }
+                }
+                .buttonStyle(.bordered)
+                .disabled(needsYou.doneUpdatingIDs.contains(row.sessionID))
+                .accessibilityHint("Takes this session off To revisit")
+            }
+            .font(.subheadline)
+        }
+        if let receipt = needsYou.doneReceipt, receipt.sessionID == transcript.sessionID {
+            NeedsYouUndoBar(title: receipt.title) {
+                Task {
+                    error = nil
+                    let restored = await needsYou.undoDone(receipt, list: list) {
+                        Analytics.action("needs_you.undo_done", attrs: ["from": "session"])
+                    }
+                    if !restored { error = needsYou.errorMessage }
+                }
+            }
+        }
+        if let error {
+            Text(error).font(.footnote).foregroundStyle(.red)
+        }
+    }
+}
+
+/// The bar a Done leaves at the bottom of the queue or transcript for a few seconds.
 struct NeedsYouUndoBar: View {
     let title: String
     let undo: () -> Void

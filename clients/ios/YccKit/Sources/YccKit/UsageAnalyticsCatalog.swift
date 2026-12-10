@@ -29,7 +29,7 @@ public enum UsageAnalyticsCatalog {
     }
 
     public static let views: [String] = [
-        "home", "session", "task", "backlog", "workloop", "workstreams", "usage", "memory", "file",
+        "home", "needs_you", "session", "task", "backlog", "workloop", "workstreams", "usage", "memory", "file",
         "settings", "drawer", "connect",
         "session_settings", "session_usage", "question", "files", "diff", "anthropic_login",
         "model_editor", "tier_editor", "health", "host_performance", "watches", "watch", "activity",
@@ -41,7 +41,7 @@ public enum UsageAnalyticsCatalog {
     public static let actions: [String] = [
         "composer.send", "composer.attach_image",
         "composer.quick_reply", "composer.quick_reply_undo", "composer.menu_action",
-        "settings.quick_replies.save",
+        "settings.quick_replies.save", "settings.subscription.save",
         "session.interrupt", "session.resume", "session.retry", "session.rollover", "session.settings",
         "session.activity", "session.stream_retry", "preset.start",
         "session.stop_open", "session.stop.confirm", "session.stop.cancel",
@@ -77,7 +77,8 @@ public enum UsageAnalyticsCatalog {
         "history.branch", "history.open_commit", "history.open_session", "history.open_task",
         "history.load_more", "history.show_head",
         "file.publish", "file.unpublish", "files.show_hidden",
-        "send_file.open", "send_file.cancel", "send_file.retry",
+        "send_file.open", "send_file.cancel", "send_file.retry", "send_file.submit", "send_file.copy_path",
+        "push.open_notification", "push.allow_notifications", "push.open_settings", "push.remove_device",
         "refresh", "health.check_now",
         "coordination.post_notice", "coordination.clear_notice", "coordination.open_session",
         "settings.session_coordination",

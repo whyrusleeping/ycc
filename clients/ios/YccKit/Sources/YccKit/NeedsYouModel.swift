@@ -110,6 +110,7 @@ public struct NeedsYouDoneReceipt: Equatable, Sendable {
     public let sessionID: String
     public let project: String
     public let title: String
+    public let doneThrough: String
     public let previousDoneThrough: String
 }
 
@@ -141,6 +142,10 @@ public final class NeedsYouModel {
     @ObservationIgnored private var nextReadToken = 0
     public private(set) var answeringIDs: Set<String> = []
     public private(set) var doneUpdatingIDs: Set<String> = []
+    /// One Undo offer shared by the queue and the open transcript.
+    public private(set) var doneReceipt: NeedsYouDoneReceipt?
+
+    public func dismissDoneReceipt() { doneReceipt = nil }
     /// Why the latest answer, Done or Undo failed; cleared by the next attempt.
     public private(set) var errorMessage: String?
     public private(set) var unauthorized = false
@@ -279,12 +284,16 @@ public final class NeedsYouModel {
     /// Done for a reply to revisit: off the queue at once, back on failure.
     /// Returns what Undo needs.
     public func markDone(
-        _ session: Ycc_V1_SessionSummary, list: SessionListModel
+        _ session: Ycc_V1_SessionSummary, list: SessionListModel, onAttempt: () -> Void = {}
     ) async -> NeedsYouDoneReceipt? {
         let id = session.sessionID
-        guard !doneUpdatingIDs.contains(id), !session.turnEndedAt.isEmpty else { return nil }
+        guard !doneUpdatingIDs.contains(id), !session.turnEndedAt.isEmpty,
+              list.revisitSession(sessionID: id)?.turnEndedAt == session.turnEndedAt else { return nil }
         doneUpdatingIDs.insert(id)
         defer { doneUpdatingIDs.remove(id) }
+        // Restoring a prior turn's mark must not race the newer Done.
+        if doneReceipt?.sessionID == id { dismissDoneReceipt() }
+        onAttempt()
         errorMessage = nil
         let project = list.project(for: session)
         list.settleReply(sessionID: id, turnEndedAt: session.turnEndedAt, project: project)
@@ -293,10 +302,12 @@ public final class NeedsYouModel {
                 project: project, sessionID: id, doneThrough: session.turnEndedAt, restore: false)
             list.confirmSettledReply(sessionID: id)
             Task { await list.refresh() }
-            return NeedsYouDoneReceipt(
+            let receipt = NeedsYouDoneReceipt(
                 sessionID: id, project: project,
-                title: SessionListModel.displayTitle(for: session),
+                title: SessionListModel.displayTitle(for: session), doneThrough: session.turnEndedAt,
                 previousDoneThrough: response.previousDoneThrough)
+            doneReceipt = receipt
+            return receipt
         } catch YccError.unauthorized {
             list.unsettleReply(sessionID: id)
             unauthorized = true
@@ -310,7 +321,13 @@ public final class NeedsYouModel {
 
     /// Undo a Done: put the previous mark back and the reply on the queue.
     @discardableResult
-    public func undoDone(_ receipt: NeedsYouDoneReceipt, list: SessionListModel) async -> Bool {
+    public func undoDone(
+        _ receipt: NeedsYouDoneReceipt, list: SessionListModel, onAttempt: () -> Void = {}
+    ) async -> Bool {
+        guard doneReceipt == receipt, doneUpdatingIDs.insert(receipt.sessionID).inserted else { return false }
+        defer { doneUpdatingIDs.remove(receipt.sessionID) }
+        dismissDoneReceipt()
+        onAttempt()
         errorMessage = nil
         do {
             _ = try await source.markSessionDone(

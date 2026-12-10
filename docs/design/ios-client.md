@@ -136,7 +136,10 @@ again. An Undo bar
 then stays for eight seconds and restores the previous mark. The home refresh asks
 `ListHomeSessions` for `pin_needs_you`, so replies to revisit and questions beyond a project's
 first page are in the queue too; the session lists and badges leave out pins that are neither live
-nor flagged. Tapping a row opens its session.
+nor flagged. Tapping a row opens its session; opening it marks it read, not Done. The transcript
+also offers Done below the reply when that session is on To revisit and the loaded rows include
+the listed turn end. It settles the same turn, with the same eight-second Undo, without leaving
+the conversation.
 
 A project scope's list opens with the "Since you last looked" card (spec §18.5) when anything
 changed since the last look: tasks completed, blocked, in review and new for you (up to four each,

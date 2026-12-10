@@ -321,6 +321,7 @@ struct SubscriptionAccountEditorView: View {
 
     private func save() async {
         if await model.save(draft, for: accountID) {
+            Analytics.action("settings.subscription.save")
             onChanged()
             dismiss()
         }

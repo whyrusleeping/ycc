@@ -92,11 +92,17 @@ The web client's catalog is built from its sources: `clients/web/scripts/tracked
 every literal name it records (`data-track`, `track.action`, flows, modal views, menu and palette
 action ids) and Vite defines the list at build time, so new instrumentation is catalogued without
 a hand-kept list; names built at run time are added with `track.catalog`. The iOS client keeps its
-catalog by hand in `clients/ios/App/Analytics.swift`.
+catalog in `clients/ios/YccKit/Sources/YccKit/UsageAnalyticsCatalog.swift`; a source-scan test checks its entries.
 
 ## Report contents
 
 Per client: visits, active days, versions seen; time per display and orientation; views by count
 and total/median dwell; actions by count with `via` breakdown and the views they happen on; top
-navigation paths; errors by code; abandoned flows (`*.open` without a matching `*.submit`);
-never-used catalog entries.
+navigation paths; errors by code; an estimate of abandoned flows (opens minus submits and cancels
+in the window, not matched per visit); and entries in the latest client catalog not observed in the window.
+
+For day-by-day counts of a named action on one client, use the
+[`jq` recipe in the CLI guide](../cli.md#daily-counts-for-a-ui-action) on the retained JSONL.
+iOS records Done and Undo from both the Needs you queue and the session under the same action
+IDs (`needs_you.done`, `needs_you.undo_done`). Their `from` attribute identifies the control
+(`queue` or `session`) even when both are visible side by side; older queue events lack `from`.

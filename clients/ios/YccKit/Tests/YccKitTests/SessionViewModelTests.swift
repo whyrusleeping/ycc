@@ -754,6 +754,78 @@ final class SessionViewModelTests: XCTestCase {
         XCTAssertEqual(vm.visibleDurableRows.first?.id, first?.id, "mounted from the opening prompt")
     }
 
+    func testRevisitRequiresTheLoadedTurnAndInactiveSession() async {
+        let reply = event(4, "session_idle", #"{"report":"Finished"}"#)
+        for (tail, eligible) in [
+            ([Ycc_V1_Event](), true),
+            ([event(5, "resumed", "{}")], false),
+            ([event(5, "interrupted", "{}")], false),
+            ([event(5, "question_asked", #"{"prompt":"Proceed?"}"#)], false),
+            ([event(5, "session_idle", #"{"report":"Progress","awaiting_jobs":true}"#)], false),
+            ([event(5, "session_forked", #"{"parent":"original"}"#)], false),
+        ] {
+            let source = MockSource()
+            source.transcript = [reply] + tail
+            let vm = SessionViewModel(source: source, sessionID: "reply", mode: .persisted)
+            XCTAssertFalse(vm.showsRevisitTurn(4), "no transcript yet")
+            vm.start()
+            await waitUntil { vm.state == .finished }
+            XCTAssertEqual(vm.showsRevisitTurn(4), eligible)
+            XCTAssertFalse(vm.showsRevisitTurn(6), "list ahead of the loaded reply")
+        }
+    }
+
+    func testRevisitTracksLatestIndexedTurnAcrossCoalescedReplies() async {
+        func row(_ events: Ycc_V1_Event...) -> Ycc_V1_SessionPresentationRow {
+            var row = Ycc_V1_SessionPresentationRow()
+            row.positionSeq = events.first!.seq
+            row.id = "seq-\(row.positionSeq)"
+            row.updatedSeq = events.last!.seq
+            row.events = events
+            return row
+        }
+        var view = Ycc_V1_GetSessionViewResponse()
+        view.state.phase = "idle"
+        view.state.indexedThroughSeq = 4
+        view.rows = [row(event(4, "session_idle", #"{"report":"First"}"#))]
+        let source = KeepaliveStreamSource(view: view)
+        let actions = MockActionSource()
+        let vm = SessionViewModel(source: source, actions: actions, sessionID: "replies",
+                                  mode: .live, publishInterval: 0)
+        vm.start()
+        defer { vm.stop() }
+        await waitUntil { source.isSubscribed && vm.hasCompletedInitialReplay }
+        XCTAssertTrue(vm.showsRevisitTurn(4))
+
+        var update = Ycc_V1_SessionViewUpdate()
+        update.seq = 10
+        update.state = view.state
+        update.state.indexedThroughSeq = 10
+        update.upsertedRows = [
+            row(event(5, "model_turn", #"{"text":"Intermediate output"}"#)),
+            row(event(6, "session_idle", #"{"report":"Second"}"#)),
+            row(event(7, "model_turn", #"{"text":"Third"}"#), event(8, "session_idle", #"{"report":"Third"}"#)),
+            row(event(9, "session_notice", #"{"text":"Unrelated notice"}"#)),
+            row(event(10, "session_error", #"{"msg":"Background error"}"#, actor: "helper")),
+        ]
+        source.send(update)
+        await waitUntil { vm.projection.lastPersistedSeq == 10 }
+        XCTAssertEqual(vm.phase, .idle, "the phase stayed idle across the burst")
+        XCTAssertEqual(vm.visibleFinishedTurnEndSeq, 8, "reconciliation can see the new finish despite unchanged flags")
+        XCTAssertFalse(vm.showsRevisitTurn(4), "the cached summary names a historical reply")
+        XCTAssertFalse(vm.showsRevisitTurn(5), "a model message isn't a turn end")
+        XCTAssertFalse(vm.showsRevisitTurn(6), "the intermediate reply is already superseded")
+        XCTAssertFalse(vm.showsRevisitTurn(7), "the stable row position isn't the turn end")
+        XCTAssertFalse(vm.showsRevisitTurn(9), "a system notice isn't a turn end")
+        XCTAssertFalse(vm.showsRevisitTurn(10), "subagent errors aren't coordinator turn ends")
+        XCTAssertTrue(vm.showsRevisitTurn(8))
+
+        actions.nextError = YccError.rpc(message: "send failed")
+        await vm.send(text: "follow-up")
+        XCTAssertEqual(vm.pendingUserMessages.first?.status, .failed("send failed"))
+        XCTAssertTrue(vm.showsRevisitTurn(8), "a failed provisional send doesn't hide Done")
+    }
+
     func testInitialReplayReadinessWaitsForInstalledHistory() async {
         let source = SuspendedTranscriptSource()
         let vm = SessionViewModel(source: source, sessionID: "delayed", mode: .persisted)

@@ -9,7 +9,7 @@ import { authStore } from "../../api/auth";
 import { client, isUnauthorized } from "../../api/client";
 import { paths } from "../../app/paths";
 import type { GetProjectDigestResponse } from "../../gen/ycc/v1/ycc_pb";
-import { TaskLink } from "../backlog/parts";
+import { TaskPreviewLink } from "../backlog/parts";
 import { relativeTime } from "../sessions/feed";
 import { DIGEST_GROUP_LIMIT, digestSummary } from "./digest";
 
@@ -80,9 +80,10 @@ export function DigestCard({ project }: { project: string }) {
           </span>
           <span className="digest-card-tasks">
             {g.tasks.slice(0, DIGEST_GROUP_LIMIT).map((t) => (
-              <TaskLink key={t.id} project={project} id={t.id} title={`${t.id} · ${t.title}`}>
+              <TaskPreviewLink key={t.id} project={project} id={t.id} title={`${t.id} · ${t.title}`}
+                className="task-link" data-track="project.digest_task">
                 {t.id} {t.title}
-              </TaskLink>
+              </TaskPreviewLink>
             ))}
             {g.tasks.length > DIGEST_GROUP_LIMIT &&
               (g.key === "owner" ? (
