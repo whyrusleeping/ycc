@@ -1,13 +1,13 @@
 import Foundation
 
-/// The answer drafts for a pending `ask_user` gate, as the iOS answer sheet
+/// The answer drafts for a pending `ask_user` gate, as the iOS answer panel
 /// collects them: per question, a picked option or typed text. Pure, so the
 /// sizing and positional batch assembly are testable without SwiftUI.
 ///
 /// The drafts are keyed to the gate's `rowID` and sized to its question
 /// count. ``sync(to:)`` re-seeds them for a different gate and resizes them
 /// when the same gate changes shape, and every accessor is bounds-safe, so a
-/// gate that grows under an open sheet can never trap on an out-of-range index.
+/// gate that grows under an open panel can never trap on an out-of-range index.
 public struct QuestionAnswers: Equatable, Sendable {
     /// The `rowID` of the gate these drafts belong to.
     public private(set) var gateID: String

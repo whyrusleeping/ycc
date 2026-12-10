@@ -201,8 +201,8 @@ Session coordination through `SetProjectSettings`), its overflow menu also opens
 tasks it holds (or held earlier) and the paths it has changed but not committed, and the active
 notices with subject, poster, age and expiry. A form posts a notice (text, optional subject, 30
 minutes to 24 hours), and a swipe clears one with an optional reason; turned off meanwhile, the
-screen says so and points to Settings. The question sheet lists the active notices below
-the answers; and `coordination_notice` events (overlap notices and board digests) render as their
+screen says so and points to Settings. The answer panel lists the active notices below
+the options; and `coordination_notice` events (overlap notices and board digests) render as their
 own folded transcript rows. Session ids in notice text link to their session through the deep-link
 router, which resolves the project. Notice and intent text is untrusted peer content, shown as plain
 text.
@@ -225,12 +225,12 @@ with a source toggle (SVG as an image, HTML as a static page, both in script-dis
 page CSP blocks every load but inline styles and `data:` images; HTML link taps open http(s) and
 mailto outside the app and never navigate the view), and images and PDFs preview inline. Agent output cites files as markdown links and, far more
 often, as inline-code paths (`internal/x.go:42`); both are tappable wherever a file-link context is
-installed (transcripts with their question cards, the answer sheet, task bodies, memory, rendered
+installed (transcripts with their question cards, the answer panel, task bodies, memory, rendered
 markdown files). Code spans are recognized
 conservatively (known extensions or well-known names, no whitespace) and resolve from the project
-root; explicit links resolve against the document's directory. A link from a transcript opens a
-sheet with its own navigation stack, so the transcript never loses its place; one from the answer
-sheet opens over it, so the drafted answer is kept; links inside a
+root; explicit links resolve against the document's directory. A link from a transcript or the
+answer panel opens a sheet with its own navigation stack, so the transcript never loses its place
+and a drafted answer is kept; links inside a
 file push within whichever stack shows it. Links from a workstream session open that worktree's
 copy, with a visible note when the worktree has been reclaimed and the main checkout is shown.
 A line of only markdown images (`![alt](path)`) naming project files draws them inline through
@@ -240,7 +240,17 @@ remote images are never fetched and, like unreadable files, show as a linked "Im
 
 Transcript behavior follows the shared client contract in spec §18: durable rows, stable per-actor
 transient live tails for concurrent agents, no scroll jumps while reading history, structured
-question sheets, graceful interrupt/steer/resume, and confirmed hard stop. Within a session, each
+questions, graceful interrupt/steer/resume, and confirmed hard stop. A pending `ask_user` question
+takes the composer's place in an answer panel, as on the web, so the transcript above stays
+scrollable and its pictures, files and folded steps open while an answer is drafted. The panel
+shows the prompt, the options (in two columns on a wide pane such as the iPhone Duo's inner display)
+and an answer field; its prompt and options scroll inside it past two fifths of the height the
+keyboard leaves, less on a short screen. A single question is answered by an option tap or the
+typed text; a batch steps through its questions one at a time and sends them together. The
+chevron (or Esc) folds the panel to a "A question is waiting" bar above the composer, and Show, a
+tap on the question's card, or ⌘⇧A unfolds it. Drafts belong to the session screen, so folding the
+panel or a failed answer's rollback keeps them; a new question starts empty with the panel open, and
+an answer given elsewhere closes it. Within a session, each
 subagent receives a stable plant emoji from a fixed palette; every actor-owned durable or live row
 keeps the emoji alongside the textual actor identity, while coordinator/user/system rows remain
 unadorned. Like the web client, a run of eight or more consecutive tool, reasoning, and routine
@@ -318,7 +328,7 @@ fuzzy-matches the loaded sessions of every project (waiting and unread ones boos
 browsed project's), other projects' as "project › Screen", Settings, and the actions the screen has
 registered, including overflow-menu entries that have no keys. ↑/↓ or ⌃N/⌃P move, Return opens the
 pick as its touch entry would, and Esc or ⌘K closes, returning focus where it was; a leading `>` or
-`@` narrows to actions or sessions. A sheet (New chat, a question, settings) keeps its own keys, as
+`@` narrows to actions or sessions. A sheet (New chat, settings) keeps its own keys, as
 with every shortcut: ⌘K works once it is closed, so a half-written sheet is never dismissed by a jump.
 
 Screens add keys of their own, as the web has them. In the backlog, ↑/↓ or j/k move an outlined
@@ -326,10 +336,11 @@ cursor through a lane (the list: through all rows), ←/→ or h/l move across b
 move the task to the neighbouring status (the card's move menu), Return opens it, and `/` opens a
 filter field (only the keyboard shows it) narrowing cards and rows by id or title; Return keeps the
 filter and Esc clears it. On a task ⌘E edits, and Esc closes the task (from the two-pane detail's
-first screen, it steps out as elsewhere). In a session ⌘⇧A opens the pending question; in its sheet
-1–9 pick an option of the current question (marked, with its keys shown; a single question is
-answered at once, as by a tap), Tab and ⇧Tab move between a batch's questions (from an answer field,
-into the next one's), ⌘↩ submits and Esc cancels. ⌃1…⌃9 send the swipe menu's quick replies by
+first screen, it steps out as elsewhere). In a session ⌘⇧A unfolds the pending question's answer
+panel; while it shows, 1–9 pick an option of the current question (marked, with its keys shown; a
+single question is answered at once, as by a tap), Tab and ⇧Tab move between a batch's questions
+(from an answer field, into the next one's), ⌘↩ submits and Esc folds the panel; the message box's
+keys stand down meanwhile. ⌃1…⌃9 send the swipe menu's quick replies by
 position through the same undo window, which ⌘Z closes. ⌘⇧N captures a task in the open screen's
 project (from Recent with nothing open, the project chooser first), its title ready to type: the
 web's Alt+N, as ⌥N types a character in the message box. Sheets with a submit (task editor, capture,

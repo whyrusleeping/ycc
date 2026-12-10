@@ -3,7 +3,8 @@ import YccKit
 import YccProto
 
 // Session coordination surfaces (spec §7.3): the live sessions view with the
-// project notice board, held-task badges, the question sheet's notices and the
+// project notice board, held-task badges, notice rows (also shown in the
+// answer panel) and the
 // per-project setting. Notice and intent text is untrusted peer content: it
 // renders as plain text, with only session ids turned into links.
 
@@ -583,24 +584,6 @@ struct SessionLinkedText: View {
             }
         }
         return out
-    }
-}
-
-/// The question sheet's notice section: what the project's live sessions
-/// were told, which may hold the context the question asks about.
-struct QuestionNoticesSection: View {
-    let notices: [Ycc_V1_ProjectNotice]
-
-    var body: some View {
-        if !notices.isEmpty {
-            Section {
-                ForEach(notices, id: \.id) { notice in
-                    NoticeRow(notice: notice)
-                }
-            } header: {
-                Text(notices.count == 1 ? "Project notice" : "Project notices · \(notices.count)")
-            }
-        }
     }
 }
 

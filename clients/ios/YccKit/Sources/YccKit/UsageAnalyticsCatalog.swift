@@ -47,7 +47,7 @@ public enum UsageAnalyticsCatalog {
         "session.stop_open", "session.stop.confirm", "session.stop.cancel",
         "session.follow_up", "session.unflag",
         "session.header_opening_prompt", "session.header_task",
-        "question.answer", "question.open_from_row",
+        "question.answer", "question.open_from_row", "question.collapse", "question.expand",
         "transcript.load_earlier", "transcript.load_detail", "transcript.jump_latest",
         "transcript.expand_activity", "transcript.fold_activity",
         "transcript.expand_row", "transcript.collapse_row",

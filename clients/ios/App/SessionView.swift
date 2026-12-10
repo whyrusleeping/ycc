@@ -9,8 +9,8 @@ import YccProto
 /// `GetSessionTranscript`. The heavy lifting (folding, reconnect, actions) lives
 /// in ``SessionViewModel``; this view is a thin renderer.
 ///
-/// Interactions: a sticky input bar (`SendInput`), an answer sheet
-/// for `ask_user` (`AnswerQuestion`/`AnswerQuestions`), and an overflow menu for
+/// Interactions: a sticky input bar (`SendInput`), an answer panel in its
+/// place for `ask_user` (`AnswerQuestion`/`AnswerQuestions`), and an overflow menu for
 /// interrupt/resume/stop. Chrome (banners) reflects the derived session phase.
 struct SessionView: View {
     @Environment(AppModel.self) private var app
@@ -133,26 +133,17 @@ struct SessionView: View {
     /// autocorrection off for a beat makes UIKit discard that pending correction
     /// instead of committing it (see `send()`).
     @State private var suppressAutocorrect = false
-    /// Whether the answer sheet is shown (decoupled from `pendingQuestion` so a
-    /// swipe-dismiss can hide it while the pending gate persists — reopen via the
-    /// banner).
-    @State private var showQuestionSheet = false
-    /// Whether the answer sheet's content is actually in a window (reported by
-    /// ``WindowPresenceProbe``). `showQuestionSheet` alone can stay true for a
-    /// presentation UIKit never put on screen — one requested as the app woke
-    /// from the background — which hid both the sheet and the banner.
-    @State private var questionSheetOnScreen = false
-    /// Bumped by every answer-sheet request, so a newer one (or a closed gate)
-    /// supersedes a request still waiting to present.
-    @State private var questionSheetRequest = 0
-    /// A question whose presentation was skipped while the scene was inactive.
-    @State private var questionSheetOnActive: String?
-    /// Uptime when the scene last became active; presentation waits it out.
-    @State private var activeSince: TimeInterval = 0
-    /// The question the sheet last showed. Answering closes the gate
-    /// optimistically while the sheet is still animating away; keep rendering
-    /// the question until it is gone instead of flashing an empty sheet.
-    @State private var sheetQuestion: SessionProjection.PendingQuestion?
+    /// The docked answer panel is folded to its bar.
+    @State private var questionPanelCollapsed = false
+    /// The answer panel's drafts, kept across collapsing it and across a
+    /// failed answer's rollback; a new gate starts empty.
+    @State private var questionDrafts: QuestionAnswers?
+    /// The batch question the answer panel shows.
+    @State private var questionStep = 0
+    /// An answer field in the panel has the keyboard.
+    @State private var answerTyping = false
+    /// The screen's height, which bounds the answer panel.
+    @State private var screenHeight: CGFloat = 0
     /// Whether the destructive stop confirmation is shown.
     @State private var showStopConfirm = false
     /// The same confirmation opened from the composer's stop button, anchored
@@ -177,7 +168,7 @@ struct SessionView: View {
     /// The new-session composer, opened from the swipe menu.
     @State private var showNewSession = false
     /// The project's notice board while a question is pending (session
-    /// coordination): its active notices show in the answer sheet.
+    /// coordination): its active notices show in the answer panel.
     @State private var coordination: CoordinationModel?
     /// A picked quick reply waiting out its undo window before it is sent.
     @State private var pendingQuickReply: PendingQuickReply?
@@ -420,6 +411,7 @@ struct SessionView: View {
             .ignoresSafeArea(.keyboard, edges: .bottom)
             .keyboardHost(keyboard)
             .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { bottomInset = $0 }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { screenHeight = $0 }
     }
 
     /// Sheets, alerts and dialogs, plus the gates that present them.
@@ -458,65 +450,22 @@ struct SessionView: View {
                 SessionActivitySheet(client: client, project: project, sessionID: sessionID, session: model)
                     .trackedView("activity")
             }
-            .sheet(isPresented: $showQuestionSheet) {
-                if let pending = model.pendingQuestion ?? sheetQuestion {
-                    QuestionSheet(
-                        pending: pending,
-                        notices: coordination?.notices ?? [],
-                        onAnswerSingle: { optionIndex, text in
-                            // The view model closes the gate before the round trip
-                            // and restores it (with an alert) if the answer fails.
-                            let accepted: Bool
-                            Analytics.action("question.answer", attrs: ["kind": optionIndex >= 0 ? "option" : "text"])
-                            if optionIndex >= 0 {
-                                accepted = await model.answer(optionIndex: optionIndex)
-                            } else {
-                                accepted = await model.answer(text: text)
-                            }
-                            if accepted { noteAnswered() }
-                        },
-                        onAnswerBatch: { answers in
-                            Analytics.action("question.answer", attrs: ["kind": "batch"])
-                            if await model.answerBatch(answers) { noteAnswered() }
-                        }
-                    )
-                    // A sheet is outside the transcript's file-link context:
-                    // install it again so a question's pictures draw and its
-                    // paths open (in a sheet over this one, which keeps the
-                    // drafted answer).
-                    .fileLinks(FileLinkContext(
-                        project: project, sessionID: sessionID, absoluteRoots: fileLinkRoots))
-                    // Tie the sheet's identity to the gate: if `pendingQuestion`
-                    // changes shape while the sheet is open (e.g. a reopened session's
-                    // resumed agent asks a differently-sized batch), a new `rowID`
-                    // rebuilds QuestionSheet with correctly-sized @State instead of
-                    // reusing stale `texts`/`selected` arrays and trapping on an
-                    // out-of-range index.
-                    .id(pending.rowID)
-                    .trackedView("question")
-                    .background(WindowPresenceProbe { questionSheetOnScreen = $0 })
-                    .onDisappear { questionSheetOnScreen = false }
+            // The answer panel follows the pending gate: the event stream is the
+            // source of truth (answering here or elsewhere emits
+            // `question_answered`, which clears `pendingQuestion` and with it the
+            // panel). A new question starts with empty drafts and the panel
+            // open, even if the last one was folded; one restored after a
+            // failed answer (same row) keeps its drafts and state. `initial`
+            // covers a question already pending when the session opens.
+            .onChange(of: model.pendingQuestion?.rowID, initial: true) { _, _ in
+                guard let question = model.pendingQuestion else { return }
+                if questionDrafts?.gateID != question.rowID {
+                    questionDrafts = QuestionAnswers(for: question)
+                    questionStep = 0
+                    questionPanelCollapsed = false
+                } else {
+                    questionDrafts?.sync(to: question)
                 }
-            }
-            // Present/dismiss the sheet as the pending gate opens and clears — the
-            // event stream is the source of truth (answering here or elsewhere emits
-            // `question_answered`, which clears `pendingQuestion`).
-            // `initial` also presents a question already pending when a cached
-            // session is re-opened (its value never changes, so no edge fires).
-            // That first call arrives mid-push, so it waits for the navigation
-            // transition to settle; the banner and transcript row show the
-            // question meanwhile.
-            .onChange(of: model.pendingQuestion?.rowID, initial: true) { oldRowID, rowID in
-                if let question = model.pendingQuestion { sheetQuestion = question }
-                // A question restored after a failed answer waits behind the banner
-                // rather than re-presenting the sheet over the error alert.
-                guard let rowID, rowID != model.rolledBackQuestionRowID else {
-                    questionSheetRequest &+= 1
-                    questionSheetOnActive = nil
-                    showQuestionSheet = false
-                    return
-                }
-                requestQuestionSheet(rowID: rowID, delay: oldRowID == rowID ? 0.45 : 0)
             }
             .onChange(of: model.unauthorized) { _, isUnauthorized in
                 if isUnauthorized { app.handleUnauthorized() }
@@ -620,14 +569,7 @@ struct SessionView: View {
             }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active {
-                    activeSince = ProcessInfo.processInfo.systemUptime
                     model.reconnect()
-                    // Retry a presentation skipped while inactive, or one the
-                    // flag claims but no window shows.
-                    if let rowID = model.pendingQuestion?.rowID, !questionSheetOnScreen,
-                       questionSheetOnActive == rowID || showQuestionSheet {
-                        requestQuestionSheet(rowID: rowID, delay: 0)
-                    }
                 } else {
                     // Backgrounding may be the last thing that happens to this view;
                     // don't leave what is on screen counted as unread.
@@ -681,11 +623,21 @@ struct SessionView: View {
             }
             streamFailureBanner
             rowSeekBanner
+            // A persisted session opened on a question (the daemon restarted
+            // under it) can answer it too: answering reopens the session.
+            if let pending = model.pendingQuestion, questionPanelCollapsed {
+                collapsedQuestionBar(pending)
+            }
             if model.mode == .live {
-                pendingQuestionBanner
                 phaseBanner
             }
-            inputBar
+            // A waiting question takes the composer's place (as on the web);
+            // folded, it leaves a bar above the composer.
+            if questionPanelShown, let pending = model.pendingQuestion {
+                questionPanel(pending)
+            } else {
+                inputBar
+            }
         }
         .frame(maxWidth: Self.columnWidth)
         .frame(maxWidth: .infinity)
@@ -698,11 +650,12 @@ struct SessionView: View {
         // part way into the bottom safe area instead (see `bottomSink`).
         .padding(.bottom, keyboardRaised ? keyboard.overlap : -bottomSink)
         .animation(.easeOut(duration: 0.25), value: composerFocused)
+        .animation(.easeOut(duration: 0.25), value: answerTyping)
         .background(.bar)
     }
 
     /// The keyboard is up under the composer.
-    private var keyboardRaised: Bool { composerFocused && keyboard.overlap > 0 }
+    private var keyboardRaised: Bool { (composerFocused || answerTyping) && keyboard.overlap > 0 }
 
     /// How far the bottom chrome dips into the bottom safe area while the
     /// keyboard is down. Above the full 34 pt home-indicator inset the input
@@ -750,59 +703,82 @@ struct SessionView: View {
         }
     }
 
-    /// When a question is pending but the sheet is not on screen (swipe-dismissed,
-    /// or a presentation that never appeared), offer a way back in (the
-    /// transcript row also still shows it as waiting).
-    @ViewBuilder
-    private var pendingQuestionBanner: some View {
-        if let pending = model.pendingQuestion, !questionSheetOnScreen {
-            banner(
-                "A question is waiting",
-                systemImage: "questionmark.bubble.fill",
-                tint: Theme.attention,
-                action: ("Answer", {
-                    requestQuestionSheet(rowID: pending.rowID, delay: 0, userInitiated: true)
-                })
-            )
-        }
+    /// The docked answer panel for `pending`, in the composer's place.
+    private func questionPanel(_ pending: SessionProjection.PendingQuestion) -> some View {
+        QuestionPanel(
+            pending: pending,
+            notices: coordination?.notices ?? [],
+            answers: Binding(
+                get: { questionDrafts.flatMap { $0.gateID == pending.rowID ? $0 : nil } ?? QuestionAnswers(for: pending) },
+                set: { questionDrafts = $0 }),
+            current: $questionStep,
+            maxBodyHeight: questionPanelBodyLimit,
+            isTyping: $answerTyping,
+            isBusy: model.isSubmittingAnswer,
+            onCollapse: {
+                Analytics.action("question.collapse")
+                withAnimation(.snappy) { questionPanelCollapsed = true }
+            },
+            onAnswerSingle: { optionIndex, text in await answerSingle(optionIndex: optionIndex, text: text) },
+            onAnswerBatch: { answers in await answerBatch(answers) }
+        )
+        .fileLinks(FileLinkContext(project: project, sessionID: sessionID, absoluteRoots: fileLinkRoots))
+        .id(pending.rowID)
+        .trackedView("question")
+        .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 
-    /// Present the answer sheet for pending question `rowID` after `delay`,
-    /// and no sooner than ``questionSheetWakeSettle`` after the scene became
-    /// active: a sheet requested while the app is still waking can be marked
-    /// presented without ever reaching the screen. A flag already stuck on such
-    /// a presentation is reset first, and one that still does not appear is
-    /// cleared so the banner offers Answer again.
-    /// `userInitiated` (Answer, a tap on the row) also opens a question whose
-    /// failed answer was rolled back, which otherwise waits behind the banner.
-    private func requestQuestionSheet(rowID: String, delay: TimeInterval, userInitiated: Bool = false) {
-        questionSheetRequest &+= 1
-        let request = questionSheetRequest
-        let wait = max(delay, activeSince + Self.questionSheetWakeSettle - ProcessInfo.processInfo.systemUptime)
-        Task { @MainActor in
-            @MainActor func current() -> Bool {
-                request == questionSheetRequest && model.pendingQuestion?.rowID == rowID
-                    && (userInitiated || rowID != model.rolledBackQuestionRowID) && !questionSheetOnScreen
-            }
-            if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
-            guard current() else { return }
-            guard scenePhase == .active else {
-                questionSheetOnActive = rowID
-                return
-            }
-            questionSheetOnActive = nil
-            if showQuestionSheet {
-                showQuestionSheet = false
-                try? await Task.sleep(nanoseconds: 400_000_000)
-                guard current() else { return }
-            }
-            showQuestionSheet = true
-            try? await Task.sleep(nanoseconds: 1_500_000_000)
-            if current(), showQuestionSheet { showQuestionSheet = false }
-        }
+    /// The tallest the answer panel's prompt and options get before they
+    /// scroll: two fifths of the height the keyboard leaves, and less on a
+    /// short screen (the iPhone Duo's inner display, a landscape phone) so
+    /// the transcript keeps most of it.
+    private var questionPanelBodyLimit: CGFloat {
+        let room = screenHeight - (keyboardRaised ? keyboard.overlap : 0)
+        return max(110, min(room * 0.4, room - 380))
     }
 
-    private static let questionSheetWakeSettle: TimeInterval = 0.8
+    /// The answer panel folded to a bar: the question still waits, the
+    /// composer is back, and Show (or the question's row) restores it.
+    private func collapsedQuestionBar(_ pending: SessionProjection.PendingQuestion) -> some View {
+        let drafted = questionDrafts.map { drafts in
+            drafts.gateID == pending.rowID && pending.questions.indices.contains(where: drafts.isAnswered)
+        } ?? false
+        return banner(
+            drafted ? "A question is waiting · answer drafted" : "A question is waiting",
+            systemImage: "questionmark.bubble.fill",
+            tint: Theme.attention,
+            action: ("Show", {
+                Analytics.action("question.expand")
+                withAnimation(.snappy) { questionPanelCollapsed = false }
+            })
+        )
+    }
+
+    /// The view model closes the gate before the round trip and restores it
+    /// (with an alert) if the answer fails.
+    private func answerSingle(optionIndex: Int, text: String) async {
+        Analytics.action("question.answer", attrs: ["kind": optionIndex >= 0 ? "option" : "text"])
+        let accepted = optionIndex >= 0
+            ? await model.answer(optionIndex: optionIndex)
+            : await model.answer(text: text)
+        if accepted { noteAnswered() }
+    }
+
+    private func answerBatch(_ answers: [(text: String, optionIndex: Int)]) async {
+        Analytics.action("question.answer", attrs: ["kind": "batch"])
+        if await model.answerBatch(answers) { noteAnswered() }
+    }
+
+    /// The answer panel is up in the composer's place.
+    private var questionPanelShown: Bool {
+        model.pendingQuestion != nil && !questionPanelCollapsed
+    }
+
+    /// Unfold the answer panel (a tap on the question's row, ⌘⇧A).
+    private func showQuestionPanel() {
+        guard model.pendingQuestion != nil else { return }
+        withAnimation(.snappy) { questionPanelCollapsed = false }
+    }
 
     /// Chrome follows the view model's *display* state: the durable phase,
     /// overridden while a control the user just triggered awaits its echo, so
@@ -1092,11 +1068,16 @@ struct SessionView: View {
                           .key("r", .command), keywords: "resume cancel pause") { retryOrContinueFromKeyboard() },
             ]
         }
-        if let pending = model.pendingQuestion {
+        if model.pendingQuestion != nil {
             actions.append(KeyAction("session.answer", "Answer the question", group: "Session",
                                      .key("a", [.command, .shift]), keywords: "question reply ask") {
-                requestQuestionSheet(rowID: pending.rowID, delay: 0, userInitiated: true)
+                showQuestionPanel()
             })
+        }
+        // The answer panel has the composer's place and keys (⌘↩, Tab, Esc):
+        // the message box's would act on a field that is not there.
+        if questionPanelShown {
+            actions.removeAll { $0.spec.id.hasPrefix("composer.") }
         }
         return actions + quickReplyKeys + switcherOnlyActions
     }
@@ -1383,7 +1364,7 @@ struct SessionView: View {
                     },
                     onOpenQuestion: { rowID in
                         Analytics.action("question.open_from_row")
-                        requestQuestionSheet(rowID: rowID, delay: 0, userInitiated: true)
+                        showQuestionPanel()
                     },
                     onFork: { seq in fork(at: seq) },
                     loadPicture: { [client, project, sessionID] attachmentID in
@@ -2686,7 +2667,7 @@ struct TranscriptRowView: View, Equatable {
     /// Called with the commit sha when a `commit_made` row is tapped.
     var onOpenCommit: (String) -> Void = { _ in }
     var onOpenReview: (String, String) -> Void = { _, _ in }
-    /// Opens the answer sheet from a waiting question row; nil where the row
+    /// Unfolds the answer panel from a waiting question row; nil where the row
     /// cannot answer (the Activity sheet).
     var onOpenQuestion: ((String) -> Void)?
     /// Forks the session just before a user turn (by its `user_input` seq);
@@ -3504,37 +3485,6 @@ private struct ToolRowView: View {
     }
 }
 
-/// Reports, after the fact, whether the view it backs is in a window: proof
-/// that a presented sheet's content reached the screen, which `onAppear` is
-/// not.
-private struct WindowPresenceProbe: UIViewRepresentable {
-    let onChange: (Bool) -> Void
-
-    func makeUIView(context: Context) -> ProbeView {
-        let view = ProbeView()
-        view.isUserInteractionEnabled = false
-        view.onChange = onChange
-        return view
-    }
-
-    func updateUIView(_ view: ProbeView, context: Context) {
-        view.onChange = onChange
-    }
-
-    final class ProbeView: UIView {
-        var onChange: ((Bool) -> Void)?
-
-        override func didMoveToWindow() {
-            super.didMoveToWindow()
-            let inWindow = window != nil
-            // Not during UIKit's hierarchy update: state writes belong to the
-            // next run-loop turn (delivered even if this view is gone by then).
-            let report = onChange
-            DispatchQueue.main.async { report?(inWindow) }
-        }
-    }
-}
-
 /// A pending or resolved `ask_user` question row.
 private struct QuestionRowView: View {
     let prompt: String
@@ -3542,7 +3492,7 @@ private struct QuestionRowView: View {
     let answer: String?
     /// Unanswered when the session was forked after it: closed, not waiting.
     var dropped = false
-    /// Opens the answer sheet; set only while the question waits.
+    /// Unfolds the answer panel; set only while the question waits.
     var onAnswer: (() -> Void)?
 
     var body: some View {
@@ -3553,7 +3503,7 @@ private struct QuestionRowView: View {
                 .contentShape(RoundedRectangle(cornerRadius: 10))
                 .onTapGesture(perform: onAnswer)
                 .accessibilityAddTraits(.isButton)
-                .accessibilityHint("Opens the answer sheet")
+                .accessibilityHint("Shows the answer panel")
         } else {
             card
         }
@@ -3568,7 +3518,7 @@ private struct QuestionRowView: View {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Image(systemName: answer != nil ? "checkmark.bubble" : waiting ? "questionmark.bubble" : "bubble")
                     .foregroundStyle(answer != nil ? Theme.live : waiting ? Theme.attention : .secondary)
-                // Markdown, as in the answer sheet: a question about a picture
+                // Markdown, as in the answer panel: a question about a picture
                 // or a file shows it here too.
                 MarkdownText(text: prompt).font(.callout.weight(.medium))
             }
@@ -3627,294 +3577,6 @@ private struct AssumptionRowView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(10)
         .background(Color(.tertiarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
-    }
-}
-
-/// The answer sheet for a pending `ask_user` gate. A single question offers its
-/// suggested options as buttons plus a free-text field (`AnswerQuestion`). A
-/// batch renders one section per question and submits positionally
-/// (`AnswerQuestions`, `answers[i]`). The sheet auto-dismisses when the gate
-/// clears (answered here or from another client) via the parent's `onChange`.
-private struct QuestionSheet: View {
-    let pending: SessionProjection.PendingQuestion
-    /// The project's active notices (session coordination); may be empty.
-    var notices: [Ycc_V1_ProjectNotice] = []
-    /// (optionIndex, text): optionIndex >= 0 selects an option, -1 sends text.
-    /// `@MainActor` because these callbacks touch the session/app view models.
-    let onAnswerSingle: @MainActor (Int, String) async -> Void
-    /// Positional batch answers.
-    let onAnswerBatch: @MainActor ([(text: String, optionIndex: Int)]) async -> Void
-
-    @Environment(\.dismiss) private var dismiss
-    /// Set on the first submit: the sheet dismisses at once and the answer is
-    /// sent in the background, so a second tap before the dismissal finishes
-    /// must not send again.
-    @State private var submitted = false
-    /// Per-question drafts (picked option or typed text), keyed to the gate.
-    @State private var answers: QuestionAnswers
-    /// The question the keyboard's 1…9 answer (Tab moves it).
-    @State private var current = 0
-    /// The question whose answer field is being typed in.
-    @FocusState private var typingAnswer: Int?
-
-    init(
-        pending: SessionProjection.PendingQuestion,
-        notices: [Ycc_V1_ProjectNotice] = [],
-        onAnswerSingle: @escaping @MainActor (Int, String) async -> Void,
-        onAnswerBatch: @escaping @MainActor ([(text: String, optionIndex: Int)]) async -> Void
-    ) {
-        self.pending = pending
-        self.notices = notices
-        self.onAnswerSingle = onAnswerSingle
-        self.onAnswerBatch = onAnswerBatch
-        _answers = State(initialValue: QuestionAnswers(for: pending))
-    }
-
-    var body: some View {
-        NavigationStack {
-            ScrollViewReader { proxy in
-                Form {
-                    ForEach(Array(pending.questions.enumerated()), id: \.offset) { index, question in
-                        // The question is the point of this sheet: render it as
-                        // full-size prose, not a small-caps section header that
-                        // truncates a multi-sentence, self-contained ask. It is a
-                        // clear row in its own section (not a header, and not the
-                        // answers' first row) so the answers stay a properly
-                        // rounded card and `scrollTo` can land on it: a Form
-                        // resolves header and Section ids to the first row, so
-                        // advancing used to hide the question under the nav bar.
-                        Section {
-                            VStack(alignment: .leading, spacing: 4) {
-                                if pending.isBatch {
-                                    Text("\(index + 1)/\(pending.questions.count)")
-                                        .font(.caption.monospaced())
-                                        .foregroundStyle(Color.secondary)
-                                        .accessibilityLabel("Question \(index + 1) of \(pending.questions.count)")
-                                }
-                                MarkdownText(text: question.prompt)
-                                    .font(.callout)
-                                    .foregroundStyle(Color.primary)
-                            }
-                            .accessibilityElement(children: .combine)
-                            .accessibilityAddTraits(.isHeader)
-                            .listRowBackground(Color.clear)
-                            .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 4, trailing: 16))
-                            .overlay {
-                                KeyCursorOutline(isShown: pending.isBatch && index == current && showsKeys)
-                                    .padding(.horizontal, -10)
-                                    .padding(.vertical, -6)
-                            }
-                            .id(Self.anchor(forQuestion: index))
-                        }
-                        .listSectionSpacing(0)
-                        Section {
-                            ForEach(Array(question.options.enumerated()), id: \.offset) { optIdx, option in
-                                optionRow(index: index, optIdx: optIdx, option: option, proxy: proxy)
-                            }
-                            TextField(
-                                question.options.isEmpty ? "Type an answer…" : "Or type your own…",
-                                text: binding(index), axis: .vertical)
-                                .lineLimit(1...4)
-                                .focused($typingAnswer, equals: index)
-                            if !pending.isBatch {
-                                singleSendSection
-                            }
-                        }
-                        .listSectionSpacing(20)
-                    }
-
-                    if pending.isBatch {
-                        Section {
-                            Button {
-                                submitBatch()
-                            } label: {
-                                HStack {
-                                    Spacer()
-                                    Text("Submit answers").fontWeight(.semibold)
-                                    Spacer()
-                                }
-                            }
-                            .disabled(!canSubmitBatch)
-                        } footer: {
-                            if !canSubmitBatch {
-                                Text("Answer every question to submit.")
-                            }
-                        }
-                        .id(Self.submitAnchor)
-                        .listRowBackground(canSubmitBatch ? Theme.accentFill : Color(.tertiarySystemFill))
-                        .foregroundStyle(canSubmitBatch ? Theme.onAccentFill : Color.secondary)
-                    }
-
-                    // After the answers, so the question stays on top: what
-                    // the project's sessions were told, which may hold the
-                    // context the question asks about.
-                    QuestionNoticesSection(notices: notices)
-                }
-                .keyActions(.screen, keyboardActions(proxy: proxy))
-                .keyboardShortcutHelp()
-            }
-            // The sheet's `.id(rowID)` rebuilds it for a new gate; this keeps
-            // the drafts sized if the same gate changes shape.
-            .onChange(of: pending) { _, newValue in answers.sync(to: newValue) }
-            // Typing in a question's field makes it the keyboard's.
-            .onChange(of: typingAnswer) { _, index in
-                if let index { current = index }
-            }
-            .navigationTitle(pending.isBatch ? "Answer questions" : "Question")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                // Batches submit from the bottom section only (it is also the
-                // auto-scroll target after the last answer).
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-            }
-        }
-    }
-
-    /// Scroll anchors, so answering one question can carry the user to the next
-    /// one (and to the submit button after the last).
-    private static func anchor(forQuestion index: Int) -> String { "question-\(index)" }
-    private static let submitAnchor = "submit"
-
-    private func optionRow(
-        index: Int, optIdx: Int, option: String, proxy: ScrollViewProxy
-    ) -> some View {
-        Button {
-            if pending.isBatch {
-                answers.select(option: optIdx, at: index)
-                advance(from: index, proxy: proxy)
-            } else {
-                // Single question: an option tap answers immediately.
-                submitSingle(optionIndex: optIdx, text: "")
-            }
-        } label: {
-            HStack(spacing: 10) {
-                Image(systemName: answers.selection(at: index) == optIdx
-                    ? "largecircle.fill.circle" : "circle")
-                    .foregroundStyle(answers.selection(at: index) == optIdx ? Color.accentColor : .secondary)
-                Text(option)
-                    // Color.primary, not `.primary`: inside a Form button the
-                    // hierarchical style resolves to the tint (accent).
-                    .foregroundStyle(Color.primary)
-                    .multilineTextAlignment(.leading)
-                Spacer(minLength: 0)
-                if showsKeys, index == current, optIdx < 9 {
-                    Text("\(optIdx + 1)")
-                        .font(.caption.monospaced())
-                        .foregroundStyle(Color.secondary)
-                        .accessibilityHidden(true)
-                }
-            }
-        }
-    }
-
-    /// The keyboard is in use: the current question and its option keys show.
-    private var showsKeys: Bool { KeyboardHub.shared.showsFocus }
-
-    /// 1…9 answer the current question with that option, Tab and ⇧Tab move
-    /// between a batch's questions, ⌘↩ sends and Esc cancels.
-    private func keyboardActions(proxy: ScrollViewProxy) -> [KeyAction] {
-        let options = pending.questions.indices.contains(current) ? pending.questions[current].options.count : 0
-        var actions = (0..<min(options, 9)).map { option in
-            KeyAction("question.option_\(option + 1)", "Pick that option", group: "Question",
-                      .key(String(option + 1)), listLabel: "1…9", hidden: option > 0, inSwitcher: false) {
-                pick(option: option, proxy: proxy)
-            }
-        }
-        if pending.isBatch {
-            actions += [
-                KeyAction("question.next", "Next question", group: "Question", KeyChord(.tab),
-                          inSwitcher: false, fromTextFields: true) {
-                    go(to: (current + 1) % pending.questions.count, proxy: proxy)
-                },
-                KeyAction("question.previous", "Previous question", group: "Question",
-                          KeyChord(.tab, .shift), inSwitcher: false, fromTextFields: true) {
-                    go(to: (current + pending.questions.count - 1) % pending.questions.count, proxy: proxy)
-                },
-            ]
-        }
-        actions += [
-            KeyAction("question.submit", pending.isBatch ? "Submit answers" : "Send the typed answer",
-                      group: "Question", KeyChord(.returnKey, .command)) {
-                if pending.isBatch {
-                    submitBatch()
-                } else if answers.hasText(at: 0) {
-                    submitSingle(optionIndex: -1, text: answers.text(at: 0))
-                }
-            },
-            KeyAction("question.cancel", "Cancel", group: "Question", KeyChord(.escape), fromTextFields: true) {
-                dismiss()
-            },
-        ]
-        return actions
-    }
-
-    /// A number key: the option's tap on the current question.
-    private func pick(option: Int, proxy: ScrollViewProxy) {
-        guard pending.questions.indices.contains(current),
-              option < pending.questions[current].options.count else { return }
-        if pending.isBatch {
-            answers.select(option: option, at: current)
-            advance(from: current, proxy: proxy)
-        } else {
-            submitSingle(optionIndex: option, text: "")
-        }
-    }
-
-    /// Tab: the next question, its answer field taking the typing if one had it.
-    private func go(to index: Int, proxy: ScrollViewProxy) {
-        current = index
-        if typingAnswer != nil { typingAnswer = index }
-        withAnimation(.snappy) {
-            proxy.scrollTo(Self.anchor(forQuestion: index), anchor: .top)
-        }
-    }
-
-    /// After answering question `index`, bring the next unanswered question (or
-    /// the submit button) into view. Scanning for the next *unanswered* question
-    /// keeps revisiting an earlier answer from bouncing the user back down.
-    private func advance(from index: Int, proxy: ScrollViewProxy) {
-        let next = answers.nextUnanswered(after: index)
-        // The keyboard's question follows (it stays put after the last).
-        if let next { current = next }
-        let target = next.map(Self.anchor(forQuestion:)) ?? Self.submitAnchor
-        withAnimation(.snappy) {
-            proxy.scrollTo(target, anchor: .top)
-        }
-    }
-
-    /// A binding to a per-question text draft.
-    private func binding(_ index: Int) -> Binding<String> {
-        Binding(get: { answers.text(at: index) }, set: { answers.setText($0, at: index) })
-    }
-
-    /// For a single question, provide an inline send action for free text.
-    private var singleSendSection: some View {
-        Button("Send") {
-            submitSingle(optionIndex: -1, text: answers.text(at: 0))
-        }
-        .disabled(!answers.hasText(at: 0))
-    }
-
-    /// Whether the drafts answer every question the sheet shows.
-    private var canSubmitBatch: Bool { answers.isComplete(for: pending) }
-
-    private func submitBatch() {
-        guard !submitted, canSubmitBatch else { return }
-        let batch = answers.batchAnswers
-        submitted = true
-        dismiss()
-        Task { await onAnswerBatch(batch) }
-    }
-
-    /// Dismiss immediately and answer in the background; the view model closes
-    /// the gate optimistically and restores it with an alert on failure.
-    private func submitSingle(optionIndex: Int, text: String) {
-        guard !submitted else { return }
-        submitted = true
-        dismiss()
-        Task { await onAnswerSingle(optionIndex, text) }
     }
 }
 

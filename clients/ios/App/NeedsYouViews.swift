@@ -6,7 +6,7 @@ import YccProto
 /// and when, the session's title, then the question itself. A single question
 /// with options offers them as buttons that answer it in one tap; a batch, a
 /// free-text question or a gate that could not be read opens the session,
-/// whose answer sheet takes it. Tapping the text opens the session too.
+/// whose answer panel takes it. Tapping the text opens the session too.
 struct NeedsYouQuestionRow: View {
     let session: Ycc_V1_SessionSummary
     let project: String
