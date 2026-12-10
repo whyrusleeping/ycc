@@ -47,11 +47,11 @@ func TestUpdateSubscriptionAccountMergesValidatesAndPersists(t *testing.T) {
 		return res.Msg.Account, nil
 	}
 
-	got, err := update(&v1.UpdateSubscriptionAccountRequest{Provider: "anthropic", Id: "work", Label: proto.String("Work"), SoftLimit: proto.Float64(80), HardLimit: proto.Float64(95)})
+	got, err := update(&v1.UpdateSubscriptionAccountRequest{Provider: "anthropic", Id: "work", Label: proto.String("Work"), Priority: proto.Int32(10), SoftLimit: proto.Float64(80), HardLimit: proto.Float64(95)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Label != "Work" || got.SoftLimit != 80 || got.HardLimit != 95 || !got.HasCredentials || got.PoolStatus != "active" {
+	if got.Label != "Work" || got.Priority != 10 || got.SoftLimit != 80 || got.HardLimit != 95 || !got.HasCredentials || got.PoolStatus != "active" {
 		t.Fatalf("updated = %+v", got)
 	}
 	// Omitted fields keep their values.
@@ -59,15 +59,22 @@ func TestUpdateSubscriptionAccountMergesValidatesAndPersists(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Label != "Work" || got.SoftLimit != 80 || got.HardLimit != 95 || !got.Disabled || got.PoolStatus != "disabled" {
+	if got.Label != "Work" || got.Priority != 10 || got.SoftLimit != 80 || got.HardLimit != 95 || !got.Disabled || got.PoolStatus != "disabled" {
 		t.Fatalf("disabled = %+v", got)
 	}
 	saved, err := config.Load(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if acct := saved.Subscriptions["anthropic"]["work"]; acct != (config.SubscriptionAccount{Label: "Work", Disabled: true, SoftLimit: 80, HardLimit: 95}) {
+	if acct := saved.Subscriptions["anthropic"]["work"]; acct != (config.SubscriptionAccount{Label: "Work", Disabled: true, Priority: 10, SoftLimit: 80, HardLimit: 95}) {
 		t.Fatalf("persisted = %+v", acct)
+	}
+	// Negative and zero priority updates persist cleanly.
+	if got, err = update(&v1.UpdateSubscriptionAccountRequest{Provider: "anthropic", Id: "work", Priority: proto.Int32(-2)}); err != nil || got.Priority != -2 {
+		t.Fatalf("negative priority = %+v, %v", got, err)
+	}
+	if got, err = update(&v1.UpdateSubscriptionAccountRequest{Provider: "anthropic", Id: "work", Priority: proto.Int32(0)}); err != nil || got.Priority != 0 {
+		t.Fatalf("reset priority = %+v, %v", got, err)
 	}
 
 	for name, tc := range map[string]struct {
@@ -153,7 +160,7 @@ func TestGetSubscriptionUsageReportsEveryAccount(t *testing.T) {
 		"claude":      {Backend: "anthropic", Model: "claude-a", Auth: "oauth"},
 		"claude-work": {Backend: "anthropic", Model: "claude-a", Auth: "oauth", Subscription: "work"},
 	})
-	if err := reg.UpsertSubscriptionAccount("anthropic", "work", config.SubscriptionAccount{Label: "Work", SoftLimit: 50, HardLimit: 90}); err != nil {
+	if err := reg.UpsertSubscriptionAccount("anthropic", "work", config.SubscriptionAccount{Label: "Work", Priority: 5, SoftLimit: 50, HardLimit: 90}); err != nil {
 		t.Fatal(err)
 	}
 	s.subUsage = subusage.NewService(perAccountUsage{})
@@ -174,7 +181,7 @@ func TestGetSubscriptionUsageReportsEveryAccount(t *testing.T) {
 	if def.PoolStatus != "active" || def.Windows[0].UsedPercent != 10 {
 		t.Fatalf("default = %+v", def)
 	}
-	if work.Label != "Work" || work.SoftLimit != 50 || work.HardLimit != 90 || work.PoolStatus != "soft_limit" || work.Windows[0].UsedPercent != 60 {
+	if work.Label != "Work" || work.Priority != 5 || work.SoftLimit != 50 || work.HardLimit != 90 || work.PoolStatus != "soft_limit" || work.Windows[0].UsedPercent != 60 {
 		t.Fatalf("work = %+v", work)
 	}
 }

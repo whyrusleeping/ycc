@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"math"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -73,35 +74,44 @@ func (a *app) subscriptionCommand() *cli.Command {
 	return &cli.Command{
 		Name:    "subscription",
 		Aliases: []string{"sub"},
-		Usage:   "list and manage subscription accounts (labels, 7-day limits, enable/disable, remove)",
-		Description: "Subscription models (auth = \"oauth\") are routed round-robin across their provider's\n" +
-			"accounts. A 7-day soft limit stops new sessions from being assigned to an account;\n" +
-			"a hard limit moves even assigned sessions elsewhere. Add an account with\n" +
+		Usage: "list and manage subscription accounts (labels, priority, 7-day limits, enable/disable, remove)",
+		Description: "Subscription models (auth = \"oauth\") use higher-priority accounts first and\n" +
+			"round-robin across accounts of equal priority (default 0). A 7-day soft limit\n" +
+			"stops new sessions from being assigned to an account; a hard limit moves even\n" +
+			"assigned sessions elsewhere. Add an account with\n" +
 			"`ycc login anthropic --account <id> [--label <name>]`.",
 		Flags:  []cli.Flag{providerFlag()},
 		Action: list,
 		Commands: []*cli.Command{
 			{
 				Name:   "list",
-				Usage:  "list accounts with status, 7-day usage, limits and active sessions",
+				Usage:  "list accounts with status, priority, 7-day usage, limits and active sessions",
 				Flags:  []cli.Flag{providerFlag()},
 				Action: list,
 			},
 			{
 				Name:      "set",
-				Usage:     "set an account's label or 7-day soft/hard limits (0 clears a limit)",
+				Usage:     "set an account's label, priority, or 7-day soft/hard limits (0 clears a limit)",
 				ArgsUsage: "<id>",
 				Flags: []cli.Flag{
 					providerFlag(),
 					&cli.StringFlag{Name: "label", Usage: "display `name`"},
+					&cli.IntFlag{Name: "priority", Usage: "routing `priority` (higher used first; default 0; equal round-robin)"},
 					&cli.FloatFlag{Name: "soft", Usage: "7-day soft limit `percent` (0 clears)"},
 					&cli.FloatFlag{Name: "hard", Usage: "7-day hard limit `percent` (0 clears)"},
 				},
 				Action: func(ctx context.Context, cmd *cli.Command) error {
-					const usage = "ycc subscription set <id> [--provider P] [--label NAME] [--soft PCT] [--hard PCT]"
+					const usage = "ycc subscription set <id> [--provider P] [--label NAME] [--priority N] [--soft PCT] [--hard PCT]"
 					req := &v1.UpdateSubscriptionAccountRequest{}
 					if cmd.IsSet("label") {
 						req.Label = proto.String(cmd.String("label"))
+					}
+					if cmd.IsSet("priority") {
+						p := cmd.Int("priority")
+						if p < math.MinInt32 || p > math.MaxInt32 {
+							return fmt.Errorf("priority %d out of 32-bit signed integer range", p)
+						}
+						req.Priority = proto.Int32(int32(p))
 					}
 					if cmd.IsSet("soft") {
 						req.SoftLimit = proto.Float64(cmd.Float("soft"))
@@ -109,7 +119,7 @@ func (a *app) subscriptionCommand() *cli.Command {
 					if cmd.IsSet("hard") {
 						req.HardLimit = proto.Float64(cmd.Float("hard"))
 					}
-					if req.Label == nil && req.SoftLimit == nil && req.HardLimit == nil {
+					if req.Label == nil && req.Priority == nil && req.SoftLimit == nil && req.HardLimit == nil {
 						return fmt.Errorf("nothing to set; usage: %s", usage)
 					}
 					return update(ctx, cmd, usage, req)
@@ -210,7 +220,7 @@ func renderSubscriptions(out io.Writer, accounts []*v1.SubscriptionAccount, usag
 		}
 	}
 	tw := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "PROVIDER\tID\tLABEL\tSTATUS\t7D USED\tSOFT\tHARD\tSESSIONS")
+	fmt.Fprintln(tw, "PROVIDER\tID\tLABEL\tSTATUS\tPRI\t7D USED\tSOFT\tHARD\tSESSIONS")
 	for _, a := range accounts {
 		label := a.GetLabel()
 		switch {
@@ -220,8 +230,8 @@ func renderSubscriptions(out io.Writer, accounts []*v1.SubscriptionAccount, usag
 			label += " <" + a.GetEmail() + ">"
 		}
 		used := sevenDay[a.GetProvider()+":"+a.GetId()]
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%d\n", a.GetProvider(), a.GetId(), orDash(label),
-			subscriptionStatus(a), orDash(used), limitLabel(a.GetSoftLimit()), limitLabel(a.GetHardLimit()), a.GetActiveLeases())
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%d\t%s\t%s\t%s\t%d\n", a.GetProvider(), a.GetId(), orDash(label),
+			subscriptionStatus(a), a.GetPriority(), orDash(used), limitLabel(a.GetSoftLimit()), limitLabel(a.GetHardLimit()), a.GetActiveLeases())
 	}
 	tw.Flush()
 }

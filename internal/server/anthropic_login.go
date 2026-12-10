@@ -152,9 +152,9 @@ func (s *Server) CompleteAnthropicLogin(ctx context.Context, req *connect.Reques
 		resp.Label = prev.Label
 	}
 	if attempt.label != "" || attempt.accountID != anthropicauth.DefaultAccountID {
-		// A reconnect keeps the account's bounds and enabled state.
+		// A reconnect keeps the account's priority, bounds, and enabled state.
 		err := s.mgr.UpsertSubscriptionAccount("anthropic", attempt.accountID, config.SubscriptionAccount{
-			Label: resp.Label, Disabled: prev.Disabled,
+			Label: resp.Label, Disabled: prev.Disabled, Priority: prev.Priority,
 			SoftLimit: config.Percent(prev.SoftLimit), HardLimit: config.Percent(prev.HardLimit),
 		})
 		if err != nil {

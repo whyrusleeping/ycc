@@ -68,7 +68,7 @@ struct ClaudeSubscriptionsSection: View {
         } header: {
             Text("Claude subscriptions")
         } footer: {
-            Text("Sessions are spread across your Claude accounts. At an account’s 7-day soft limit new sessions go elsewhere; at its hard limit running ones move too.")
+            Text("Higher-priority accounts are used first; equal priorities share sessions round-robin. At an account’s 7-day soft limit new sessions go elsewhere; at its hard limit running ones move too.")
         }
     }
 }
@@ -122,7 +122,11 @@ struct SubscriptionAccountRow: View {
     }
 
     private var details: String {
-        var parts = [account.limitsSummary]
+        var parts: [String] = []
+        if account.priority != 0 {
+            parts.append("Priority \(account.priority)")
+        }
+        parts.append(account.limitsSummary)
         if account.activeLeases > 0 {
             parts.append(account.activeLeases == 1 ? "1 session" : "\(account.activeLeases) sessions")
         }
@@ -197,9 +201,27 @@ struct SubscriptionAccountEditorView: View {
                 Text("A disabled account takes no new sessions; its login is kept.")
             }
             Section {
+                LabeledContent("Priority") {
+                    TextField("0", text: $draft.priority)
+                        .keyboardType(.numbersAndPunctuation)
+                        .multilineTextAlignment(.trailing)
+                        .monospacedDigit()
+                        .frame(maxWidth: 96)
+                }
+                if let problem = draft.priorityProblem {
+                    Label(problem, systemImage: "exclamationmark.circle")
+                        .font(.caption)
+                        .foregroundStyle(Theme.danger)
+                }
+            } header: {
+                Text("Routing")
+            } footer: {
+                Text("Higher priority accounts are used first; accounts with the same priority round-robin. Leave empty or 0 for default.")
+            }
+            Section {
                 limitField("7-day soft limit", text: $draft.softLimit)
                 limitField("7-day hard limit", text: $draft.hardLimit)
-                if let problem = draft.problem {
+                if let problem = draft.limitsProblem {
                     Label(problem, systemImage: "exclamationmark.circle")
                         .font(.caption)
                         .foregroundStyle(Theme.danger)

@@ -10,6 +10,7 @@ private struct UpdateCall: Equatable {
     var disabled: Bool?
     var softLimit: Double?
     var hardLimit: Double?
+    var priority: Int32?
 }
 
 @MainActor
@@ -30,11 +31,11 @@ private final class MockSubscriptionAccountsSource: SubscriptionAccountsSource {
 
     func updateSubscriptionAccount(
         provider: String, id: String, label: String?, disabled: Bool?,
-        softLimit: Double?, hardLimit: Double?
+        softLimit: Double?, hardLimit: Double?, priority: Int32?
     ) async throws -> Ycc_V1_SubscriptionAccount {
         updates.append(UpdateCall(
             provider: provider, id: id, label: label, disabled: disabled,
-            softLimit: softLimit, hardLimit: hardLimit))
+            softLimit: softLimit, hardLimit: hardLimit, priority: priority))
         if let updateError { throw updateError }
         guard var account = accounts.first(where: { $0.id == id }) else {
             throw YccError.notFound(message: "no account")
@@ -46,6 +47,7 @@ private final class MockSubscriptionAccountsSource: SubscriptionAccountsSource {
         }
         if let softLimit { account.softLimit = softLimit }
         if let hardLimit { account.hardLimit = hardLimit }
+        if let priority { account.priority = priority }
         return account
     }
 
@@ -57,12 +59,13 @@ private final class MockSubscriptionAccountsSource: SubscriptionAccountsSource {
 
 private func account(
     _ id: String, label: String = "", provider: String = "anthropic",
-    soft: Double = 0, hard: Double = 0, disabled: Bool = false, status: String = "active"
+    priority: Int32 = 0, soft: Double = 0, hard: Double = 0, disabled: Bool = false, status: String = "active"
 ) -> Ycc_V1_SubscriptionAccount {
     var account = Ycc_V1_SubscriptionAccount()
     account.provider = provider
     account.id = id
     account.label = label
+    account.priority = priority
     account.softLimit = soft
     account.hardLimit = hard
     account.disabled = disabled
@@ -146,14 +149,29 @@ final class SubscriptionAccountsModelTests: XCTestCase {
         XCTAssertTrue(SubscriptionPoolStatus(wire: "cooldown").isNoteworthy)
     }
 
+    func testParsePriority() {
+        XCTAssertEqual(SubscriptionPriority.parse(""), 0)
+        XCTAssertEqual(SubscriptionPriority.parse("  "), 0)
+        XCTAssertEqual(SubscriptionPriority.parse("0"), 0)
+        XCTAssertEqual(SubscriptionPriority.parse("10"), 10)
+        XCTAssertEqual(SubscriptionPriority.parse(" -2 "), -2)
+        XCTAssertNil(SubscriptionPriority.parse("1.5"))
+        XCTAssertNil(SubscriptionPriority.parse("abc"))
+        XCTAssertNil(SubscriptionPriority.parse("2147483648"))
+        XCTAssertEqual(SubscriptionPriority.text(0), "")
+        XCTAssertEqual(SubscriptionPriority.text(10), "10")
+        XCTAssertEqual(SubscriptionPriority.text(-1), "-1")
+    }
+
     func testDraftSendsOnlyChangedFields() {
-        let stored = account("work", label: "Work", soft: 80, hard: 95)
+        let stored = account("work", label: "Work", priority: 10, soft: 80, hard: 95)
         var draft = SubscriptionAccountDraft(stored)
-        XCTAssertEqual(draft, SubscriptionAccountDraft(label: "Work", isEnabled: true, softLimit: "80", hardLimit: "95"))
+        XCTAssertEqual(draft, SubscriptionAccountDraft(label: "Work", isEnabled: true, priority: "10", softLimit: "80", hardLimit: "95"))
         XCTAssertFalse(draft.isDirty(comparedTo: stored))
         draft.softLimit = ""
+        draft.priority = "-1"
         draft.label = " Work Max "
-        XCTAssertEqual(draft.changes(from: stored), SubscriptionAccountChange(label: "Work Max", softLimit: 0))
+        XCTAssertEqual(draft.changes(from: stored), SubscriptionAccountChange(label: "Work Max", priority: -1, softLimit: 0))
         draft.isEnabled = false
         XCTAssertEqual(draft.changes(from: stored).disabled, true)
 
@@ -200,12 +218,14 @@ final class SubscriptionAccountsModelTests: XCTestCase {
         let model = SubscriptionAccountsModel(source: source)
         await model.load()
         var draft = SubscriptionAccountDraft(model.accounts[0])
+        draft.priority = "10"
         draft.softLimit = "80"
         draft.hardLimit = "95"
         let saved = await model.save(draft, for: "work")
         XCTAssertTrue(saved)
         XCTAssertEqual(source.updates, [UpdateCall(
-            provider: "anthropic", id: "work", label: nil, disabled: nil, softLimit: 80, hardLimit: 95)])
+            provider: "anthropic", id: "work", label: nil, disabled: nil, softLimit: 80, hardLimit: 95, priority: 10)])
+        XCTAssertEqual(model.account(id: "work")?.priority, 10)
         XCTAssertEqual(model.account(id: "work")?.softLimit, 80)
         XCTAssertEqual(model.account(id: "work")?.hardLimit, 95)
         XCTAssertFalse(model.isApplying)
@@ -228,6 +248,10 @@ final class SubscriptionAccountsModelTests: XCTestCase {
         await model.load()
         let saved = await model.save(SubscriptionAccountDraft(softLimit: "96", hardLimit: "95"), for: "work")
         XCTAssertFalse(saved)
+        XCTAssertNotNil(model.errorMessage)
+        XCTAssertTrue(source.updates.isEmpty)
+        let badPri = await model.save(SubscriptionAccountDraft(priority: "1.5"), for: "work")
+        XCTAssertFalse(badPri)
         XCTAssertNotNil(model.errorMessage)
         XCTAssertTrue(source.updates.isEmpty)
         let invalid = await model.update(id: "work", SubscriptionAccountChange(softLimit: 96, hardLimit: 95))

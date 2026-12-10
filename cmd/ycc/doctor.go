@@ -394,6 +394,9 @@ func anthropicAccountsCheck(settings map[string]config.SubscriptionAccount) (c c
 		if s.Disabled {
 			notes = append(notes, "disabled")
 		}
+		if s.Priority != 0 {
+			notes = append(notes, fmt.Sprintf("priority %d", s.Priority))
+		}
 		if s.SoftLimit > 0 {
 			notes = append(notes, fmt.Sprintf("soft limit %g%%", float64(s.SoftLimit)))
 		}

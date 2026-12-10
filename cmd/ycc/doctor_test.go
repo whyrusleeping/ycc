@@ -316,7 +316,7 @@ func TestDoctorAnthropicSubscriptionAccounts(t *testing.T) {
 			"pinned": {Backend: "anthropic", Model: "claude-opus-4-8", Auth: "oauth", Subscription: "work"},
 		},
 		Subscriptions: map[string]map[string]config.SubscriptionAccount{"anthropic": {
-			"default": {Label: "Personal", SoftLimit: 80, HardLimit: 95},
+			"default": {Label: "Personal", Priority: 10, SoftLimit: 80, HardLimit: 95},
 			"work":    {},
 		}},
 	}
@@ -331,7 +331,7 @@ func TestDoctorAnthropicSubscriptionAccounts(t *testing.T) {
 		t.Errorf("pinned model without its login: %+v", c)
 	}
 	accounts := byLabel["subscription accounts (anthropic)"]
-	for _, want := range []string{`default "Personal" (soft limit 80%, hard limit 95%)`, "old: login predates", "work: not logged in"} {
+	for _, want := range []string{`default "Personal" (priority 10, soft limit 80%, hard limit 95%)`, "old: login predates", "work: not logged in"} {
 		if !strings.Contains(accounts.detail, want) {
 			t.Errorf("accounts detail missing %q: %q", want, accounts.detail)
 		}

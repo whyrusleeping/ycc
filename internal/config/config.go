@@ -822,10 +822,14 @@ type Config struct {
 
 // SubscriptionAccount configures one named OAuth subscription account in
 // ycc.toml under [subscriptions.<provider>.<id>]. Credentials live in secrets.json.
-// Limits are percentages of the provider's 7-day allowance; 0 means unset.
+// Priority orders pool routing (higher first; 0 is default; equal priorities
+// round-robin). Limits are percentages of the provider's 7-day allowance; 0
+// means unset.
 type SubscriptionAccount struct {
 	Label    string `toml:"label,omitempty"`
 	Disabled bool   `toml:"disabled,omitempty"`
+	// Priority orders pool selection (higher used first; 0 is default).
+	Priority int `toml:"priority,omitempty"`
 	// SoftLimit stops new sessions from being assigned to the account.
 	SoftLimit Percent `toml:"soft_limit,omitempty"`
 	// HardLimit moves even already-assigned sessions to another account.

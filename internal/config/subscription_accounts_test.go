@@ -31,11 +31,13 @@ coordinator = "claude"
 implementer = "claude"
 
 [subscriptions.anthropic.default]
+priority = 10
 soft_limit = 80
 hard_limit = 95.5
 
 [subscriptions.anthropic.work]
 label = "Work Max"
+priority = -1
 disabled = true
 `
 
@@ -49,8 +51,8 @@ func TestSubscriptionsConfigRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]map[string]SubscriptionAccount{"anthropic": {
-		"default": {SoftLimit: 80, HardLimit: 95.5},
-		"work":    {Label: "Work Max", Disabled: true},
+		"default": {Priority: 10, SoftLimit: 80, HardLimit: 95.5},
+		"work":    {Label: "Work Max", Priority: -1, Disabled: true},
 	}}
 	if !reflect.DeepEqual(cfg.Subscriptions, want) || cfg.Models["claude-work"].Subscription != "work" {
 		t.Fatalf("loaded %+v / %+v", cfg.Subscriptions, cfg.Models["claude-work"])
@@ -141,7 +143,7 @@ func TestSubscriptionAccountMutationsPersistAndRollBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]SubscriptionAccount{"default": {SoftLimit: 80, HardLimit: 95.5}, "personal": {Label: "Me", HardLimit: 99}}
+	want := map[string]SubscriptionAccount{"default": {Priority: 10, SoftLimit: 80, HardLimit: 95.5}, "personal": {Label: "Me", HardLimit: 99}}
 	if !reflect.DeepEqual(onDisk.Subscriptions["anthropic"], want) {
 		t.Fatalf("persisted %+v", onDisk.Subscriptions)
 	}
@@ -192,13 +194,13 @@ func TestSubscriptionAccountsMergeStoredCredentials(t *testing.T) {
 		t.Fatal(err)
 	}
 	reg := NewRegistry(&Config{Subscriptions: map[string]map[string]SubscriptionAccount{"anthropic": {
-		"work": {Label: "Work", SoftLimit: 50},
+		"work": {Label: "Work", Priority: 5, SoftLimit: 50},
 		"zed":  {Disabled: true},
 	}}})
 	got := reg.SubscriptionAccounts("anthropic")
 	want := []SubscriptionAccountConfig{
 		{Provider: "anthropic", ID: "default", HasCreds: true, Email: "d@example.com", OrgName: "Org d"},
-		{Provider: "anthropic", ID: "work", Label: "Work", SoftLimit: 50},
+		{Provider: "anthropic", ID: "work", Label: "Work", Priority: 5, SoftLimit: 50},
 		{Provider: "anthropic", ID: "zed", Disabled: true, HasCreds: true, Email: "z@example.com", OrgName: "Org z"},
 	}
 	if !reflect.DeepEqual(got, want) {

@@ -79,7 +79,7 @@ func (r *Registry) NewSubscriptionPool(usage *subusage.Service) *subpool.Router 
 		for i, a := range accounts {
 			out[i] = subpool.AccountPolicy{
 				Provider: a.Provider, ID: a.ID, Label: a.Label, Email: a.Email,
-				Disabled: a.Disabled, HasCreds: a.HasCreds, SoftLimit: a.SoftLimit, HardLimit: a.HardLimit,
+				Disabled: a.Disabled, HasCreds: a.HasCreds, Priority: a.Priority, SoftLimit: a.SoftLimit, HardLimit: a.HardLimit,
 			}
 		}
 		return out

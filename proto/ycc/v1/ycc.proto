@@ -1628,6 +1628,7 @@ message SubscriptionUsageAccount {
   string pool_status = 13;        // active | soft_limit | hard_limit | cooldown | auth_failed | disabled | no_credentials
   int64 cooldown_until_unix = 14; // UTC Unix seconds while in cooldown; 0 otherwise
   int32 active_leases = 15;       // live sessions and subagents assigned to this account
+  int32 priority = 16;            // higher priority accounts are used first; 0 = default; equal round-robin
 }
 message GetSubscriptionUsageResponse {
   repeated SubscriptionUsageAccount accounts = 1;
@@ -1650,6 +1651,7 @@ message SubscriptionAccount {
   string status_message = 11; // sanitized diagnostic note; never tokens
   int64 cooldown_until_unix = 12;
   int32 active_leases = 13;
+  int32 priority = 14;        // higher priority accounts are used first; 0 = default; equal round-robin
 }
 message ListSubscriptionAccountsRequest {
   string provider = 1; // empty = all providers, else anthropic | openai | gemini
@@ -1666,6 +1668,7 @@ message UpdateSubscriptionAccountRequest {
   optional bool disabled = 4;
   optional double soft_limit = 5; // 0 clears; 1..100 sets
   optional double hard_limit = 6; // 0 clears; 1..100 sets
+  optional int32 priority = 7;    // higher priority used first; 0 = default
 }
 message UpdateSubscriptionAccountResponse {
   SubscriptionAccount account = 1;

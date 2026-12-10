@@ -39,7 +39,7 @@ func (s *Server) subscriptionAccountProto(a config.SubscriptionAccountConfig) *v
 	st := s.mgr.SubscriptionAccountStatus(a.Provider, a.ID)
 	out := &v1.SubscriptionAccount{
 		Provider: a.Provider, Id: a.ID, Label: a.Label, Email: a.Email, OrgName: a.OrgName,
-		HasCredentials: a.HasCreds, Disabled: a.Disabled, SoftLimit: a.SoftLimit, HardLimit: a.HardLimit,
+		HasCredentials: a.HasCreds, Disabled: a.Disabled, Priority: int32(a.Priority), SoftLimit: a.SoftLimit, HardLimit: a.HardLimit,
 		PoolStatus: st.State, StatusMessage: statusMessage(st.Message), ActiveLeases: int32(st.ActiveLeases),
 	}
 	if !st.CooldownUntil.IsZero() {
@@ -93,7 +93,7 @@ func (s *Server) UpdateSubscriptionAccount(_ context.Context, req *connect.Reque
 		return nil, connect.NewError(connect.CodeNotFound, fmt.Errorf("no %s subscription account %q", msg.Provider, msg.Id))
 	}
 	next := config.SubscriptionAccount{
-		Label: cur.Label, Disabled: cur.Disabled,
+		Label: cur.Label, Disabled: cur.Disabled, Priority: cur.Priority,
 		SoftLimit: config.Percent(cur.SoftLimit), HardLimit: config.Percent(cur.HardLimit),
 	}
 	if msg.Label != nil {
@@ -104,6 +104,9 @@ func (s *Server) UpdateSubscriptionAccount(_ context.Context, req *connect.Reque
 	}
 	if msg.Disabled != nil {
 		next.Disabled = *msg.Disabled
+	}
+	if msg.Priority != nil {
+		next.Priority = int(*msg.Priority)
 	}
 	if msg.SoftLimit != nil {
 		next.SoftLimit = config.Percent(*msg.SoftLimit)
@@ -232,7 +235,7 @@ func (s *Server) subscriptionUsageAccount(account subusage.Account, cfg config.S
 		Provider: account.Provider, Plan: account.Plan, Models: account.Models,
 		State: account.State, Message: account.Message,
 		AccountId: account.AccountID, Label: cfg.Label, Email: account.Email,
-		SoftLimit: cfg.SoftLimit, HardLimit: cfg.HardLimit,
+		Priority: int32(cfg.Priority), SoftLimit: cfg.SoftLimit, HardLimit: cfg.HardLimit,
 	}
 	if !account.FetchedAt.IsZero() {
 		pa.FetchedAtUnix = account.FetchedAt.Unix()

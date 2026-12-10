@@ -340,8 +340,8 @@ func TestAnthropicLoginAddsAndReconnectsNamedAccounts(t *testing.T) {
 		t.Fatal("adding an account replaced the default login")
 	}
 
-	// A reconnect keeps the label and bounds chosen since.
-	if err := reg.UpsertSubscriptionAccount("anthropic", "work-max", config.SubscriptionAccount{Label: "Work Max", SoftLimit: 70, HardLimit: 90}); err != nil {
+	// A reconnect keeps the label, priority, and bounds chosen since.
+	if err := reg.UpsertSubscriptionAccount("anthropic", "work-max", config.SubscriptionAccount{Label: "Work Max", Priority: 10, SoftLimit: 70, HardLimit: 90}); err != nil {
 		t.Fatal(err)
 	}
 	again := login(&v1.BeginAnthropicLoginRequest{AccountId: "work-max"})
@@ -352,7 +352,7 @@ func TestAnthropicLoginAddsAndReconnectsNamedAccounts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := saved.Subscriptions["anthropic"]["work-max"]; got != (config.SubscriptionAccount{Label: "Work Max", SoftLimit: 70, HardLimit: 90}) {
+	if got := saved.Subscriptions["anthropic"]["work-max"]; got != (config.SubscriptionAccount{Label: "Work Max", Priority: 10, SoftLimit: 70, HardLimit: 90}) {
 		t.Fatalf("persisted account = %+v", got)
 	}
 

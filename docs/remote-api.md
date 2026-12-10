@@ -133,12 +133,14 @@ keeping existing limits. `warning` reports, without failing, that another stored
 account is logged into the same Claude account.
 
 `ListSubscriptionAccounts` (`provider`, empty for all), `UpdateSubscriptionAccount`
-(`provider`, `id`, and any of `label`, `disabled`, `softLimit`, `hardLimit`; omitted
-fields keep their values, a limit of 0 clears it) and `RemoveSubscriptionAccount`
+(`provider`, `id`, and any of `label`, `disabled`, `priority`, `softLimit`, `hardLimit`;
+omitted fields keep their values, a limit of 0 clears it, and `priority` is a signed 32-bit
+integer where higher values are used first and equal values round-robin, default 0) and
+`RemoveSubscriptionAccount`
 (`provider`, `id`; deletes the stored login and the `ycc.toml` entry) manage accounts.
-Accounts carry only non-secret metadata plus live `poolStatus`, `cooldownUntilUnix`
+Accounts carry only non-secret metadata plus `priority`, `poolStatus`, `cooldownUntilUnix`
 and `activeLeases`. `GetSubscriptionUsage` returns one entry per account, with the same
-limits and pool status.
+priority, limits and pool status.
 
 ### Latency diagnostics
 

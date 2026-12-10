@@ -61,11 +61,11 @@ extension YccClient: SubscriptionAccountsSource {
         }
     }
 
-    /// Change an account's label, enabled state or 7-day bounds. `nil`
+    /// Change an account's label, enabled state, priority or 7-day bounds. `nil`
     /// fields keep their stored values; a limit of 0 clears it.
     public func updateSubscriptionAccount(
         provider: String, id: String, label: String? = nil, disabled: Bool? = nil,
-        softLimit: Double? = nil, hardLimit: Double? = nil
+        softLimit: Double? = nil, hardLimit: Double? = nil, priority: Int32? = nil
     ) async throws -> Ycc_V1_SubscriptionAccount {
         var request = Ycc_V1_UpdateSubscriptionAccountRequest()
         request.provider = provider
@@ -74,6 +74,7 @@ extension YccClient: SubscriptionAccountsSource {
         if let disabled { request.disabled = disabled }
         if let softLimit { request.softLimit = softLimit }
         if let hardLimit { request.hardLimit = hardLimit }
+        if let priority { request.priority = priority }
         let response = await generated.updateSubscriptionAccount(request: request)
         switch response.result {
         case .success(let message): return message.account

@@ -84,20 +84,24 @@ func TestSubscriptionCommandUpdatesAndRemovesAccounts(t *testing.T) {
 		return cfg.Subscriptions["anthropic"]["work"]
 	}
 
-	run("subscription", "set", "work", "--label", "Work Max", "--soft", "80", "--hard", "95")
-	if got := stored(); got != (config.SubscriptionAccount{Label: "Work Max", SoftLimit: 80, HardLimit: 95}) {
+	run("subscription", "set", "work", "--label", "Work Max", "--priority", "10", "--soft", "80", "--hard", "95")
+	if got := stored(); got != (config.SubscriptionAccount{Label: "Work Max", Priority: 10, SoftLimit: 80, HardLimit: 95}) {
 		t.Fatalf("after set: %+v", got)
 	}
 	run("sub", "disable", "work")
 	run("subscription", "set", "work", "--hard", "0")
-	if got := stored(); got != (config.SubscriptionAccount{Label: "Work Max", Disabled: true, SoftLimit: 80}) {
+	if got := stored(); got != (config.SubscriptionAccount{Label: "Work Max", Disabled: true, Priority: 10, SoftLimit: 80}) {
 		t.Fatalf("after disable and clearing hard: %+v", got)
 	}
 	list := run("subscription", "list")
-	for _, want := range []string{"default", "work", "Work Max", "disabled", "80%", "42%"} {
+	for _, want := range []string{"PRI", "default", "work", "Work Max", "disabled", "10", "80%", "42%"} {
 		if !strings.Contains(list, want) {
 			t.Fatalf("list lacks %q:\n%s", want, list)
 		}
+	}
+	run("subscription", "set", "work", "--priority=-1")
+	if got := stored(); got.Priority != -1 {
+		t.Fatalf("after negative priority: %+v", got)
 	}
 	run("subscription", "rm", "work")
 	if _, ok := anthropicauth.LoadAccount("work"); ok {

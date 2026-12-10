@@ -1839,17 +1839,21 @@ unpriced unless the user supplies rates.
 Anthropic subscriptions pool several Claude accounts. The `default` account's login is stored under
 `ANTHROPIC_OAUTH`, a named account's under `ANTHROPIC_OAUTH:<id>` (ids are lowercase slugs of up to
 32 letters, digits, `-` or `_`). `[subscriptions.<provider>.<id>]` in `ycc.toml` holds an account's
-non-secret settings: `label`, `disabled`, and `soft_limit`/`hard_limit`, percentages of the account's
+non-secret settings: `label`, `disabled`, `priority` (signed 32-bit integer, default 0; higher
+priority is used first, equal priorities round-robin), and `soft_limit`/`hard_limit`, percentages of the account's
 7-day utilization windows (0 is unset; otherwise at most 100, soft not above hard). An `auth =
 "oauth"` model's optional `subscription = "<id>"` pins it to that account, which then never fails
-over. Unpinned Anthropic OAuth clients draw from the pool round-robin over accounts that are enabled,
+over. Unpinned Anthropic OAuth clients draw from the pool by priority (highest first) and round-robin
+within each priority level over accounts that are enabled,
 logged in, not cooling down, and below their soft limit, preferring known headroom over unknown
-utilization, and keep their account while it stays eligible: the soft limit stops new assignments, an
-account between its limits keeps the clients already on it, and the hard limit moves them elsewhere.
+utilization within that priority level, and keep their account while it stays eligible: the soft limit stops new assignments, an
+account between its limits keeps the clients already on it, and the hard limit moves them elsewhere
+(during failover, an account between its limits is used only when no priority level has an account
+below its soft limit or with unknown utilization, again highest priority first).
 The coordinator keeps its account across turns, so its prompt cache survives; its assignment is
 recorded as `subscription_assigned` and `subscription_switched` events, replayed on reopen and daemon
 restart and inherited by a fork while eligible, and a switch posts a session notice. Each subagent loop
-draws its own account round-robin and keeps it for the loop's life, retained follow-ups included. A turn
+draws its own account from the pool and keeps it for the loop's life, retained follow-ups included. A turn
 rejected before any output for a persistent credential failure (401 after a forced refresh) or an
 exhausted allowance (quota 429) is retried on another account. The rejected account leaves rotation:
 after an auth failure until its login changes or five minutes pass, after a rate limit until the
@@ -1864,20 +1868,20 @@ works on the provider and every five minutes otherwise.
 
 `BeginAnthropicLogin` names the account its login saves: `account_id`, or with `add_account` a new
 account whose id is derived from `label` and made unique, or by default `default`. Completion records
-a label or a named account in `[subscriptions.anthropic.<id>]`, keeping its limits and enabled state,
+a label or a named account in `[subscriptions.anthropic.<id>]`, keeping its priority, limits and enabled state,
 clears the account's auth-failure and cooldown state, drops its cached usage (which may belong to the
 login it replaced), and returns a non-fatal
 warning when another stored account holds a login to the same Claude account (same account UUID or
 email). The provider-neutral `ListSubscriptionAccounts`, `UpdateSubscriptionAccount`, and
-`RemoveSubscriptionAccount` RPCs report accounts with their pool status, cooldown end, and active
-lease count, change an account's label, enabled state, or limits (omitted fields keep their values;
+`RemoveSubscriptionAccount` RPCs report accounts with their priority, pool status, cooldown end, and active
+lease count, change an account's label, enabled state, priority, or limits (omitted fields keep their values;
 re-enabling clears auth-failure and cooldown state and invalidates its cached usage), and remove an
 account's stored login together with its `ycc.toml` entry and cached usage. A reconnect without a
 label keeps the stored one. ChatGPT and Google have only a `default` account. `GetSubscriptionUsage`
-reports every account of each provider with OAuth models, fetched concurrently, with its limits and
+reports every account of each provider with OAuth models, fetched concurrently, with its priority, limits and
 pool status; a pinned model is listed only under its account. The CLI equivalents are `ycc login
 anthropic --account <id> --label <name>` and `ycc subscription list|set|enable|disable|rm`; the web
-Settings page lists Claude accounts with their status, active sessions, and editable limits, and the
+Settings page lists Claude accounts with their status, active sessions, and editable priority and limits, and the
 Usage page marks each account's limits on its 7-day gauges.
 
 Runtime settings changes persist to the active `ycc.toml` and affect the next model construction.

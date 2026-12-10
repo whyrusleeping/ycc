@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"math"
 	"sort"
 
 	"github.com/whyrusleeping/ycc/internal/anthropicauth"
@@ -17,6 +18,7 @@ type SubscriptionAccountConfig struct {
 	ID        string
 	Label     string
 	Disabled  bool
+	Priority  int
 	SoftLimit float64
 	HardLimit float64
 	HasCreds  bool
@@ -39,6 +41,9 @@ func validateSubscriptionAccount(provider, id string, acct SubscriptionAccount) 
 	}
 	if err := anthropicauth.ValidateAccountID(id); err != nil {
 		return fmt.Errorf("subscriptions.%s: %w", provider, err)
+	}
+	if acct.Priority < math.MinInt32 || acct.Priority > math.MaxInt32 {
+		return fmt.Errorf("subscriptions.%s.%s: priority (%d) must fit in a 32-bit signed integer", provider, id, acct.Priority)
 	}
 	if !validSubscriptionLimit(acct.SoftLimit) || !validSubscriptionLimit(acct.HardLimit) {
 		return fmt.Errorf("subscriptions.%s.%s: soft_limit and hard_limit must be 0 (unset) or a percentage in (0, 100]", provider, id)
@@ -72,7 +77,7 @@ func (r *Registry) SubscriptionAccounts(provider string) []SubscriptionAccountCo
 	}
 	for id, acct := range configured {
 		e := entry(id)
-		e.Label, e.Disabled, e.SoftLimit, e.HardLimit = acct.Label, acct.Disabled, float64(acct.SoftLimit), float64(acct.HardLimit)
+		e.Label, e.Disabled, e.Priority, e.SoftLimit, e.HardLimit = acct.Label, acct.Disabled, acct.Priority, float64(acct.SoftLimit), float64(acct.HardLimit)
 	}
 	switch provider {
 	case "anthropic":

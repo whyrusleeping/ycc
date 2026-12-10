@@ -330,3 +330,117 @@ func TestLeasesAndConcurrentPicks(t *testing.T) {
 		}
 	}
 }
+
+func acctPri(id string, priority int, soft, hard float64) AccountPolicy {
+	a := acct(id, soft, hard)
+	a.Priority = priority
+	return a
+}
+
+func TestPickPriorityOrderingAndEqualRoundRobin(t *testing.T) {
+	// Interleaved slice order verifies selection follows Priority, not input order.
+	f := newFixture(
+		acctPri("low1", -1, 80, 95),
+		acctPri("high1", 10, 80, 95),
+		acctPri("mid1", 0, 80, 95),
+		acctPri("high2", 10, 80, 95),
+		acctPri("mid2", 0, 80, 95),
+	)
+	for _, id := range []string{"low1", "high1", "mid1", "high2", "mid2"} {
+		f.setUsed(id, 10)
+	}
+
+	// Highest priority tier round-robins exclusively while eligible.
+	var got []string
+	for range 4 {
+		id, _, _ := f.pick(t, "", false)
+		got = append(got, id)
+	}
+	if fmt.Sprint(got) != "[high1 high2 high1 high2]" {
+		t.Fatalf("high-priority rotation = %v", got)
+	}
+
+	// One high-priority account at soft limit -> remaining high-priority account takes all traffic.
+	f.setUsed("high1", 80)
+	got = nil
+	for range 3 {
+		id, _, _ := f.pick(t, "", false)
+		got = append(got, id)
+	}
+	if fmt.Sprint(got) != "[high2 high2 high2]" {
+		t.Fatalf("single remaining high-priority = %v", got)
+	}
+
+	// Both high-priority accounts unavailable (soft limit + cooldown) -> spills to mid tier round-robin.
+	f.r.RecordRateLimit("anthropic", "high2", t0.Add(10*time.Minute))
+	got = nil
+	for range 4 {
+		id, _, _ := f.pick(t, "", false)
+		got = append(got, id)
+	}
+	if fmt.Sprint(got) != "[mid1 mid2 mid1 mid2]" {
+		t.Fatalf("mid-priority fallback rotation = %v", got)
+	}
+
+	// Mid tier also unavailable -> spills to negative-priority backup.
+	f.setUsed("mid1", 80)
+	f.setUsed("mid2", 80)
+	if id, _, _ := f.pick(t, "", false); id != "low1" {
+		t.Fatalf("low-priority fallback = %q, want low1", id)
+	}
+
+	// Once a high-priority account recovers (cooldown passes), new picks return to it.
+	f.now = t0.Add(15 * time.Minute)
+	if id, _, _ := f.pick(t, "", false); id != "high2" {
+		t.Fatalf("after recovery = %q, want high2", id)
+	}
+}
+
+func TestPickPriorityUnknownTelemetryAndFailover(t *testing.T) {
+	// Unknown usage at higher priority beats known headroom at lower priority (fail open),
+	// while known headroom still beats unknown usage within the same priority.
+	f := newFixture(
+		acctPri("primary-unknown", 10, 80, 95),
+		acctPri("primary-known", 10, 80, 95),
+		acctPri("backup", 0, 80, 95),
+	)
+	f.setUsed("primary-known", 20)
+	f.setUsed("backup", 10)
+	if id, _, _ := f.pick(t, "", false); id != "primary-known" {
+		t.Fatalf("same-priority known vs unknown = %q, want primary-known", id)
+	}
+	// Once primary-known hits soft limit, primary-unknown (still priority 10) is chosen before backup (priority 0).
+	f.setUsed("primary-known", 80)
+	if id, _, _ := f.pick(t, "", false); id != "primary-unknown" {
+		t.Fatalf("higher-priority unknown vs lower-priority known = %q, want primary-unknown", id)
+	}
+
+	// Pinned lower-priority account stays pinned while eligible (preserves prompt cache).
+	if id, switched, _ := f.pick(t, "backup", false); id != "backup" || switched {
+		t.Fatalf("pinned backup = %q (switched=%v), want backup unchanged", id, switched)
+	}
+
+	// When backup hits hard limit, failover moves to highest-priority eligible account.
+	f.setUsed("backup", 95)
+	if id, switched, why := f.pick(t, "backup", false); id != "primary-unknown" || !switched || why != StateHardLimit {
+		t.Fatalf("failover from hard-limited backup = %q/%v/%q, want primary-unknown/true/hard_limit", id, switched, why)
+	}
+
+	// Failover last-resort (between soft and hard): lower priority below soft still beats higher priority above soft.
+	f2 := newFixture(
+		acctPri("p10", 10, 80, 95),
+		acctPri("p5", 5, 80, 95),
+		acctPri("p0", 0, 80, 95),
+	)
+	f2.setUsed("p10", 85)
+	f2.setUsed("p5", 85)
+	f2.setUsed("p0", 20)
+	if id, _, _ := f2.pick(t, "", true); id != "p0" {
+		t.Fatalf("failover with lower-priority headroom = %q, want p0", id)
+	}
+	// Once all accounts are between soft and hard, failover picks highest priority first.
+	f2.setUsed("p0", 85)
+	if id, _, _ := f2.pick(t, "", true); id != "p10" {
+		t.Fatalf("failover all above soft = %q, want p10", id)
+	}
+}

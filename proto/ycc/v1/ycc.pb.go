@@ -13800,6 +13800,7 @@ type SubscriptionUsageAccount struct {
 	PoolStatus        string                     `protobuf:"bytes,13,opt,name=pool_status,json=poolStatus,proto3" json:"pool_status,omitempty"`                         // active | soft_limit | hard_limit | cooldown | auth_failed | disabled | no_credentials
 	CooldownUntilUnix int64                      `protobuf:"varint,14,opt,name=cooldown_until_unix,json=cooldownUntilUnix,proto3" json:"cooldown_until_unix,omitempty"` // UTC Unix seconds while in cooldown; 0 otherwise
 	ActiveLeases      int32                      `protobuf:"varint,15,opt,name=active_leases,json=activeLeases,proto3" json:"active_leases,omitempty"`                  // live sessions and subagents assigned to this account
+	Priority          int32                      `protobuf:"varint,16,opt,name=priority,proto3" json:"priority,omitempty"`                                              // higher priority accounts are used first; 0 = default; equal round-robin
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache
 }
@@ -13939,6 +13940,13 @@ func (x *SubscriptionUsageAccount) GetActiveLeases() int32 {
 	return 0
 }
 
+func (x *SubscriptionUsageAccount) GetPriority() int32 {
+	if x != nil {
+		return x.Priority
+	}
+	return 0
+}
+
 type GetSubscriptionUsageResponse struct {
 	state         protoimpl.MessageState      `protogen:"open.v1"`
 	Accounts      []*SubscriptionUsageAccount `protobuf:"bytes,1,rep,name=accounts,proto3" json:"accounts,omitempty"`
@@ -14001,6 +14009,7 @@ type SubscriptionAccount struct {
 	StatusMessage     string                 `protobuf:"bytes,11,opt,name=status_message,json=statusMessage,proto3" json:"status_message,omitempty"`    // sanitized diagnostic note; never tokens
 	CooldownUntilUnix int64                  `protobuf:"varint,12,opt,name=cooldown_until_unix,json=cooldownUntilUnix,proto3" json:"cooldown_until_unix,omitempty"`
 	ActiveLeases      int32                  `protobuf:"varint,13,opt,name=active_leases,json=activeLeases,proto3" json:"active_leases,omitempty"`
+	Priority          int32                  `protobuf:"varint,14,opt,name=priority,proto3" json:"priority,omitempty"` // higher priority accounts are used first; 0 = default; equal round-robin
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache
 }
@@ -14126,6 +14135,13 @@ func (x *SubscriptionAccount) GetActiveLeases() int32 {
 	return 0
 }
 
+func (x *SubscriptionAccount) GetPriority() int32 {
+	if x != nil {
+		return x.Priority
+	}
+	return 0
+}
+
 type ListSubscriptionAccountsRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Provider      string                 `protobuf:"bytes,1,opt,name=provider,proto3" json:"provider,omitempty"` // empty = all providers, else anthropic | openai | gemini
@@ -14224,6 +14240,7 @@ type UpdateSubscriptionAccountRequest struct {
 	Disabled      *bool                  `protobuf:"varint,4,opt,name=disabled,proto3,oneof" json:"disabled,omitempty"`
 	SoftLimit     *float64               `protobuf:"fixed64,5,opt,name=soft_limit,json=softLimit,proto3,oneof" json:"soft_limit,omitempty"` // 0 clears; 1..100 sets
 	HardLimit     *float64               `protobuf:"fixed64,6,opt,name=hard_limit,json=hardLimit,proto3,oneof" json:"hard_limit,omitempty"` // 0 clears; 1..100 sets
+	Priority      *int32                 `protobuf:"varint,7,opt,name=priority,proto3,oneof" json:"priority,omitempty"`                     // higher priority used first; 0 = default
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -14296,6 +14313,13 @@ func (x *UpdateSubscriptionAccountRequest) GetSoftLimit() float64 {
 func (x *UpdateSubscriptionAccountRequest) GetHardLimit() float64 {
 	if x != nil && x.HardLimit != nil {
 		return *x.HardLimit
+	}
+	return 0
+}
+
+func (x *UpdateSubscriptionAccountRequest) GetPriority() int32 {
+	if x != nil && x.Priority != nil {
+		return *x.Priority
 	}
 	return 0
 }
@@ -21813,7 +21837,7 @@ const file_ycc_v1_ycc_proto_rawDesc = "" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12!\n" +
 	"\fused_percent\x18\x03 \x01(\x01R\vusedPercent\x12$\n" +
 	"\x0eresets_at_unix\x18\x04 \x01(\x03R\fresetsAtUnix\x12%\n" +
-	"\x0ewindow_seconds\x18\x05 \x01(\x03R\rwindowSeconds\"\xf4\x03\n" +
+	"\x0ewindow_seconds\x18\x05 \x01(\x03R\rwindowSeconds\"\x90\x04\n" +
 	"\x18SubscriptionUsageAccount\x12\x1a\n" +
 	"\bprovider\x18\x01 \x01(\tR\bprovider\x12\x12\n" +
 	"\x04plan\x18\x02 \x01(\tR\x04plan\x12\x16\n" +
@@ -21834,9 +21858,10 @@ const file_ycc_v1_ycc_proto_rawDesc = "" +
 	"\vpool_status\x18\r \x01(\tR\n" +
 	"poolStatus\x12.\n" +
 	"\x13cooldown_until_unix\x18\x0e \x01(\x03R\x11cooldownUntilUnix\x12#\n" +
-	"\ractive_leases\x18\x0f \x01(\x05R\factiveLeases\"\\\n" +
+	"\ractive_leases\x18\x0f \x01(\x05R\factiveLeases\x12\x1a\n" +
+	"\bpriority\x18\x10 \x01(\x05R\bpriority\"\\\n" +
 	"\x1cGetSubscriptionUsageResponse\x12<\n" +
-	"\baccounts\x18\x01 \x03(\v2 .ycc.v1.SubscriptionUsageAccountR\baccounts\"\xa8\x03\n" +
+	"\baccounts\x18\x01 \x03(\v2 .ycc.v1.SubscriptionUsageAccountR\baccounts\"\xc4\x03\n" +
 	"\x13SubscriptionAccount\x12\x1a\n" +
 	"\bprovider\x18\x01 \x01(\tR\bprovider\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\x12\x14\n" +
@@ -21854,11 +21879,12 @@ const file_ycc_v1_ycc_proto_rawDesc = "" +
 	"poolStatus\x12%\n" +
 	"\x0estatus_message\x18\v \x01(\tR\rstatusMessage\x12.\n" +
 	"\x13cooldown_until_unix\x18\f \x01(\x03R\x11cooldownUntilUnix\x12#\n" +
-	"\ractive_leases\x18\r \x01(\x05R\factiveLeases\"=\n" +
+	"\ractive_leases\x18\r \x01(\x05R\factiveLeases\x12\x1a\n" +
+	"\bpriority\x18\x0e \x01(\x05R\bpriority\"=\n" +
 	"\x1fListSubscriptionAccountsRequest\x12\x1a\n" +
 	"\bprovider\x18\x01 \x01(\tR\bprovider\"[\n" +
 	" ListSubscriptionAccountsResponse\x127\n" +
-	"\baccounts\x18\x01 \x03(\v2\x1b.ycc.v1.SubscriptionAccountR\baccounts\"\x87\x02\n" +
+	"\baccounts\x18\x01 \x03(\v2\x1b.ycc.v1.SubscriptionAccountR\baccounts\"\xb5\x02\n" +
 	" UpdateSubscriptionAccountRequest\x12\x1a\n" +
 	"\bprovider\x18\x01 \x01(\tR\bprovider\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\x12\x19\n" +
@@ -21867,11 +21893,13 @@ const file_ycc_v1_ycc_proto_rawDesc = "" +
 	"\n" +
 	"soft_limit\x18\x05 \x01(\x01H\x02R\tsoftLimit\x88\x01\x01\x12\"\n" +
 	"\n" +
-	"hard_limit\x18\x06 \x01(\x01H\x03R\thardLimit\x88\x01\x01B\b\n" +
+	"hard_limit\x18\x06 \x01(\x01H\x03R\thardLimit\x88\x01\x01\x12\x1f\n" +
+	"\bpriority\x18\a \x01(\x05H\x04R\bpriority\x88\x01\x01B\b\n" +
 	"\x06_labelB\v\n" +
 	"\t_disabledB\r\n" +
 	"\v_soft_limitB\r\n" +
-	"\v_hard_limit\"Z\n" +
+	"\v_hard_limitB\v\n" +
+	"\t_priority\"Z\n" +
 	"!UpdateSubscriptionAccountResponse\x125\n" +
 	"\aaccount\x18\x01 \x01(\v2\x1b.ycc.v1.SubscriptionAccountR\aaccount\"N\n" +
 	" RemoveSubscriptionAccountRequest\x12\x1a\n" +

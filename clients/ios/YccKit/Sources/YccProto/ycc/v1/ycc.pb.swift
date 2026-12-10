@@ -5082,6 +5082,9 @@ public nonisolated struct Ycc_V1_SubscriptionUsageAccount: Sendable {
   /// live sessions and subagents assigned to this account
   public var activeLeases: Int32 = 0
 
+  /// higher priority accounts are used first; 0 = default; equal round-robin
+  public var priority: Int32 = 0
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -5143,6 +5146,9 @@ public nonisolated struct Ycc_V1_SubscriptionAccount: Sendable {
   public var cooldownUntilUnix: Int64 = 0
 
   public var activeLeases: Int32 = 0
+
+  /// higher priority accounts are used first; 0 = default; equal round-robin
+  public var priority: Int32 = 0
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -5225,6 +5231,16 @@ public nonisolated struct Ycc_V1_UpdateSubscriptionAccountRequest: Sendable {
   /// Clears the value of `hardLimit`. Subsequent reads from it will return its default value.
   public mutating func clearHardLimit() {self._hardLimit = nil}
 
+  /// higher priority used first; 0 = default
+  public var priority: Int32 {
+    get {_priority ?? 0}
+    set {_priority = newValue}
+  }
+  /// Returns true if `priority` has been explicitly set.
+  public var hasPriority: Bool {self._priority != nil}
+  /// Clears the value of `priority`. Subsequent reads from it will return its default value.
+  public mutating func clearPriority() {self._priority = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -5233,6 +5249,7 @@ public nonisolated struct Ycc_V1_UpdateSubscriptionAccountRequest: Sendable {
   fileprivate var _disabled: Bool? = nil
   fileprivate var _softLimit: Double? = nil
   fileprivate var _hardLimit: Double? = nil
+  fileprivate var _priority: Int32? = nil
 }
 
 public nonisolated struct Ycc_V1_UpdateSubscriptionAccountResponse: Sendable {
@@ -16662,7 +16679,7 @@ nonisolated extension Ycc_V1_SubscriptionUsageWindow: SwiftProtobuf.Message, Swi
 
 nonisolated extension Ycc_V1_SubscriptionUsageAccount: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".SubscriptionUsageAccount"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}provider\0\u{1}plan\0\u{1}models\0\u{1}windows\0\u{1}state\0\u{3}fetched_at_unix\0\u{1}message\0\u{3}account_id\0\u{1}label\0\u{1}email\0\u{3}soft_limit\0\u{3}hard_limit\0\u{3}pool_status\0\u{3}cooldown_until_unix\0\u{3}active_leases\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}provider\0\u{1}plan\0\u{1}models\0\u{1}windows\0\u{1}state\0\u{3}fetched_at_unix\0\u{1}message\0\u{3}account_id\0\u{1}label\0\u{1}email\0\u{3}soft_limit\0\u{3}hard_limit\0\u{3}pool_status\0\u{3}cooldown_until_unix\0\u{3}active_leases\0\u{1}priority\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -16685,6 +16702,7 @@ nonisolated extension Ycc_V1_SubscriptionUsageAccount: SwiftProtobuf.Message, Sw
       case 13: try { try decoder.decodeSingularStringField(value: &self.poolStatus) }()
       case 14: try { try decoder.decodeSingularInt64Field(value: &self.cooldownUntilUnix) }()
       case 15: try { try decoder.decodeSingularInt32Field(value: &self.activeLeases) }()
+      case 16: try { try decoder.decodeSingularInt32Field(value: &self.priority) }()
       default: break
       }
     }
@@ -16736,6 +16754,9 @@ nonisolated extension Ycc_V1_SubscriptionUsageAccount: SwiftProtobuf.Message, Sw
     if self.activeLeases != 0 {
       try visitor.visitSingularInt32Field(value: self.activeLeases, fieldNumber: 15)
     }
+    if self.priority != 0 {
+      try visitor.visitSingularInt32Field(value: self.priority, fieldNumber: 16)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -16755,6 +16776,7 @@ nonisolated extension Ycc_V1_SubscriptionUsageAccount: SwiftProtobuf.Message, Sw
     if lhs.poolStatus != rhs.poolStatus {return false}
     if lhs.cooldownUntilUnix != rhs.cooldownUntilUnix {return false}
     if lhs.activeLeases != rhs.activeLeases {return false}
+    if lhs.priority != rhs.priority {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -16792,7 +16814,7 @@ nonisolated extension Ycc_V1_GetSubscriptionUsageResponse: SwiftProtobuf.Message
 
 nonisolated extension Ycc_V1_SubscriptionAccount: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".SubscriptionAccount"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}provider\0\u{1}id\0\u{1}label\0\u{1}email\0\u{3}org_name\0\u{3}has_credentials\0\u{1}disabled\0\u{3}soft_limit\0\u{3}hard_limit\0\u{3}pool_status\0\u{3}status_message\0\u{3}cooldown_until_unix\0\u{3}active_leases\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}provider\0\u{1}id\0\u{1}label\0\u{1}email\0\u{3}org_name\0\u{3}has_credentials\0\u{1}disabled\0\u{3}soft_limit\0\u{3}hard_limit\0\u{3}pool_status\0\u{3}status_message\0\u{3}cooldown_until_unix\0\u{3}active_leases\0\u{1}priority\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -16813,6 +16835,7 @@ nonisolated extension Ycc_V1_SubscriptionAccount: SwiftProtobuf.Message, SwiftPr
       case 11: try { try decoder.decodeSingularStringField(value: &self.statusMessage) }()
       case 12: try { try decoder.decodeSingularInt64Field(value: &self.cooldownUntilUnix) }()
       case 13: try { try decoder.decodeSingularInt32Field(value: &self.activeLeases) }()
+      case 14: try { try decoder.decodeSingularInt32Field(value: &self.priority) }()
       default: break
       }
     }
@@ -16858,6 +16881,9 @@ nonisolated extension Ycc_V1_SubscriptionAccount: SwiftProtobuf.Message, SwiftPr
     if self.activeLeases != 0 {
       try visitor.visitSingularInt32Field(value: self.activeLeases, fieldNumber: 13)
     }
+    if self.priority != 0 {
+      try visitor.visitSingularInt32Field(value: self.priority, fieldNumber: 14)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -16875,6 +16901,7 @@ nonisolated extension Ycc_V1_SubscriptionAccount: SwiftProtobuf.Message, SwiftPr
     if lhs.statusMessage != rhs.statusMessage {return false}
     if lhs.cooldownUntilUnix != rhs.cooldownUntilUnix {return false}
     if lhs.activeLeases != rhs.activeLeases {return false}
+    if lhs.priority != rhs.priority {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -16942,7 +16969,7 @@ nonisolated extension Ycc_V1_ListSubscriptionAccountsResponse: SwiftProtobuf.Mes
 
 nonisolated extension Ycc_V1_UpdateSubscriptionAccountRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".UpdateSubscriptionAccountRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}provider\0\u{1}id\0\u{1}label\0\u{1}disabled\0\u{3}soft_limit\0\u{3}hard_limit\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}provider\0\u{1}id\0\u{1}label\0\u{1}disabled\0\u{3}soft_limit\0\u{3}hard_limit\0\u{1}priority\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -16956,6 +16983,7 @@ nonisolated extension Ycc_V1_UpdateSubscriptionAccountRequest: SwiftProtobuf.Mes
       case 4: try { try decoder.decodeSingularBoolField(value: &self._disabled) }()
       case 5: try { try decoder.decodeSingularDoubleField(value: &self._softLimit) }()
       case 6: try { try decoder.decodeSingularDoubleField(value: &self._hardLimit) }()
+      case 7: try { try decoder.decodeSingularInt32Field(value: &self._priority) }()
       default: break
       }
     }
@@ -16984,6 +17012,9 @@ nonisolated extension Ycc_V1_UpdateSubscriptionAccountRequest: SwiftProtobuf.Mes
     try { if let v = self._hardLimit {
       try visitor.visitSingularDoubleField(value: v, fieldNumber: 6)
     } }()
+    try { if let v = self._priority {
+      try visitor.visitSingularInt32Field(value: v, fieldNumber: 7)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -16994,6 +17025,7 @@ nonisolated extension Ycc_V1_UpdateSubscriptionAccountRequest: SwiftProtobuf.Mes
     if lhs._disabled != rhs._disabled {return false}
     if lhs._softLimit != rhs._softLimit {return false}
     if lhs._hardLimit != rhs._hardLimit {return false}
+    if lhs._priority != rhs._priority {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

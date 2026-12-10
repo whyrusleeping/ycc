@@ -45,7 +45,7 @@ import { QuickRepliesForm } from "../quickReplies/QuickRepliesEditor";
 import { HealthPanel } from "../health/HealthPanel";
 import { draftFromConfig, modelStatus, pricingLine, rolesOf, sortedModels, upsertModelRequest } from "./models";
 import { draftFromTier, isRemovable, newTierDraft, tierBadge, tierPurpose, tierReviewerModels, tierSummary, type TierDraft } from "./tiers";
-import { accountName, draftLimits, limitsDirty, limitsProblem, parseLimit, poolStatus, type LimitsDraft } from "./subscriptions";
+import { accountName, draftLimits, limitsDirty, limitsProblem, parseLimit, parsePriority, poolStatus, type LimitsDraft } from "./subscriptions";
 
 export const SETTINGS_INTENT = "settings";
 
@@ -207,8 +207,8 @@ function Subscriptions() {
         <div>
           <strong>Claude Pro or Max</strong>
           <div className="muted small">
-            Used by Anthropic models set to sign in with a subscription. Sessions are spread across your Claude accounts; at an account’s
-            7-day soft cap new sessions go elsewhere, and at its hard cap running ones move too.
+            Used by Anthropic models set to sign in with a subscription. Higher-priority accounts are used first and equal priorities share
+            sessions round-robin; at an account’s 7-day soft cap new sessions go elsewhere, and at its hard cap running ones move too.
           </div>
         </div>
         <button
@@ -256,19 +256,19 @@ function Subscriptions() {
   );
 }
 
-/** One Claude account: status, 7-day caps, and its actions. */
+/** One Claude account: status, priority, 7-day caps, and its actions. */
 function ClaudeAccountRow({ account: a }: { account: SubscriptionAccount }) {
   const qc = useQueryClient();
   const { busy, error, run } = useApply("settings.subscription");
   const [draft, setDraft] = useState<LimitsDraft>(() => draftLimits(a));
   const [removing, setRemoving] = useState(false);
   // A save or another client's change replaces the draft with what is stored.
-  useEffect(() => setDraft(draftLimits(a)), [a.softLimit, a.hardLimit]);
+  useEffect(() => setDraft(draftLimits(a)), [a.priority, a.softLimit, a.hardLimit]);
   const name = accountName(a);
   const status = poolStatus(a.poolStatus);
   const problem = limitsProblem(draft);
   const dirty = limitsDirty(draft, a);
-  const update = (what: string, change: { disabled?: boolean; softLimit?: number; hardLimit?: number }) =>
+  const update = (what: string, change: { disabled?: boolean; priority?: number; softLimit?: number; hardLimit?: number }) =>
     run(what, () => client.updateSubscriptionAccount({ provider: "anthropic", id: a.id, ...change }), () => invalidateSubscriptions(qc));
   const detail = [a.id !== name ? a.id : "", a.email].filter(Boolean).join(" · ");
   return (
@@ -321,9 +321,25 @@ function ClaudeAccountRow({ account: a }: { account: SubscriptionAccount }) {
         onSubmit={(e) => {
           e.preventDefault();
           if (!dirty || problem) return;
-          void update("limits", { softLimit: parseLimit(draft.soft) ?? 0, hardLimit: parseLimit(draft.hard) ?? 0 });
+          void update("limits", {
+            priority: parsePriority(draft.priority) ?? 0,
+            softLimit: parseLimit(draft.soft) ?? 0,
+            hardLimit: parseLimit(draft.hard) ?? 0,
+          });
         }}
       >
+        <label className="field-label inline" title="Higher priority accounts are used first; equal priorities round-robin (default 0)">
+          Priority
+          <input
+            type="number"
+            className="field claude-limit"
+            step={1}
+            inputMode="numeric"
+            placeholder="0"
+            value={draft.priority}
+            onChange={(e) => setDraft({ ...draft, priority: e.target.value })}
+          />
+        </label>
         <label className="field-label inline">
           7d soft %
           <input

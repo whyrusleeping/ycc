@@ -207,3 +207,35 @@ func TestPinnedSubscriptionDoesNotFailOver(t *testing.T) {
 		t.Fatalf("requests = %s, assignments = %+v; want only b", seen, got)
 	}
 }
+
+// Higher-priority accounts are used first; equal-priority accounts round-robin.
+func TestPooledClientsRespectPriority(t *testing.T) {
+	isolateSecrets(t)
+	saveAccount(t, "a", anthropicauth.FlowVersion)
+	saveAccount(t, "b", anthropicauth.FlowVersion)
+	saveAccount(t, "c", anthropicauth.FlowVersion)
+	stub := &poolStub{}
+	srv := httptest.NewServer(stub)
+	defer srv.Close()
+	reg := NewRegistry(&Config{
+		Models: map[string]Model{
+			"sub": {Backend: "anthropic", BaseURL: srv.URL, Model: "claude-opus-4-8", Auth: "oauth"},
+		},
+		Subscriptions: map[string]map[string]SubscriptionAccount{"anthropic": {
+			"b": {Priority: 10},
+			"c": {Priority: 10},
+		}},
+	})
+	var a1, a2, a3 []assignment
+	c1 := buildPooled(t, reg, "", &a1)
+	c2 := buildPooled(t, reg, "", &a2)
+	c3 := buildPooled(t, reg, "", &a3)
+	for _, c := range []engine.Turner{c1, c2, c3} {
+		if err := turn(c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := strings.Join(stub.requests(), ","); got != "b,c,b" {
+		t.Fatalf("request accounts = %s, want b,c,b", got)
+	}
+}

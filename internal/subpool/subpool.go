@@ -1,18 +1,24 @@
 // Package subpool routes model turns across a provider's pool of OAuth
-// subscription accounts. Selection is round-robin over accounts that are
-// enabled, logged in, not cooling down after a rate limit, and below their
-// configured 7-day utilization bounds:
+// subscription accounts. Selection prefers higher-priority accounts first and
+// round-robins among accounts of equal priority that are enabled, logged in,
+// not cooling down after a rate limit, and below their configured 7-day
+// utilization bounds:
 //
+//   - priority (default 0) orders tiers from highest to lowest; accounts with
+//     equal priority share assignments round-robin.
 //   - soft_limit stops new assignments to an account; a session already pinned
 //     there stays (switching would forfeit its prompt cache).
 //   - hard_limit moves even pinned sessions elsewhere.
 //
 // Usage telemetry is best-effort, so an account whose utilization is unknown
-// remains eligible (fail open), ranked after accounts known to have headroom.
+// remains eligible (fail open), ranked after accounts of the same priority
+// known to have headroom.
 package subpool
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -22,10 +28,12 @@ import (
 )
 
 // AccountPolicy is one account's configuration and credential presence.
-// Limits are 7-day utilization percentages; 0 means unset.
+// Priority orders tiers (higher first; default 0); limits are 7-day
+// utilization percentages (0 means unset).
 type AccountPolicy struct {
 	Provider, ID, Label, Email string
 	Disabled, HasCreds         bool
+	Priority                   int
 	SoftLimit, HardLimit       float64
 }
 
@@ -60,13 +68,18 @@ type Router struct {
 
 	mu      sync.Mutex
 	state   map[key]*accountState
-	nextIdx map[string]int
+	nextIdx map[priorityKey]int
 	// invalidated is the latest window reset already reported to
 	// InvalidateUsage per account, so repeated turns report it only once.
 	invalidated map[key]time.Time
 }
 
 type key struct{ provider, id string }
+
+type priorityKey struct {
+	provider string
+	priority int
+}
 
 type accountState struct {
 	authFailed    bool
@@ -255,12 +268,15 @@ func checkPinned(cands []candidate, accountID string) (bool, string) {
 }
 
 // Pick chooses the account for a turn. A usable pinned account is kept.
-// Otherwise accounts are scanned round-robin, preferring known headroom below
-// the soft limit, then unknown utilization; during failover (or when the pin
-// is unusable) an account between its soft and hard limits is accepted as a
-// last resort. switched reports a move away from pinned, with the reason the
-// pin was unusable. Accounts in exclude are skipped. When nothing is
-// eligible the error is a *PoolExhaustedError.
+// Otherwise accounts are scanned by priority (highest first) and round-robin
+// within each priority level, preferring known headroom below the soft limit
+// over unknown utilization within that level; during failover (or when the pin
+// is unusable), if no priority level has an account below its soft limit or
+// with unknown utilization, an account between its soft and hard limits is
+// accepted as a last resort (again highest priority first). switched reports a
+// move away from pinned, with the reason the pin was unusable. Accounts in
+// exclude are skipped. When nothing is eligible the error is a
+// *PoolExhaustedError.
 func (r *Router) Pick(provider, modelID, pinned string, isFailover bool, exclude map[string]bool) (accountID string, switched bool, reason string, err error) {
 	now := r.now()
 	cands := r.evaluate(provider, modelID, now)
@@ -276,28 +292,54 @@ func (r *Router) Pick(provider, modelID, pinned string, isFailover bool, exclude
 	}
 	n := len(cands)
 	if r.nextIdx == nil {
-		r.nextIdx = map[string]int{}
+		r.nextIdx = map[priorityKey]int{}
 	}
-	start := r.nextIdx[provider]
-	tiers := []func(candidate) bool{
-		func(c candidate) bool { return c.known && c.pct < effectiveSoftLimit(c.AccountPolicy) },
-		func(c candidate) bool { return !c.known },
-	}
-	if isFailover {
-		tiers = append(tiers, func(c candidate) bool { return c.known && !c.atHardLimit() })
-	}
-	for _, tier := range tiers {
+	priorities := distinctPrioritiesDesc(cands)
+	pick := func(priority int, match func(candidate) bool) (string, bool) {
+		pk := priorityKey{provider, priority}
+		start := r.nextIdx[pk]
 		for j := 0; j < n; j++ {
 			i := (start + j) % n
 			c := cands[i]
-			if c.ID == pinned || exclude[c.ID] || c.blocked != "" || !tier(c) {
+			if c.Priority != priority || c.ID == pinned || exclude[c.ID] || c.blocked != "" || !match(c) {
 				continue
 			}
-			r.nextIdx[provider] = (i + 1) % n
-			return c.ID, pinned != "" && c.ID != pinned, reason, nil
+			r.nextIdx[pk] = (i + 1) % n
+			return c.ID, true
+		}
+		return "", false
+	}
+	belowSoft := func(c candidate) bool { return c.known && c.pct < effectiveSoftLimit(c.AccountPolicy) }
+	unknown := func(c candidate) bool { return !c.known }
+	for _, p := range priorities {
+		if id, ok := pick(p, belowSoft); ok {
+			return id, pinned != "" && id != pinned, reason, nil
+		}
+		if id, ok := pick(p, unknown); ok {
+			return id, pinned != "" && id != pinned, reason, nil
+		}
+	}
+	if isFailover {
+		belowHard := func(c candidate) bool { return c.known && !c.atHardLimit() }
+		for _, p := range priorities {
+			if id, ok := pick(p, belowHard); ok {
+				return id, pinned != "" && id != pinned, reason, nil
+			}
 		}
 	}
 	return "", false, reason, exhausted(provider, cands)
+}
+
+func distinctPrioritiesDesc(cands []candidate) []int {
+	if len(cands) == 0 {
+		return nil
+	}
+	out := make([]int, len(cands))
+	for i, c := range cands {
+		out[i] = c.Priority
+	}
+	slices.SortFunc(out, func(a, b int) int { return cmp.Compare(b, a) })
+	return slices.Compact(out)
 }
 
 func exhausted(provider string, cands []candidate) *PoolExhaustedError {

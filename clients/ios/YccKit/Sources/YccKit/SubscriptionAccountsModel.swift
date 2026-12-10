@@ -9,7 +9,7 @@ public protocol SubscriptionAccountsSource: Sendable {
     func listSubscriptionAccounts(provider: String) async throws -> [Ycc_V1_SubscriptionAccount]
     func updateSubscriptionAccount(
         provider: String, id: String, label: String?, disabled: Bool?,
-        softLimit: Double?, hardLimit: Double?
+        softLimit: Double?, hardLimit: Double?, priority: Int32?
     ) async throws -> Ycc_V1_SubscriptionAccount
     func removeSubscriptionAccount(provider: String, id: String) async throws
 }
@@ -137,6 +137,29 @@ public enum SubscriptionLimits {
     }
 }
 
+/// Account routing priority: signed 32-bit integer where higher values are used
+/// first and equal values round-robin (0 is the default).
+public enum SubscriptionPriority {
+    static let parseProblem = "Priority must be a whole number (empty or 0 is default; higher runs first)."
+
+    /// Parse a priority field: empty is 0 (default); otherwise a 32-bit integer.
+    public static func parse(_ text: String) -> Int32? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { return 0 }
+        return Int32(trimmed)
+    }
+
+    /// Why a priority field cannot be saved, or nil.
+    public static func problem(_ text: String) -> String? {
+        parse(text) == nil ? parseProblem : nil
+    }
+
+    /// A field's text for a stored priority; 0 (default) is empty.
+    public static func text(_ value: Int32) -> String {
+        value != 0 ? "\(value)" : ""
+    }
+}
+
 extension Ycc_V1_SubscriptionAccount {
     /// The account's label, else its id.
     public var displayName: String {
@@ -155,12 +178,17 @@ extension Ycc_V1_SubscriptionAccount {
 public struct SubscriptionAccountDraft: Equatable, Sendable {
     public var label: String
     public var isEnabled: Bool
+    public var priority: String
     public var softLimit: String
     public var hardLimit: String
 
-    public init(label: String = "", isEnabled: Bool = true, softLimit: String = "", hardLimit: String = "") {
+    public init(
+        label: String = "", isEnabled: Bool = true, priority: String = "",
+        softLimit: String = "", hardLimit: String = ""
+    ) {
         self.label = label
         self.isEnabled = isEnabled
+        self.priority = priority
         self.softLimit = softLimit
         self.hardLimit = hardLimit
     }
@@ -168,13 +196,24 @@ public struct SubscriptionAccountDraft: Equatable, Sendable {
     public init(_ account: Ycc_V1_SubscriptionAccount) {
         self.init(
             label: account.label, isEnabled: !account.disabled,
+            priority: SubscriptionPriority.text(account.priority),
             softLimit: SubscriptionLimits.text(account.softLimit),
             hardLimit: SubscriptionLimits.text(account.hardLimit))
     }
 
+    /// Why the priority field cannot be saved, or nil.
+    public var priorityProblem: String? {
+        SubscriptionPriority.problem(priority)
+    }
+
+    /// Why the limit fields cannot be saved, or nil.
+    public var limitsProblem: String? {
+        SubscriptionLimits.problem(soft: softLimit, hard: hardLimit)
+    }
+
     /// Why the draft cannot be saved, or nil.
     public var problem: String? {
-        SubscriptionLimits.problem(soft: softLimit, hard: hardLimit)
+        priorityProblem ?? limitsProblem
     }
 
     /// The fields that differ from `account`; nil fields are left unchanged.
@@ -183,6 +222,7 @@ public struct SubscriptionAccountDraft: Equatable, Sendable {
         let trimmed = label.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed != account.label.trimmingCharacters(in: .whitespacesAndNewlines) { change.label = trimmed }
         if isEnabled == account.disabled { change.disabled = !isEnabled }
+        if let pri = SubscriptionPriority.parse(priority), pri != account.priority { change.priority = pri }
         if let soft = SubscriptionLimits.parse(softLimit), soft != account.softLimit { change.softLimit = soft }
         if let hard = SubscriptionLimits.parse(hardLimit), hard != account.hardLimit { change.hardLimit = hard }
         return change
@@ -197,18 +237,23 @@ public struct SubscriptionAccountDraft: Equatable, Sendable {
 public struct SubscriptionAccountChange: Equatable, Sendable {
     public var label: String?
     public var disabled: Bool?
+    public var priority: Int32?
     public var softLimit: Double?
     public var hardLimit: Double?
 
-    public init(label: String? = nil, disabled: Bool? = nil, softLimit: Double? = nil, hardLimit: Double? = nil) {
+    public init(
+        label: String? = nil, disabled: Bool? = nil, priority: Int32? = nil,
+        softLimit: Double? = nil, hardLimit: Double? = nil
+    ) {
         self.label = label
         self.disabled = disabled
+        self.priority = priority
         self.softLimit = softLimit
         self.hardLimit = hardLimit
     }
 
     public var isEmpty: Bool {
-        label == nil && disabled == nil && softLimit == nil && hardLimit == nil
+        label == nil && disabled == nil && priority == nil && softLimit == nil && hardLimit == nil
     }
 }
 
@@ -292,7 +337,7 @@ public final class SubscriptionAccountsModel {
         do {
             let updated = try await source.updateSubscriptionAccount(
                 provider: provider, id: id, label: change.label, disabled: change.disabled,
-                softLimit: change.softLimit, hardLimit: change.hardLimit)
+                softLimit: change.softLimit, hardLimit: change.hardLimit, priority: change.priority)
             // A newer list would otherwise overwrite this result with older state.
             loadGeneration &+= 1
             isLoading = false
