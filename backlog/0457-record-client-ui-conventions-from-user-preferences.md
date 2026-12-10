@@ -25,3 +25,5 @@ Acceptance:
 ## Acceptance criteria
 
 ## Work log
+
+- 2026-12-10 memory groom: retired legacy-62aef247d2ed as obsolete, since the terminal TUI and its home menu were removed in 0481 (6ce9e511). Only the iOS rule (legacy-c20c46c22190) remains to record; it stays active pending approval.

@@ -12,6 +12,8 @@ spec_refs:
 ---
 
 ## Description
+Current state: todo, deferred until 2026-12-21 (`not_before`); nothing to do before then. Filed by the 0653 work session (s_olive-anchor-b01b) because one of 0653's acceptance criteria required this review task two weeks after the list landed.
+
 Task 0653 shipped the web "To revisit" list on 2026-12-07 as a trial. This task judges it on two weeks of actual use.
 
 ## What to do
@@ -37,3 +39,4 @@ If routine finishes dominate the rows (work-loop follow-ups or quick replies tha
 - The outcome is recorded: keep, narrow the rule, or drop. Any follow-up work is filed as a backlog task (proposed unless the user accepts it).
 
 ## Work log
+- 2026-12-09 groom: added a current-state line (deferred to 2026-12-21; filed under 0653's acceptance criteria by s_olive-anchor-b01b).
