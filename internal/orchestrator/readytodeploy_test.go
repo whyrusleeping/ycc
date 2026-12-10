@@ -237,7 +237,7 @@ func TestReviewRoundReadyToDeployNeedsOneSnapshotAndNoRevise(t *testing.T) {
 		"mixed snapshots":             {[]reviewResult{ready("s1"), ready("s2")}, false},
 		"all accept":                  {[]reviewResult{accept}, false},
 	} {
-		if got := summarizeReviewRound(tc.results).readyToDeploy(len(tc.results)); got != tc.want {
+		if got := summarizeReviewRound(tc.results).readyToDeploy(); got != tc.want {
 			t.Errorf("%s: readyToDeploy = %v, want %v", name, got, tc.want)
 		}
 	}

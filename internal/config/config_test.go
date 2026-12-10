@@ -119,6 +119,13 @@ func TestLoadAndRegistry(t *testing.T) {
 	if got := NewRegistry(cfg).IntegrationBase(); got != "main" {
 		t.Fatalf("registry IntegrationBase = %q, want main", got)
 	}
+	for _, tc := range []struct{ set, want int }{{0, DefaultReviewMaxRounds}, {-1, 0}, {5, 5}} {
+		c := *cfg
+		c.Reviews.MaxRounds = tc.set
+		if got := NewRegistry(&c).ReviewMaxRounds(); got != tc.want {
+			t.Fatalf("reviews.max_rounds = %d: ReviewMaxRounds = %d, want %d", tc.set, got, tc.want)
+		}
+	}
 	if len(cfg.Roles.Reviewers) != 3 {
 		t.Fatalf("reviewers = %v", cfg.Roles.Reviewers)
 	}

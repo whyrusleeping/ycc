@@ -25,23 +25,31 @@ type deployReadiness struct {
 // reviewRoundOutcome summarises one round's verdicts.
 type reviewRoundOutcome struct {
 	accepts, ready int
-	unbound        int      // reviews not submitted with submit_review for their assigned snapshot
-	criteria       []string // union of the ready_to_deploy reviewers' pending criteria
-	snapshot       string   // the snapshot every reviewer inspected; "" when they differ
+	// available counts the reviews the round produced; unavailable slots
+	// (failed runs) are left out of every other field.
+	available, unavailable int
+	unbound                int      // reviews not submitted with submit_review for their assigned snapshot
+	criteria               []string // union of the ready_to_deploy reviewers' pending criteria
+	snapshot               string   // the snapshot every reviewer inspected; "" when they differ
 }
 
 // readyToDeploy reports whether the round as a whole is ready to deploy: every
-// review came through submit_review for its assigned snapshot, none asked for
-// revisions or failed, at least one named pending criteria, and all inspected
+// available review came through submit_review for its assigned snapshot, none
+// asked for revisions, at least one named pending criteria, and all inspected
 // one snapshot.
-func (o reviewRoundOutcome) readyToDeploy(total int) bool {
-	return o.ready > 0 && o.accepts+o.ready == total && o.unbound == 0 && o.snapshot != ""
+func (o reviewRoundOutcome) readyToDeploy() bool {
+	return o.ready > 0 && o.accepts+o.ready == o.available && o.unbound == 0 && o.snapshot != ""
 }
 
 func summarizeReviewRound(results []reviewResult) reviewRoundOutcome {
 	var o reviewRoundOutcome
 	seen := map[string]bool{}
-	for i, r := range results {
+	for _, r := range results {
+		if r.rv.Verdict == verdictUnavailable {
+			o.unavailable++
+			continue
+		}
+		o.available++
 		if !r.rv.bound {
 			o.unbound++
 		}
@@ -57,7 +65,7 @@ func summarizeReviewRound(results []reviewResult) reviewRoundOutcome {
 				}
 			}
 		}
-		if i == 0 {
+		if o.available == 1 {
 			o.snapshot = r.rv.SnapshotID
 		} else if o.snapshot != r.rv.SnapshotID {
 			o.snapshot = ""
@@ -68,8 +76,8 @@ func summarizeReviewRound(results []reviewResult) reviewRoundOutcome {
 
 // readyToDeployGuidance is the coordinator's next step after a ready-to-deploy
 // round, or after a mixed round where reviewers saw different snapshots.
-func readyToDeployGuidance(o reviewRoundOutcome, total int) string {
-	if o.readyToDeploy(total) {
+func readyToDeployGuidance(o reviewRoundOutcome) string {
+	if o.readyToDeploy() {
 		var b strings.Builder
 		fmt.Fprintf(&b, "\nReady to deploy: reviewers found no blocking code defect. You may deploy or run snapshot %s. "+
 			"These acceptance criteria still need operational evidence:\n", o.snapshot)
@@ -81,7 +89,7 @@ func readyToDeployGuidance(o reviewRoundOutcome, total int) string {
 			"change since this snapshot that is not evidence alone.")
 		return b.String()
 	}
-	if o.ready > 0 && o.accepts+o.ready == total {
+	if o.ready > 0 && o.accepts+o.ready == o.available {
 		if o.unbound > 0 {
 			return "\nNot every review came through submit_review for its assigned snapshot, so no snapshot is ready to deploy; re_review before deploying or running it."
 		}
@@ -139,7 +147,7 @@ func canonicalTaskID(d *Deps, id string) string {
 // deployFollowUpNote sends any later code change through review as usual.
 func (d *Deps) recordReviewOutcome(taskID string, handles []*reviewerHandle, results []reviewResult) {
 	o := summarizeReviewRound(results)
-	if !o.readyToDeploy(len(results)) {
+	if !o.readyToDeploy() {
 		return
 	}
 	taskID = canonicalTaskID(d, taskID)
@@ -179,6 +187,12 @@ func (d *Deps) deployFollowUpNote(taskID string, current reviewDiffBuild) string
 		fmt.Fprintf(&b, "- %s\n", c)
 	}
 	b.WriteString("Check the evidence now supplied (handoff, reports, work log) against each of them.\n")
+	if unresolved := d.ledgerUnresolved(taskID); len(unresolved) > 0 {
+		// A later finding reopened the code: no evidence-only shortcut.
+		fmt.Fprintf(&b, "Unresolved accepted findings remain since then (%s; see the review ledger): review the code for them "+
+			"as usual; the evidence-only shortcut does not apply.", strings.Join(unresolved, ", "))
+		return b.String()
+	}
 	changed, err := changedPaths(d, ready.snapshot.Tree, current.Tree)
 	if err != nil {
 		fmt.Fprintf(&b, "The change since that snapshot could not be listed (%v): review the snapshot as usual.", err)

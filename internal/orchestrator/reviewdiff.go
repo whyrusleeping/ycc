@@ -233,7 +233,14 @@ func sha256Text(text string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func changedSinceReviewEvidence(repo *git.Repo, previous reviewDiffBuild, current reviewDiffBuild) string {
+// Delta-manifest budgets: a retained reviewer gets the full manifest; a fresh
+// one also gets the whole current diff, so a shorter manifest suffices there.
+const (
+	retainedDeltaManifestBytes = 16 * 1024
+	freshDeltaManifestBytes    = 4 * 1024
+)
+
+func changedSinceReviewEvidence(repo *git.Repo, previous reviewDiffBuild, current reviewDiffBuild, maxDeltaBytes int) string {
 	if previous.Tree == "" || previous.Tree == current.Tree {
 		return fmt.Sprintf("CHANGED SINCE PRIOR REVIEW %s -> %s\nManifest: (no tree changes)", previous.SnapshotID, current.SnapshotID)
 	}
@@ -246,7 +253,6 @@ func changedSinceReviewEvidence(repo *git.Repo, previous reviewDiffBuild, curren
 	if err != nil {
 		manifest = "(delta manifest unavailable: " + err.Error() + ")"
 	}
-	const maxDeltaBytes = 16 * 1024
 	if len(manifest) > maxDeltaBytes {
 		manifest = validUTF8Prefix(manifest, maxDeltaBytes-80) + "\n…[delta manifest truncated; use exact retrieval below]"
 	}

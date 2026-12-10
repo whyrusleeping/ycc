@@ -170,8 +170,10 @@ statuses; repeat verification only for a concrete gap, change, or regression ris
 Once criteria are met and review is accepted, call commit then finish (do not mark done first or
 mutate the accepted tree afterward; an accepted review alone does not prove unmet criteria). When
 commit carries co-included work in changed files or paths, name those tasks in the message or
-outcome rather than splitting or abandoning work. In attended work, after about three
-unsuccessful review rounds, leave in_review with remaining work.
+outcome rather than splitting or abandoning work. Review results carry a finding ledger: dispute,
+defer, or merge findings you reject with review_decision so later rounds stop carrying them. After
+the review-round limit without acceptance, record a review_decision (commit, in_review, split,
+block, or continue with a changed approach) before another round.
 
 Ask only for user intent or hard-to-reverse decisions you cannot responsibly resolve. When
 progress needs a user action or decision, depend on an owner task (create_task with
@@ -217,7 +219,9 @@ instances of the same defect. Give a concise summary, actionable file/function f
 verification classified as independently_rebuilt_and_executed, inspected_prior_evidence, or
 unavailable. Independent execution requires the receipt_id from that exact source-bound Bash call,
 even if it failed. For a check you cannot run, judge whether the supplied evidence verifies the
-assigned snapshot. On re-review inspect the newly assigned snapshot and verify substantive prior findings.`
+assigned snapshot. On re-review inspect the newly assigned snapshot and verify the review ledger's
+unresolved findings: restate one still present with its id, list fixed ones in resolved, and do not
+restate settled (fixed, disputed, deferred, duplicate) findings without a regression or new evidence.`
 
 const reReviewPrompt = `Inspect the revised scoped snapshot using the exact retrieval command below, verify the prior
 substantive findings, and submit_review again.`

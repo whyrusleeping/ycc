@@ -3573,6 +3573,7 @@ func (m *Manager) newSession(absWS, id, mode string, unattended bool, prompt str
 		Retry:              m.reg.RetryPolicy(),
 		WriteRoots:         m.reg.WriteRoots(),
 		WorkImplementation: workImplementation,
+		ReviewRoundCap:     m.reg.ReviewMaxRounds(),
 		Jobs:               jobs.NewRegistry(),
 		Ownership:          m.ownership,
 		PromptCacheScope:   id,

@@ -188,6 +188,12 @@ type Deps struct {
 	// DisableGenericAgents omits spawn_agent/send_to_agent when the session's
 	// explicit generic-agent model allowlist is empty.
 	DisableGenericAgents bool
+	// ReviewRoundCap is the review-round circuit breaker's limit: after that
+	// many counted review rounds of a task without acceptance, further review
+	// and revision rounds wait for a review_decision (spec §10). Zero disables
+	// it.
+	ReviewRoundCap int
+
 	// ReviewTiers lists the review tiers available in this project so the
 	// spawn_reviewers tool description can name them (custom tiers included).
 	// Nil-safe: when unset the description falls back to the built-in blurb.
@@ -242,7 +248,11 @@ type Deps struct {
 	// reviewPaths are the files the coordinator named for review
 	// (spawn_reviewers/re_review paths), kept for later rounds.
 	reviewPaths  []string
-	deployReady  *deployReadiness // latest ready-to-deploy review round, if any
+	deployReady  *deployReadiness         // latest ready-to-deploy review round, if any
+	ledgers      map[string]*reviewLedger // canonical task id -> review finding ledger
+	reviewerSeq  int                      // numbers reviewer slots (reviewerHandle.slot)
+	reviewTask   string                   // canonical task the retained reviewers review
+	implTask     string                   // canonical task the retained implementer works on
 	genericSeq   int
 	genericAgent map[string]*genericAgentHandle // stable agent id -> retained loop
 	focus        string                         // backlog task currently in focus; guarded by mu
@@ -362,6 +372,7 @@ const mutationWait = 2 * time.Minute
 
 type reviewerHandle struct {
 	name               string // display label (tier reviewer name, or the model name)
+	slot               string // session-unique slot id; the review ledger's reviewer identity
 	model              string // logical model backing this reviewer
 	spec               AgentSpec
 	loop               *engine.Loop
@@ -615,7 +626,7 @@ func CoordinatorTools(d *Deps, ws *tools.Workspace, direct bool) *tools.Registry
 	// serialized by the store's directory lock; they deliberately skip the
 	// worktree execution lease so bookkeeping never fails just because a
 	// background implementer/agent (or another session) is mid-run.
-	reg.Add(askUser(d), commitTool(d), updateTask(d),
+	reg.Add(askUser(d), commitTool(d), updateTask(d), reviewDecision(d),
 		createTask(d), remember(d), forget(d), workFinish(d))
 	return reg
 }
@@ -920,6 +931,9 @@ func spawnImplementer(d *Deps) *gollama.Tool {
 			if err != nil {
 				return tools.ErrResult("spawn_implementer: %v", err), nil
 			}
+			if refusal := d.breakerRefusal("spawn_implementer", t.ID); refusal != "" {
+				return tools.ErrResult("%s", refusal), nil
+			}
 			// A session has one implementer slot. Other mutating work (agents, other
 			// sessions) may run alongside it: writes are attributed per session, not
 			// serialized by a lifetime lock.
@@ -956,6 +970,7 @@ func spawnImplementer(d *Deps) *gollama.Tool {
 			d.mu.Lock()
 			prevImpl := d.impl
 			d.impl = loop
+			d.implTask = t.ID
 			d.implSpec = impl
 			d.implRound = 1
 			d.implReport = ""
@@ -1167,7 +1182,16 @@ func sendToImplementer(d *Deps) *gollama.Tool {
 		}, "task_id", "instructions"),
 		Call: func(ctx context.Context, params any) (*gollama.ToolResult, error) {
 			id, _ := tools.GetString(params, "task_id")
+			if refusal := d.breakerRefusal("send_to_implementer", id); refusal != "" {
+				return tools.ErrResult("%s", refusal), nil
+			}
+			taskID := canonicalTaskID(d, id)
 			instr, _ := tools.GetString(params, "instructions")
+			if ledger := d.ledgerImplementerSection(taskID); ledger != "" {
+				// The ledger's unresolved findings get their own budget ahead of
+				// the free-form instructions.
+				instr = ledger + "\n" + boundedRevisionHandoff(instr)
+			}
 			instr = boundedRevisionHandoff(instr)
 			requestedMode, err := revisionContextMode(params)
 			if err != nil {
@@ -1178,6 +1202,11 @@ func sendToImplementer(d *Deps) *gollama.Tool {
 			if loop == nil {
 				d.mu.Unlock()
 				return tools.ErrResult("send_to_implementer: no implementer yet; call spawn_implementer first"), nil
+			}
+			if d.implTask != "" && d.implTask != taskID {
+				implTask := d.implTask
+				d.mu.Unlock()
+				return tools.ErrResult("send_to_implementer: the implementer works on task %s, not %s; call spawn_implementer for task %s", implTask, taskID, taskID), nil
 			}
 			if d.implRunning {
 				job := d.implJob
@@ -1469,6 +1498,9 @@ func spawnReviewers(d *Deps) *gollama.Tool {
 			if holder := d.claimFocus(t.ID); holder != "" {
 				return heldError("spawn_reviewers", t.ID, holder), nil
 			}
+			if refusal := d.breakerRefusal("spawn_reviewers", t.ID); refusal != "" {
+				return tools.ErrResult("%s", refusal), nil
+			}
 			reviewPaths := normalizePaths(tools.GetStringSlice(params, "paths"))
 			preloadedDiff := d.reviewDiff(id, reviewPaths...)
 			if preloadedDiff.Err != nil {
@@ -1535,10 +1567,21 @@ func spawnReviewers(d *Deps) *gollama.Tool {
 			if note := d.deployFollowUpNote(t.ID, preloadedDiff); note != "" {
 				implementationEvidence += "\n\n" + note
 			}
+			if ledger := d.ledgerReviewerSection(t.ID); ledger != "" {
+				implementationEvidence += "\n\n" + ledger
+			}
+			round, refusal := d.beginReviewRound("spawn_reviewers", t.ID)
+			if refusal != "" {
+				return tools.ErrResult("%s", refusal), nil
+			}
 			// Backends are built outside d.mu: resolving a subscription credential
 			// may take a network round trip.
 			var handles []*reviewerHandle
-			for _, spec := range specs {
+			d.mu.Lock()
+			firstSlot := d.reviewerSeq + 1
+			d.reviewerSeq += len(specs)
+			d.mu.Unlock()
+			for i, spec := range specs {
 				reg := tools.New()
 				actor := "reviewer:" + spec.label()
 				ws := &tools.Workspace{Root: d.Workspace, Env: append([]string(nil), d.Env...),
@@ -1554,23 +1597,27 @@ func spawnReviewers(d *Deps) *gollama.Tool {
 					emitSyntheticReviewDiff(d.Emitter, spec, actor, preloadedDiff)
 				}
 				loop.Seed(reviewerPrompt(t, spec.Focus, hasDiff) + "\n\n" + compactReviewDiffEvidence(preloadedDiff) + "\n\n" + implementationEvidence)
-				handles = append(handles, &reviewerHandle{name: spec.label(), model: spec.Name, spec: spec, loop: loop, workspace: ws, round: 1, contextMode: "fresh", evidence: preloadedDiff, handoff: handoff})
+				handles = append(handles, &reviewerHandle{name: spec.label(), slot: fmt.Sprintf("slot%d", firstSlot+i), model: spec.Name, spec: spec,
+					loop: loop, workspace: ws, round: 1, contextMode: "fresh", evidence: preloadedDiff, handoff: handoff})
 			}
 			d.mu.Lock()
 			prevReviewers := d.reviewers
 			d.reviewers = handles
+			d.reviewTask = t.ID
 			d.reviewJob = nil // cleared for a foreground run; set below for background
 			d.mu.Unlock()
 			retireReviewers(prevReviewers)
 
 			if tools.GetBool(params, "background", false) {
 				if d.Jobs == nil {
+					d.abortReviewRound(t.ID)
 					return tools.ErrResult("spawn_reviewers: background subagents are not available in this session"), nil
 				}
 				// Reviewers are read-only, so a reviewer job is non-mutating and runs
 				// freely in parallel with anything (no single-writer guard).
 				job, ok := d.Jobs.TryStartTracked("agent", "reviewers "+id, d.Emitter.Actor())
 				if !ok {
+					d.abortReviewRound(t.ID)
 					return tools.ErrResult("spawn_reviewers: session is shutting down; background reviewers were not started"), nil
 				}
 				for _, h := range handles {
@@ -1581,8 +1628,8 @@ func spawnReviewers(d *Deps) *gollama.Tool {
 				d.mu.Unlock()
 				d.Emitter.Emit(event.JobStarted, map[string]any{"id": job.ID(), "kind": job.Kind(), "label": job.Label(), "mutates": job.Mutates()})
 				go func() {
-					results := runReviewers(job.Context(), d, handles, id, job.ID())
-					if job.Finish(jobs.Done, aggregateReviews(results)+reviewedOtherChangesNote(handles)+namedReviewPathsNote(reviewPaths)) {
+					results, ledger := runReviewers(job.Context(), d, handles, t.ID, job.ID(), round)
+					if job.Finish(jobs.Done, aggregateReviews(results, ledger)+reviewedOtherChangesNote(handles)+namedReviewPathsNote(reviewPaths)) {
 						emitAgentJobFinished(d.Emitter, job)
 					}
 					job.ExecutionComplete()
@@ -1591,8 +1638,8 @@ func spawnReviewers(d *Deps) *gollama.Tool {
 					"Their verdicts arrive automatically when the review finishes, or call wait([%q]).", job.ID(), id, job.ID())), nil
 			}
 
-			results := runReviewers(ctx, d, handles, id, "")
-			return tools.OkResultView(aggregateReviews(results)+reviewedOtherChangesNote(handles)+namedReviewPathsNote(reviewPaths), aggregateReviewsView(results)), nil
+			results, ledger := runReviewers(ctx, d, handles, t.ID, "", round)
+			return tools.OkResultView(aggregateReviews(results, ledger)+reviewedOtherChangesNote(handles)+namedReviewPathsNote(reviewPaths), aggregateReviewsView(results)), nil
 		},
 	}
 }
@@ -1634,6 +1681,7 @@ func reReview(d *Deps) *gollama.Tool {
 			d.mu.Lock()
 			handles := append([]*reviewerHandle(nil), d.reviewers...)
 			job := d.reviewJob
+			reviewTask := d.reviewTask
 			d.mu.Unlock()
 			if len(handles) == 0 {
 				return tools.ErrResult("re_review: no reviewers yet; call spawn_reviewers first"), nil
@@ -1648,6 +1696,12 @@ func reReview(d *Deps) *gollama.Tool {
 			if holder := d.claimFocus(t.ID); holder != "" {
 				return heldError("re_review", t.ID, holder), nil
 			}
+			if reviewTask != "" && reviewTask != t.ID {
+				return tools.ErrResult("re_review: the reviewers review task %s, not %s; call spawn_reviewers for task %s", reviewTask, t.ID, t.ID), nil
+			}
+			if refusal := d.breakerRefusal("re_review", t.ID); refusal != "" {
+				return tools.ErrResult("%s", refusal), nil
+			}
 			reviewPaths := d.currentReviewPaths()
 			if m, ok := params.(map[string]any); ok && m["paths"] != nil {
 				reviewPaths = normalizePaths(tools.GetStringSlice(params, "paths"))
@@ -1656,11 +1710,19 @@ func reReview(d *Deps) *gollama.Tool {
 			if currentDiff.Err != nil {
 				return tools.ErrResult("re_review: changeset evidence failed: %v", currentDiff.Err), nil
 			}
+			round, refusal := d.beginReviewRound("re_review", t.ID)
+			if refusal != "" {
+				return tools.ErrResult("%s", refusal), nil
+			}
 			d.mu.Lock()
 			d.reviewPaths = reviewPaths
 			d.mu.Unlock()
 			currentEvidence := compactReviewDiffEvidence(currentDiff)
+			ledger := d.ledgerReviewerSection(t.ID)
 			retainedPrompt := reReviewPrompt
+			if ledger != "" {
+				retainedPrompt += "\n\n" + ledger
+			}
 			if evidence := coordinatorReviewEvidence(d, handoff); evidence != "" {
 				retainedPrompt += "\n\n" + evidence
 			}
@@ -1668,7 +1730,8 @@ func reReview(d *Deps) *gollama.Tool {
 				h.priorContextTokens = h.loop.ContextTokensEstimate()
 				h.newContextTokens = 0
 				h.rolloverReason = ""
-				h.handoff = reviewerContinuationHandoff(h.lastReview, handoff)
+				h.handoff = reviewerContinuationHandoff(h.lastReview, handoff, ledger,
+					changedSinceReviewEvidence(d.Repo, h.evidence, currentDiff, freshDeltaManifestBytes))
 				rollover := mode == "fresh"
 				if rollover {
 					h.rolloverReason = "coordinator_fresh"
@@ -1689,7 +1752,7 @@ func reReview(d *Deps) *gollama.Tool {
 					if h.workspace != nil {
 						h.workspace.SetReviewIdentity(currentDiff.SnapshotID, currentDiff.Tree)
 					}
-					deltaEvidence := changedSinceReviewEvidence(d.Repo, h.evidence, currentDiff)
+					deltaEvidence := changedSinceReviewEvidence(d.Repo, h.evidence, currentDiff, retainedDeltaManifestBytes)
 					if note := d.deployFollowUpNote(t.ID, currentDiff); note != "" {
 						deltaEvidence += "\n\n" + note
 					}
@@ -1699,44 +1762,33 @@ func reReview(d *Deps) *gollama.Tool {
 				h.evidence = currentDiff
 				h.round++
 			}
-			results := runReviewers(ctx, d, handles, id, "")
-			return tools.OkResultView(aggregateReviews(results)+reviewedOtherChangesNote(handles)+namedReviewPathsNote(reviewPaths), aggregateReviewsView(results)), nil
+			results, ledgerNote := runReviewers(ctx, d, handles, t.ID, "", round)
+			return tools.OkResultView(aggregateReviews(results, ledgerNote)+reviewedOtherChangesNote(handles)+namedReviewPathsNote(reviewPaths), aggregateReviewsView(results)), nil
 		},
 	}
 }
 
-func reviewerContinuationHandoff(previous review, supplied string) string {
-	var b strings.Builder
-	// Put unresolved high-severity findings first so a long coordinator narrative
-	// cannot push them beyond the global handoff bound.
-	var unresolved []finding
-	for _, f := range previous.Findings {
-		switch strings.ToLower(strings.TrimSpace(f.Severity)) {
-		case "blocker", "major", "critical":
-			unresolved = append(unresolved, f)
-		}
-	}
-	if len(unresolved) > 0 {
-		b.WriteString("Unresolved prior blocker/major findings to verify:\n")
-		for _, f := range unresolved {
-			fmt.Fprintf(&b, "- [%s] %s\n", f.Severity, f.Message)
+// reviewerContinuationHandoff is a fresh reviewer's handoff: the task's
+// finding ledger (unresolved accepted blocker/major findings and the settled
+// ones not to restate), the delta since the snapshot it last reviewed, the
+// coordinator's handoff, and the reviewer's prior summary.
+func reviewerContinuationHandoff(previous review, supplied, ledger, delta string) string {
+	var parts []string
+	// The bounded ledger (8 KiB) and delta (freshDeltaManifestBytes plus its
+	// header and command) go first so a long coordinator narrative cannot push
+	// them beyond the handoff bound; the narrative is trimmed instead.
+	for _, part := range []string{ledger, delta} {
+		if part = strings.TrimSpace(part); part != "" {
+			parts = append(parts, part)
 		}
 	}
 	if supplied = strings.TrimSpace(supplied); supplied != "" {
-		if b.Len() > 0 {
-			b.WriteString("\n")
-		}
-		b.WriteString("Coordinator handoff / current verification state:\n")
-		b.WriteString(supplied)
+		parts = append(parts, "Coordinator handoff / current verification state:\n"+supplied)
 	}
 	if summary := strings.TrimSpace(previous.Summary); summary != "" {
-		if b.Len() > 0 {
-			b.WriteString("\n\n")
-		}
-		b.WriteString("Prior review summary / verification state:\n")
-		b.WriteString(summary)
+		parts = append(parts, "Prior review summary / verification state:\n"+summary)
 	}
-	return boundedRevisionHandoff(b.String())
+	return boundedRevisionHandoff(strings.Join(parts, "\n\n"))
 }
 
 const implementerReportHeading = "Latest implementation/verification evidence (implementer report):\n"
@@ -1917,6 +1969,9 @@ func commitTool(d *Deps) *gollama.Tool {
 			id, _ := tools.GetString(params, "task_id")
 			msg, _ := tools.GetString(params, "message")
 			outcome, _ := tools.GetString(params, "outcome")
+			if refusal := d.commitBreakerRefusal(id); refusal != "" {
+				return tools.ErrResult("commit: %s", refusal), nil
+			}
 			sha, notes, err := finalizeTask(ctx, d, id, msg, outcome, tools.GetStringSlice(params, "paths"))
 			if err != nil {
 				return tools.ErrResult("commit: %v", err), nil
@@ -2030,8 +2085,12 @@ func updateTask(d *Deps) *gollama.Tool {
 
 // runReviewers runs each reviewer's loop concurrently and waits for all (barrier),
 // emitting each verdict into the session log. A non-empty jobID (the background
-// fan-out's shared job) tags their lifecycle events.
-func runReviewers(ctx context.Context, d *Deps, handles []*reviewerHandle, taskID, jobID string) []reviewResult {
+// fan-out's shared job) tags their lifecycle events. Each review's findings
+// enter the task's finding ledger before its event is emitted; the returned
+// round summarizes the ledger and the circuit breaker after the round.
+// taskID is canonical, and roundNo was reserved with beginReviewRound.
+func runReviewers(ctx context.Context, d *Deps, handles []*reviewerHandle, taskID, jobID string, roundNo int) ([]reviewResult, ledgerRound) {
+	ledgerTask := taskID
 	tagJob := func(data map[string]any) map[string]any {
 		if jobID != "" {
 			data["job_id"] = jobID
@@ -2086,7 +2145,9 @@ func runReviewers(ctx context.Context, d *Deps, handles []*reviewerHandle, taskI
 
 			rv := review{Verdict: "unknown"}
 			if err != nil {
-				rv.Summary = "reviewer error: " + err.Error()
+				// A failed run (provider outage, cancellation) is no review: the
+				// slot is reported unavailable rather than as a finding.
+				rv = review{Verdict: verdictUnavailable, Summary: "reviewer error: " + err.Error()}
 			} else {
 				submitted := ""
 				if h.workspace != nil {
@@ -2095,6 +2156,7 @@ func runReviewers(ctx context.Context, d *Deps, handles []*reviewerHandle, taskI
 				fromTool := submitted != "" && submitted == res.Report
 				rv = checkSubmission(parseReview(res.Report), h.evidence.SnapshotID, fromTool)
 			}
+			d.ledgerRecordReview(ledgerTask, roundNo, h.name, h.slot, &rv)
 			if err == nil && rv.Verdict != "unknown" {
 				h.lastReview = rv
 			}
@@ -2121,7 +2183,7 @@ func runReviewers(ctx context.Context, d *Deps, handles []*reviewerHandle, taskI
 					if len(msg) > 300 {
 						msg = msg[:300]
 					}
-					items = append(items, finding{Severity: level, Message: string(msg)})
+					items = append(items, finding{Severity: level, Message: string(msg), ID: f.ID, Disposition: f.Disposition, Restated: f.Restated})
 				}
 			}
 			reviewData := map[string]any{
@@ -2144,13 +2206,18 @@ func runReviewers(ctx context.Context, d *Deps, handles []*reviewerHandle, taskI
 				finishData["error"] = err.Error()
 			}
 			d.Emitter.Emit(event.SubagentFinished, tagJob(finishData))
-			results[i] = reviewResult{name: h.name, model: h.model, rv: rv, contextMode: mode,
+			results[i] = reviewResult{name: h.name, slot: h.slot, model: h.model, rv: rv, contextMode: mode,
 				round: h.round, contextTokens: contextTokens, priorContextTokens: h.priorContextTokens}
 		}(i, h)
 	}
 	wg.Wait()
-	d.recordReviewOutcome(taskID, handles, results)
-	return results
+	ledger := d.ledgerFinishRound(ledgerTask, roundNo, results)
+	// Deploy readiness follows the reconciled round: a prior unresolved
+	// finding keeps the snapshot from being ready.
+	if len(ledger.unresolved) == 0 {
+		d.recordReviewOutcome(taskID, handles, results)
+	}
+	return results, ledger
 }
 
 // implementerOutcome turns a finished implementer Run into the result the
@@ -2318,6 +2385,12 @@ func unifiedDiffStats(diff string) (additions, deletions int) {
 type finding struct {
 	Severity string `json:"severity"`
 	Message  string `json:"message"`
+	// ID is the task's finding-ledger id: on submission, a prior finding the
+	// reviewer restates; after recording, the ledger's id for this finding.
+	ID string `json:"id,omitempty"`
+	// Disposition and Restated are the ledger's view after recording.
+	Disposition string `json:"disposition,omitempty"`
+	Restated    bool   `json:"restated,omitempty"`
 }
 
 type reviewVerification struct {
@@ -2327,12 +2400,14 @@ type reviewVerification struct {
 }
 
 type review struct {
-	Verdict         string               `json:"verdict"`
-	Summary         string               `json:"summary"`
-	Findings        []finding            `json:"findings"`
-	PendingCriteria []string             `json:"pending_criteria"`
-	SnapshotID      string               `json:"snapshot_id"`
-	Verification    []reviewVerification `json:"verification"`
+	Verdict         string    `json:"verdict"`
+	Summary         string    `json:"summary"`
+	Findings        []finding `json:"findings"`
+	PendingCriteria []string  `json:"pending_criteria"`
+	// Resolved lists prior ledger findings the reviewer verified fixed.
+	Resolved     []string             `json:"resolved"`
+	SnapshotID   string               `json:"snapshot_id"`
+	Verification []reviewVerification `json:"verification"`
 	// bound is set when submit_review produced this review for the reviewer's
 	// assigned snapshot (see checkSubmission); never decoded from a report.
 	bound bool
@@ -2340,6 +2415,7 @@ type review struct {
 
 type reviewResult struct {
 	name               string // display label (tier reviewer name, or the model name)
+	slot               string // reviewer slot id (reviewerHandle.slot)
 	model              string // logical model that produced the review
 	rv                 review
 	contextMode        string
@@ -2367,13 +2443,16 @@ func parseReview(report string) review {
 	return review{Verdict: "unknown", Summary: strings.TrimSpace(report)}
 }
 
-func aggregateReviews(results []reviewResult) string {
+func aggregateReviews(results []reviewResult, round ledgerRound) string {
 	outcome := summarizeReviewRound(results)
 	accepts := outcome.accepts
 	var b strings.Builder
 	fmt.Fprintf(&b, "REVIEW SUMMARY: %d/%d reviewers accept", accepts, len(results))
 	if outcome.ready > 0 {
 		fmt.Fprintf(&b, ", %d ready to deploy", outcome.ready)
+	}
+	if outcome.unavailable > 0 {
+		fmt.Fprintf(&b, ", %d unavailable", outcome.unavailable)
 	}
 	b.WriteString("\n\n")
 	for _, r := range results {
@@ -2399,18 +2478,56 @@ func aggregateReviews(results []reviewResult) string {
 			fmt.Fprintf(&b, "  verification: %s%s — %s\n", v.Classification, receipt, v.Evidence)
 		}
 		for _, f := range r.rv.Findings {
-			fmt.Fprintf(&b, "  - [%s] %s\n", f.Severity, f.Message)
+			fmt.Fprintf(&b, "  - %s[%s] %s\n", findingTag(f), f.Severity, f.Message)
 		}
 		fmt.Fprintf(&b, "  context: mode=%s round=%d approx_tokens=%d prior_tokens=%d\n", r.contextMode, r.round, r.contextTokens, r.priorContextTokens)
 	}
-	if accepts == len(results) {
+	acceptable := outcome.available > 0 && accepts+outcome.ready == outcome.available
+	switch {
+	case outcome.available == 0:
+		b.WriteString("\nNo reviewer was available: this round produced no review (not a finding) and does not count toward " +
+			"the review-round limit. Retry with re_review later, or spawn_reviewers with another tier.")
+	case acceptable && len(round.unresolved) > 0:
+		// Prior dissent survives an outage or a reviewer swap: the round
+		// is not an acceptance while the ledger holds an unresolved finding.
+		next := "re_review to have them verified, or dispute or defer them with review_decision."
+		if round.tripped {
+			next = "see the review circuit breaker below."
+		}
+		fmt.Fprintf(&b, "\nThe reviewers of this round accept, but earlier unresolved accepted findings remain (%s) and none of "+
+			"them reported them resolved. Not ready to commit: %s", strings.Join(round.unresolved, ", "), next)
+	case accepts == len(results):
 		b.WriteString("\nAll reviewers accept — you may commit.")
-	} else if guidance := readyToDeployGuidance(outcome, len(results)); guidance != "" {
-		b.WriteString(guidance)
-	} else {
-		b.WriteString("\nNot all reviewers accept — consolidate the findings and send_to_implementer, then re_review.")
+	case accepts == outcome.available:
+		fmt.Fprintf(&b, "\nAll available reviewers accept; %d reviewer slot(s) were unavailable (no review, not a finding). "+
+			"You may commit if the available review is proportionate to the risk, or re_review later to retry.", outcome.unavailable)
+	default:
+		// After a tripped breaker its note below gives the next step.
+		if guidance := readyToDeployGuidance(outcome); guidance != "" {
+			b.WriteString(guidance)
+		} else if !round.tripped && round.note != "" && len(round.unresolved) == 0 {
+			b.WriteString("\nNot all reviewers accept, but no unresolved accepted blocker/major finding remains: the revise " +
+				"verdicts rest on settled findings or name none. Commit if the criteria are met (dispute or defer anything " +
+				"you reject with review_decision first), or revise and re_review if you change something.")
+		} else if !round.tripped {
+			b.WriteString("\nNot all reviewers accept — revise for the unresolved accepted findings (dispute or defer the rest " +
+				"with review_decision), then re_review.")
+		}
 	}
+	b.WriteString(round.note)
 	return b.String()
+}
+
+// findingTag prefixes a finding with its ledger id and disposition.
+func findingTag(f finding) string {
+	if f.ID == "" {
+		return ""
+	}
+	tag := f.ID + " " + f.Disposition
+	if f.Restated {
+		tag += ", restated"
+	}
+	return tag + " "
 }
 
 // aggregateReviewsView builds the structured tree the TUI renders for a review
@@ -2427,6 +2544,9 @@ func aggregateReviewsView(results []reviewResult) *tools.ResultView {
 	summary := fmt.Sprintf("%d/%d reviewers accept", accepts, len(results))
 	if outcome.ready > 0 {
 		summary += fmt.Sprintf(", %d ready to deploy", outcome.ready)
+	}
+	if outcome.unavailable > 0 {
+		summary += fmt.Sprintf(", %d unavailable", outcome.unavailable)
 	}
 	v := &tools.ResultView{
 		Summary: summary,
@@ -2466,7 +2586,7 @@ func aggregateReviewsView(results []reviewResult) *tools.ResultView {
 			case "minor", "nit", "suggestion":
 				fk = "warn"
 			}
-			node.Children = append(node.Children, tools.ViewNode{Label: f.Message, Detail: "[" + f.Severity + "]", Kind: fk})
+			node.Children = append(node.Children, tools.ViewNode{Label: f.Message, Detail: strings.TrimSpace(findingTag(f) + "[" + f.Severity + "]"), Kind: fk})
 		}
 		v.Nodes = append(v.Nodes, node)
 	}

@@ -750,7 +750,16 @@ func joinPrompts(tier, reviewer string) string {
 type Reviews struct {
 	Default string                `toml:"default"`
 	Tiers   map[string]ReviewTier `toml:"tiers,omitempty"`
+	// MaxRounds is the review-round circuit breaker's limit: after this many
+	// review rounds of a task without acceptance, a work session must record a
+	// review_decision before another round. Unset (0) means
+	// DefaultReviewMaxRounds; a negative value disables the breaker.
+	MaxRounds int `toml:"max_rounds,omitempty"`
 }
+
+// DefaultReviewMaxRounds is the review-round limit when reviews.max_rounds is
+// unset.
+const DefaultReviewMaxRounds = 3
 
 // Config is the whole ycc configuration.
 type Config struct {
@@ -1316,6 +1325,21 @@ func (r *Registry) MaxTurns() int {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	return r.cfg.MaxTurns
+}
+
+// ReviewMaxRounds returns the review-round circuit breaker's limit
+// (reviews.max_rounds, default DefaultReviewMaxRounds); 0 means disabled.
+func (r *Registry) ReviewMaxRounds() int {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	switch n := r.cfg.Reviews.MaxRounds; {
+	case n == 0:
+		return DefaultReviewMaxRounds
+	case n < 0:
+		return 0
+	default:
+		return n
+	}
 }
 
 // MemoryAutoGroom reports whether daemon-scheduled memory grooming is enabled

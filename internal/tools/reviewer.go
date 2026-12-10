@@ -86,6 +86,7 @@ func submitReview(workspaces ...*Workspace) *gollama.Tool {
 		Name: "submit_review",
 		Description: "Submit one verdict per review: accept when correct/complete, revise for substantive defects, " +
 			"ready_to_deploy when the code is correct but criteria needing operational evidence (deploy, run, measure, report) remain; name them in pending_criteria. " +
+			"On a later round, give a restated prior ledger finding its id and list prior findings verified fixed in resolved. " +
 			"Independent execution requires the receipt_id from that exact source-bound Bash call, including failed checks. " +
 			"Classify prior logs as inspected_prior_evidence and checks that could not run as unavailable.",
 		Params: obj(map[string]any{
@@ -104,9 +105,15 @@ func submitReview(workspaces ...*Workspace) *gollama.Tool {
 					"properties": map[string]any{
 						"severity": map[string]any{"type": "string", "enum": []string{"blocker", "major", "minor", "nit"}},
 						"message":  map[string]any{"type": "string"},
+						"id":       strProp("review ledger id (e.g. F2) of the prior finding this restates; omit for a new finding"),
 					},
 					"required": []string{"severity", "message"},
 				},
+			},
+			"resolved": map[string]any{
+				"type":        "array",
+				"description": "review ledger ids of prior findings you verified fixed in this snapshot",
+				"items":       map[string]any{"type": "string"},
 			},
 			"verification": map[string]any{
 				"type":        "array",

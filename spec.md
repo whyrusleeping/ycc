@@ -603,12 +603,16 @@ implementation/verification report. Implementer completion returns its bounded r
 path/stat/digest manifest, a small head/tail diff excerpt, and an exact Git retrieval command rather
 than replaying the complete patch into coordinator history. Fresh reviewers preserve the previously
 resolved slots, models, focuses, reasoning settings, and read-only policy; they receive the current
-bounded diff once, current verification handoff, and unresolved blocker/major findings without old
-tool logs or tier re-resolution. Initial reviewers receive the coordinator's optional verification
-handoff and the latest implementer report. A retained re-review receives the coordinator's handoff,
+bounded diff once, current verification handoff, the task's finding ledger (§10), and a delta
+manifest since their prior snapshot, without old tool logs or tier re-resolution. Initial reviewers
+receive the coordinator's optional verification handoff and the latest implementer report. A retained re-review receives the coordinator's handoff,
 the latest implementer report, and a bounded name-status delta manifest from its prior scoped
 snapshot plus exact current/delta retrieval commands, not another historical full patch. Subagent lifecycle events expose context mode, round, rollover reason, and old/new
-advisory context estimates. Reviewer fan-out runs concurrently.
+advisory context estimates. Reviewer fan-out runs concurrently. A reviewer slot whose run fails
+(provider outage, cancellation) is reported `unavailable`: it is no review and no finding, a round
+in which every slot is unavailable is not counted, and while no unresolved finding remains (§10) the
+coordinator may commit on the available reviewers' acceptance when that review is proportionate to
+the risk.
 
 A review verdict is `accept`, `revise`, or `ready_to_deploy`. The third is for tasks with
 operational acceptance criteria (deploy, run a load, measure, report): the code is correct, and the
@@ -1348,9 +1352,10 @@ experiment. Continuation does not override live task readiness or priority.
 
 In both direct and delegated unattended work, unmet criteria call for continued diagnosis and
 fixes. Committed failed-test evidence or its accepted review is not task completion. An arbitrary
-review-round count must not park unfinished work in-review. A needed user action or decision
-becomes an owner task in the task's `depends_on` (§6.2); a genuine external blocker may mark a
-task blocked with a specific reason and unblock requirement, then move on. Necessary
+review-round count must not park unfinished work in-review: after the review circuit breaker
+(§10), unattended work records `in_review` only for an evidence gate the session cannot close. A
+needed user action or decision becomes an owner task in the task's `depends_on` (§6.2); a genuine
+external blocker may mark a task blocked with a specific reason and unblock requirement, then move on. Necessary
 split-off scope already accepted by the user remains todo; unrelated new scope stays proposed
 until accepted. Budget wrap-up or another necessary session boundary leaves unfinished accepted
 work actionable with durable evidence and remaining criteria, unless genuinely blocked. The
@@ -1470,6 +1475,33 @@ approach-changing work. The model context budget additionally makes a near-limit
 roll over automatically, and a safe context-length failure gets one fresh recovery without replaying
 mutation or submitting a duplicate review. Acceptance updates the task and creates one coherent task
 commit.
+
+Each task's review findings in a session form a ledger. A finding gets a stable id (`F1`, `F2`, …)
+shown in review results and `review_submitted` events, with its severity and a disposition:
+`accepted` (new findings), `disputed`, `deferred`, `duplicate`, or `fixed`. A reviewer restating a
+prior finding gives its id, or matches it by normalized wording. A finding a reviewer lists in
+`resolved`, or that none of the reviewer slots that raised it restates in a later round they review,
+becomes fixed (a replacement reviewer must list it); a fixed one raised again is reopened. The coordinator disputes, defers, or merges findings with
+`review_decision`. Later reviewer rounds and implementer revisions receive the unresolved accepted
+blocker/major findings ahead of the coordinator's narrative, and reviewers also get the settled ones
+as not to restate. A task's review stands accepted only while the latest round's available
+reviewers all accept (or the round is ready to deploy one snapshot) and no unresolved accepted
+blocker/major finding remains, so a finding survives its reviewer's outage and reopening one
+withdraws the acceptance. Retained reviewers and implementers stay bound to the task they
+were spawned for, and one task's review rounds never overlap.
+
+After `reviews.max_rounds` counted rounds (default 3; negative disables) without acceptance, the
+circuit breaker refuses `re_review`, `spawn_reviewers`, `spawn_implementer`, and
+`send_to_implementer` for the task, and commit needs a recorded commit decision. `review_decision`
+records one of `commit` (no accepted blocker/major finding remains), `in_review` (sets the status
+and records the remaining findings or evidence gate in the work log), `block` (a genuine external
+blocker; sets the status), `split` (names a new open task created for a tractable subproblem), or
+`continue` (a changed approach, not a repeated reason). `split` and `continue` each allow one more
+round, at most `max_rounds` extra rounds in total, and do not permit commit. A commit decision
+lapses when a later disposition reopens a finding. A round with unresolved findings records no
+deploy readiness, and while findings are unresolved a ready-to-deploy follow-up has the code
+reviewed as usual. Decisions are
+`decision_made` events. The ledger lives in the session, so a new session starts its own count.
 
 An implementer can return a structured blocked outcome when progress requires a decision outside
 its authority. The coordinator resolves ordinary implementation judgement, asks the user when
@@ -1685,7 +1717,8 @@ built-ins, but effective listings and new persisted edits use canonical names. A
 tier is rejected; a stale tier name at runtime falls back visibly to the configured default, then to
 available session reviewers, then to coordinator self-review. Selection and resolved reviewer/model
 identities are recorded in session events rather than copied into task work logs. Tier edits persist
-and apply to the next review spawn.
+and apply to the next review spawn. `reviews.max_rounds` sets the review circuit breaker's round
+limit (§10).
 
 ## 14. Persistence, remote access, and workstreams
 
