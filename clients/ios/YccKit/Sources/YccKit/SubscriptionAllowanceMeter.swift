@@ -117,9 +117,10 @@ public struct SubscriptionAllowanceSummary: Equatable, Sendable {
 /// forcing a provider refresh (the daemon serves its cached snapshot), at
 /// most once per ``minInterval``, so showing home or the drawer costs at
 /// most one cheap round trip a minute. A failure keeps the last summary
-/// (the meter is supplementary; Usage reports errors). A fresher snapshot the
-/// Usage screen fetched (``AppDataCache/Key/subscriptionUsage``) is adopted
-/// without asking the daemon.
+/// (the meter is supplementary; Usage reports errors). The meter and the Usage
+/// screen share one snapshot (``AppDataCache/Key/subscriptionUsage``): a
+/// fresher one the Usage screen fetched is adopted without asking the daemon,
+/// and each read the meter makes is stored there for Usage to open with.
 @MainActor
 @Observable
 public final class SubscriptionAllowanceMeterModel {
@@ -133,6 +134,7 @@ public final class SubscriptionAllowanceMeterModel {
 
     @ObservationIgnored private let source: SubscriptionUsageSource
     @ObservationIgnored private let cache: AppDataCache?
+    @ObservationIgnored private let cacheGeneration: UInt64
     @ObservationIgnored private let minInterval: TimeInterval
     @ObservationIgnored private let clock: @Sendable () -> TimeInterval
     @ObservationIgnored private var lastFetch: TimeInterval?
@@ -146,6 +148,7 @@ public final class SubscriptionAllowanceMeterModel {
     ) {
         self.source = source
         self.cache = cache
+        self.cacheGeneration = cache?.generation ?? 0
         self.minInterval = minInterval
         self.clock = clock
         adoptCached()
@@ -163,6 +166,7 @@ public final class SubscriptionAllowanceMeterModel {
         do {
             let loaded = try await source.getSubscriptionUsage(refresh: false)
             apply(loaded)
+            share(loaded)
         } catch {
             // Supplementary: keep what is shown. Retry on the next visit
             // rather than waiting out the interval.
@@ -175,6 +179,16 @@ public final class SubscriptionAllowanceMeterModel {
             return
         }
         if !hasLoaded || Self.newest(cached) > Self.newest(accounts) { apply(cached) }
+    }
+
+    /// Store a read for the Usage screen unless the cache already holds a
+    /// fresher snapshot (a Usage force-refresh that landed while this read
+    /// was in flight).
+    private func share(_ loaded: [Ycc_V1_SubscriptionUsageAccount]) {
+        guard let cache else { return }
+        let cached = cache.value(.subscriptionUsage, as: [Ycc_V1_SubscriptionUsageAccount].self)
+        if let cached, Self.newest(cached) > Self.newest(loaded) { return }
+        cache.store(loaded, for: .subscriptionUsage, ifGeneration: cacheGeneration)
     }
 
     private func apply(_ loaded: [Ycc_V1_SubscriptionUsageAccount]) {

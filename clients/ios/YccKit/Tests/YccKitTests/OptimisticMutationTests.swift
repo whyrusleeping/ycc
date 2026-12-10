@@ -1218,20 +1218,25 @@ final class UsageLoadingTests: XCTestCase {
         let source = CountingUsageSource()
         var account = Ycc_V1_SubscriptionUsageAccount()
         account.provider = "anthropic"
+        account.poolStatus = "active"
         source.accounts = [account]
 
         let first = UsageModel(source: source, selectedProject: "p", cache: cache)
         await first.load()
         XCTAssertEqual(source.subscriptionRefreshes, [true])
 
+        // The allowance moves on while the screen is away.
+        account.poolStatus = "cooldown"
+        source.accounts = [account]
         let revisit = UsageModel(source: source, selectedProject: "p", cache: cache)
-        XCTAssertEqual(revisit.subscriptionAccounts.map(\.provider), ["anthropic"])
+        XCTAssertEqual(revisit.subscriptionAccounts.map(\.poolStatus), ["active"], "opens with the cached allowance")
         XCTAssertTrue(revisit.hasUsage, "cached rows render before revalidation")
         await revisit.load()
-        XCTAssertEqual(source.subscriptionRefreshes, [true], "a revisit reuses the cached allowance")
+        XCTAssertEqual(source.subscriptionRefreshes, [true, false], "a revisit reads the daemon's cached allowance")
+        XCTAssertEqual(revisit.subscriptionAccounts.map(\.poolStatus), ["cooldown"])
 
         await revisit.refresh()
-        XCTAssertEqual(source.subscriptionRefreshes, [true, true], "pull-to-refresh forces it")
+        XCTAssertEqual(source.subscriptionRefreshes, [true, false, true], "pull-to-refresh forces it")
     }
 
     func testSubscriptionPlaceholderShowsOnlyUntilTheFirstAnswer() async {

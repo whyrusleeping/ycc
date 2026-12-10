@@ -179,4 +179,30 @@ final class SubscriptionAllowanceMeterTests: XCTestCase {
         XCTAssertEqual(model.summary?.percentText, "91%")
         XCTAssertEqual(source.calls.count, 1)
     }
+
+    func testMeterModelSharesItsReadsWithTheUsageScreen() async {
+        let cache = AppDataCache()
+        cache.store([account("work", windows: [window("7 day", 94)], fetchedAt: 10)], for: .subscriptionUsage)
+        let source = AllowanceSource()
+        source.accounts = [account("work", status: "cooldown", windows: [window("7 day", 100)], fetchedAt: 20)]
+        let clock = ManualClock()
+        let model = SubscriptionAllowanceMeterModel(source: source, cache: cache, minInterval: 60, clock: { clock.read() })
+
+        await model.refreshIfStale()
+        let shared = cache.value(.subscriptionUsage, as: [Ycc_V1_SubscriptionUsageAccount].self)
+        XCTAssertEqual(shared?.first?.windows.first?.usedPercent, 100, "Usage opens with the meter's newer read")
+
+        // A fresher Usage force-refresh is not overwritten by an older read.
+        cache.store([account("work", windows: [window("7 day", 3)], fetchedAt: 40)], for: .subscriptionUsage)
+        clock.advance(61)
+        await model.refreshIfStale()
+        let kept = cache.value(.subscriptionUsage, as: [Ycc_V1_SubscriptionUsageAccount].self)
+        XCTAssertEqual(kept?.first?.fetchedAtUnix, 40)
+
+        // A read that raced a connection switch is dropped.
+        cache.clear()
+        clock.advance(61)
+        await model.refreshIfStale()
+        XCTAssertNil(cache.value(.subscriptionUsage, as: [Ycc_V1_SubscriptionUsageAccount].self))
+    }
 }

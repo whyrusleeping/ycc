@@ -201,7 +201,8 @@ public final class UsageModel {
     /// Screen appearance: revalidate usage and budget (and projects only when
     /// no app-level list is cached). The provider-side subscription allowance
     /// is force-refreshed only on the first load of this connection; later
-    /// visits reuse the cached accounts until the user pulls to refresh.
+    /// visits read the daemon's cached snapshot (cheap, kept current by the
+    /// daemon), so the screen never shows an app-lifetime-old allowance.
     public func load() async {
         let snapshot = cache?.value(.subscriptionUsage, as: [Ycc_V1_SubscriptionUsageAccount].self)
         if let snapshot, !subscriptionAnswered {
@@ -209,14 +210,14 @@ public final class UsageModel {
             subscriptionAccounts = snapshot
             subscriptionAnswered = true
         }
-        await loadAll(refreshSubscription: snapshot == nil)
+        await loadAll(forceSubscriptionRefresh: snapshot == nil)
     }
 
     /// Explicit (pull-to-)refresh: reload usage, budget, and — force-refreshed
     /// from the provider — the subscription allowance. Unauthorized bubbles up
     /// via ``unauthorized`` for the view to handle.
     public func refresh() async {
-        await loadAll(refreshSubscription: true)
+        await loadAll(forceSubscriptionRefresh: true)
     }
 
     /// A grouping / date-filter / project change: reload only the usage rows.
@@ -260,7 +261,7 @@ public final class UsageModel {
         if generation == usageGeneration { usageTask = nil }
     }
 
-    private func loadAll(refreshSubscription: Bool) async {
+    private func loadAll(forceSubscriptionRefresh: Bool) async {
         beginLoad()
         defer { endLoad() }
         let source = source
@@ -275,9 +276,8 @@ public final class UsageModel {
             guard fetchProjects else { return nil }
             return try await source.listProjects()
         }
-        async let accounts: Result<[Ycc_V1_SubscriptionUsageAccount]?, Error> = Self.capture {
-            guard refreshSubscription else { return nil }
-            return try await source.getSubscriptionUsage(refresh: true)
+        async let accounts: Result<[Ycc_V1_SubscriptionUsageAccount], Error> = Self.capture {
+            try await source.getSubscriptionUsage(refresh: forceSubscriptionRefresh)
         }
         await reloadUsage()
         switch await budgetCaps {
@@ -301,12 +301,10 @@ public final class UsageModel {
         // Provider allowance is informational and served best-effort. A
         // telemetry failure must not hide local token usage or budget data.
         switch await accounts {
-        case .success(let loaded?):
+        case .success(let loaded):
             subscriptionAccounts = loaded
             subscriptionAnswered = true
             cache?.store(loaded, for: .subscriptionUsage, ifGeneration: cacheGeneration)
-        case .success(nil):
-            break
         case .failure(let error):
             if unauthorizedError(error) { unauthorized = true }
             // A cancelled load (screen left mid-fetch) is not an answer: the
