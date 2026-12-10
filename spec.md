@@ -1764,7 +1764,7 @@ panel listing every check with its detail, suggested fix, and a re-check action.
 omits the banner while the daemon has no sessions, when its Get started checklist (§19.1) covers
 model setup.
 
-The web client's **Host performance** page reads `GetHostPerformance`, a host-wide snapshot
+The web and iOS **Host performance** screens read `GetHostPerformance`, a host-wide snapshot
 independent of any project. The persistent daemon keeps the last hour of ten-second samples in
 memory, even with no clients connected. Missing readings are gaps, not zero utilization.
 

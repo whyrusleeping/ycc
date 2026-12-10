@@ -32,7 +32,7 @@ public enum UsageAnalyticsCatalog {
         "home", "session", "task", "backlog", "workloop", "workstreams", "usage", "memory", "file",
         "settings", "drawer", "connect",
         "session_settings", "session_usage", "question", "files", "diff", "anthropic_login",
-        "model_editor", "tier_editor", "health", "watches", "watch", "activity",
+        "model_editor", "tier_editor", "health", "host_performance", "watches", "watch", "activity",
         "quick_replies", "review_tiers", "history", "select_text",
         "live", "session_coordination", "palette",
         "keyboard_shortcuts", "subscription_account_editor", "your_tasks",

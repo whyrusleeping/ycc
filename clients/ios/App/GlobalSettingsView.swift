@@ -46,6 +46,14 @@ struct GlobalSettingsView: View {
             if let health {
                 healthSection(health)
             }
+            Section {
+                NavigationLink {
+                    HostPerformanceView()
+                        .trackedView("host_performance")
+                } label: {
+                    Label("Host performance", systemImage: "chart.xyaxis.line")
+                }
+            }
             ClaudeSubscriptionsSection(
                 model: accounts,
                 onEdit: { editingAccount = SubscriptionAccountEditorTarget(account: $0) },

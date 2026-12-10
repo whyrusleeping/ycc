@@ -128,7 +128,7 @@ ycc daemon --web --addr 100.64.0.1:8787
 
 The daemon refuses to bind a non-loopback address without a token. Treat `YCC_TOKEN` like an SSH key: anyone with it can run shell commands in your registered repos. If a device isn't on your tailnet/VPN, put a TLS-terminating reverse proxy or tunnel in front of the daemon, or pass `--tls-cert` and `--tls-key`.
 
-In the web app, **More (…) → Host performance** shows the last hour of host utilization. CPU and memory readings come from Linux; GPU utilization is the average across GPUs that report it through `nvidia-smi` or Linux DRM. History starts over when the daemon restarts.
+Open **More (…) → Host performance** in the web app or **Settings → Host performance** on iOS to see the last hour of host utilization. CPU and memory readings come from Linux; GPU utilization is the average across GPUs that report it through `nvidia-smi` or Linux DRM. History starts over when the daemon restarts.
 
 Add more repositories anytime from the web or iOS UI (**Add project…**) or via the CLI:
 
