@@ -1699,7 +1699,7 @@ func spawnReviewers(d *Deps) *gollama.Tool {
 				return tools.OkResult(fmt.Sprintf("Review tier %q is a coordinator self-review: no reviewer agent was "+
 					"spawned — you (the coordinator) must review this change yourself. Check the identified scoped snapshot "+
 					"against the task's acceptance criteria, then decide whether to commit or send revisions to the implementer.\n\n%s%s%s%s",
-					plan.Tier, compactReviewDiffEvidence(preloadedDiff), otherChangesCommitNote(preloadedDiff), namedReviewPathsNote(reviewPaths),
+					plan.Tier, compactReviewDiffEvidence(preloadedDiff), otherChangesCommitNote(preloadedDiff), namedReviewPathsNote(reviewPaths, preloadedDiff.EmptyDirs),
 					candidateCheckResultNote(checkNote))), nil
 			}
 
@@ -1819,7 +1819,7 @@ func spawnReviewers(d *Deps) *gollama.Tool {
 					}
 					results, ledger := runReviewers(job.Context(), d, handles, t.ID, job.ID(), round)
 					d.candidate.remove()
-					if job.Finish(jobs.Done, aggregateReviews(results, ledger)+reviewedOtherChangesNote(handles)+namedReviewPathsNote(reviewPaths)+candidateCheckResultNote(checkNote)) {
+					if job.Finish(jobs.Done, aggregateReviews(results, ledger)+reviewedOtherChangesNote(handles)+namedReviewPathsNote(reviewPaths, reviewedEmptyDirs(handles))+candidateCheckResultNote(checkNote)) {
 						emitAgentJobFinished(d.Emitter, job)
 					}
 				}()
@@ -1833,13 +1833,13 @@ func spawnReviewers(d *Deps) *gollama.Tool {
 			handles, _ := startReviewers(checkNote, nil)
 			results, ledger := runReviewers(ctx, d, handles, t.ID, "", round)
 			d.candidate.remove()
-			return tools.OkResultView(aggregateReviews(results, ledger)+reviewedOtherChangesNote(handles)+namedReviewPathsNote(reviewPaths)+candidateCheckResultNote(checkNote), aggregateReviewsView(results)), nil
+			return tools.OkResultView(aggregateReviews(results, ledger)+reviewedOtherChangesNote(handles)+namedReviewPathsNote(reviewPaths, reviewedEmptyDirs(handles))+candidateCheckResultNote(checkNote), aggregateReviewsView(results)), nil
 		},
 	}
 }
 
 // reviewPathsDescription documents spawn_reviewers' and re_review's paths.
-const reviewPathsDescription = "optional files (workspace-relative) to include whole in the review snapshot although this " +
+const reviewPathsDescription = "optional files (workspace-relative; a directory takes the changed files under it) to include whole in the review snapshot although this " +
 	"session's attribution leaves them out, such as this session's shell writes or deletions the change manifest lists " +
 	"as UNATTRIBUTED; name the same paths in the commit tool's paths. re_review keeps the previous round's paths unless " +
 	"given new ones ([] clears them)"
@@ -1965,7 +1965,7 @@ func reReview(d *Deps) *gollama.Tool {
 			}
 			results, ledgerNote := runReviewers(ctx, d, handles, t.ID, "", round)
 			d.candidate.remove()
-			return tools.OkResultView(aggregateReviews(results, ledgerNote)+reviewedOtherChangesNote(handles)+namedReviewPathsNote(reviewPaths)+candidateCheckResultNote(checkNote), aggregateReviewsView(results)), nil
+			return tools.OkResultView(aggregateReviews(results, ledgerNote)+reviewedOtherChangesNote(handles)+namedReviewPathsNote(reviewPaths, reviewedEmptyDirs(handles))+candidateCheckResultNote(checkNote), aggregateReviewsView(results)), nil
 		},
 	}
 }
@@ -2165,7 +2165,7 @@ func commitTool(d *Deps) *gollama.Tool {
 			"task_id": tools.StrProp("task id being committed"),
 			"message": tools.StrProp("concise commit message"),
 			"outcome": tools.StrProp("concise accepted outcome retained with the completed task"),
-			"paths":   tools.StrArrProp("optional extra files to commit whole (workspace-relative), e.g. another task's work that must land together, or a file another live session also changed"),
+			"paths":   tools.StrArrProp("optional extra files to commit whole (workspace-relative; a directory takes the changed files under it), e.g. another task's work that must land together, or a file another live session also changed"),
 		}, "task_id", "message", "outcome"),
 		Call: func(ctx context.Context, params any) (*gollama.ToolResult, error) {
 			id, _ := tools.GetString(params, "task_id")
@@ -2524,6 +2524,10 @@ func changesetHandoff(changes *git.Changeset) string {
 // commit results.
 const untouchedLabel = "Excluded — backlog/memory changes this session did not make (an ended session's lines, or a shell, client or hand edit); they stay in the worktree for the next commit of a session that edits the file, or name one in the commit tool's paths to take it whole"
 
+// emptyDirsLabel describes git.Changeset.EmptyDirs in change manifests and
+// commit results.
+const emptyDirsLabel = "Named directories with no changed file under them (ignored, ycc state and oversized untracked files do not count); they added nothing"
+
 // attributionNote explains how a shared worktree shaped this changeset: which
 // paths other sessions/agents wrote (excluded, or included because this session
 // wrote them too) and which earlier dirty state rides along or was left out.
@@ -2542,6 +2546,7 @@ func attributionNote(changes *git.Changeset) string {
 	line("Included — already dirty before this session; earlier changes ride along", changes.Preexisting)
 	line("Excluded — dirty before this session and since written by another session", changes.Deferred)
 	line(untouchedLabel, changes.Untouched)
+	line(emptyDirsLabel, changes.EmptyDirs)
 	if changes.MovedFrom != "" {
 		fmt.Fprintf(&b, "HEAD moved outside the baseline's history (from %s); the baseline was re-anchored on HEAD, so verify every path belongs\n", shortCommit(changes.MovedFrom))
 	}

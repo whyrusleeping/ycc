@@ -733,7 +733,7 @@ func TestShellWritesBesideAJobAreAttributedAndUnattributedOnesCanBeReviewed(t *t
 	}
 	res, _ = spawnReviewers(a.d).Call(ctx, map[string]any{"task_id": "0001", "paths": []any{"gen.go", "legacy.go"}})
 	if res.IsError || !slices.Contains(reviewed(), "gen.go") || !slices.Contains(reviewed(), "legacy.go") ||
-		!strings.Contains(res.Content, "Named in paths and reviewed whole (2): gen.go, legacy.go") {
+		!strings.Contains(res.Content, "Named in paths (2): gen.go, legacy.go") {
 		t.Fatalf("review snapshot naming the unattributed paths %v: %s", reviewed(), res.Content)
 	}
 	if !strings.Contains(reviewer.messages[0].Content+reviewer.messages[len(reviewer.messages)-1].Content, "gen.go") {

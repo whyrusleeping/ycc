@@ -52,7 +52,7 @@ func chatCommitTool(d *Deps, policy string) *gollama.Tool {
 			"message": tools.StrProp("concise commit message"),
 			"task_id": tools.StrProp("optional backlog task this work completes"),
 			"outcome": tools.StrProp("with task_id: concise accepted outcome retained with the completed task"),
-			"paths":   tools.StrArrProp("optional extra files to commit whole (workspace-relative), including a file another live session also changed"),
+			"paths":   tools.StrArrProp("optional extra files to commit whole (workspace-relative; a directory takes the changed files under it), including a file another live session also changed"),
 		}, "message"),
 		Call: func(ctx context.Context, params any) (*gollama.ToolResult, error) {
 			msg, _ := tools.GetString(params, "message")
@@ -70,7 +70,13 @@ func chatCommitTool(d *Deps, policy string) *gollama.Tool {
 					return tools.ErrResult("commit: an outcome is required with task_id"), nil
 				}
 				sha, notes, err = finalizeTask(ctx, d, id, msg, outcome, paths)
-			} else if sha, notes, err = commitSessionChanges(ctx, d, msg, paths); err == nil {
+			} else if sha, notes, err = commitSessionChanges(ctx, d, msg, paths); err == nil && sha == "" {
+				out := "nothing committed: this session has no uncommitted changes"
+				for _, note := range notes {
+					out += "\n- " + note
+				}
+				return tools.OkResult(out), nil
+			} else if err == nil {
 				// Any commit completes the session's work, so it also clears
 				// the session notice (spec §7.3).
 				notes = append(notes, d.workDone("")...)
@@ -95,7 +101,8 @@ func chatCommitTool(d *Deps, policy string) *gollama.Tool {
 }
 
 // commitSessionChanges commits the session's attributed changes (plus paths)
-// with no task bookkeeping and records commit_made.
+// with no task bookkeeping and records commit_made. An empty sha with no
+// error means nothing changed beyond named directories, which notes report.
 func commitSessionChanges(ctx context.Context, d *Deps, message string, paths []string) (string, []string, error) {
 	if err := finalizationCanProceed(ctx, d); err != nil {
 		return "", nil, err
@@ -112,14 +119,23 @@ func commitSessionChanges(ctx context.Context, d *Deps, message string, paths []
 	}
 	if strings.TrimSpace(changes.Diff) == "" {
 		release()
+		empty := ""
+		if len(changes.EmptyDirs) > 0 {
+			empty = fmt.Sprintf("%s (%d): %s", emptyDirsLabel, len(changes.EmptyDirs), boundedPathList(changes.EmptyDirs, 1024))
+		}
 		if len(changes.Unattributed) > 0 {
 			return "", nil, fmt.Errorf("nothing to commit: this session has no attributed uncommitted changes; these changed paths are unattributed, "+
-				"because a shell changed them while another session's shell also ran, so name any that are this session's work in paths (%d): %s",
-				len(changes.Unattributed), boundedPathList(changes.Unattributed, 1024))
+				"because a shell changed them while another session's shell also ran, so name any that are this session's work in paths (%d): %s%s",
+				len(changes.Unattributed), boundedPathList(changes.Unattributed, 1024), prefixed(". ", empty))
 		}
 		if len(changes.Untouched) > 0 {
-			return "", nil, fmt.Errorf("nothing to commit: this session has no uncommitted changes; backlog/memory changes it did not make are left out, so name any to commit in paths (%d): %s",
-				len(changes.Untouched), boundedPathList(changes.Untouched, 1024))
+			return "", nil, fmt.Errorf("nothing to commit: this session has no uncommitted changes; backlog/memory changes it did not make are left out, so name any to commit in paths (%d): %s%s",
+				len(changes.Untouched), boundedPathList(changes.Untouched, 1024), prefixed(". ", empty))
+		}
+		if empty != "" {
+			// Naming only directories with nothing changed under them is a
+			// no-op, reported rather than refused.
+			return "", []string{empty}, nil
 		}
 		return "", nil, fmt.Errorf("nothing to commit: this session has no uncommitted changes")
 	}
@@ -200,4 +216,12 @@ func pushCurrentBranch(ctx context.Context, d *Deps) (string, error) {
 		out = "up to date"
 	}
 	return truncate(out, 600), nil
+}
+
+// prefixed is s after prefix, or empty when s is.
+func prefixed(prefix, s string) string {
+	if s == "" {
+		return ""
+	}
+	return prefix + s
 }

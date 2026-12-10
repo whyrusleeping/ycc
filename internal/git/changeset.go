@@ -135,9 +135,12 @@ type Changeset struct {
 	// Oversized lists untracked files over the snapshot size limit, relative to
 	// the repository's Dir; they are never part of the changeset.
 	Oversized []string
+	// EmptyDirs lists named directories with no changed file under them; they
+	// add nothing to the changeset.
+	EmptyDirs []string
 
 	baseline *Baseline
-	adopted  []string // canonical repo-relative files, retained for commit revalidation
+	adopted  []string // canonical repo-relative named paths, retained for commit revalidation
 	attr     *Attribution
 }
 
@@ -202,7 +205,7 @@ func (r *Repo) CaptureBaseline() (*Baseline, error) {
 	if err != nil {
 		return nil, fmt.Errorf("capture baseline index: %w", err)
 	}
-	worktreeTree, oversized, err := r.writeWorktreeTree(head, nil)
+	worktreeTree, oversized, err := r.writeWorktreeTree(head)
 	if err != nil {
 		return nil, fmt.Errorf("capture baseline worktree: %w", err)
 	}
@@ -396,8 +399,9 @@ func (r *Repo) Changes(b *Baseline) (*Changeset, error) {
 }
 
 // ChangesIncluding explicitly adopts individual files, including their preexisting
-// worktree content. Paths are absolute or relative to Repo.Dir, not pathspecs.
-// All other dirty baseline paths follow the Changes rules.
+// worktree content. Paths are absolute or relative to Repo.Dir, not pathspecs;
+// a directory adopts the changed files under it (see expandNamed). All other
+// dirty baseline paths follow the Changes rules.
 func (r *Repo) ChangesIncluding(b *Baseline, paths ...string) (*Changeset, error) {
 	adopted, err := r.canonicalAdoptedPaths(paths)
 	if err != nil {
@@ -509,7 +513,20 @@ func (r *Repo) inspectIncluding(b *Baseline, adopted []string, attr *Attribution
 	if err != nil {
 		return nil, fmt.Errorf("inspect changeset index: %w", err)
 	}
-	worktreeTree, oversized, err := r.writeWorktreeTree(head, nil, adopted...)
+	top, err := r.TopLevel()
+	if err != nil {
+		return nil, err
+	}
+	// Naming a ycc state file takes it (writeWorktreeTree's keep); a named
+	// directory does not, so its expansion leaves state out.
+	named := adopted
+	var keep []string
+	for _, path := range named {
+		if info, err := os.Lstat(filepath.Join(top, filepath.FromSlash(path))); err != nil || !info.IsDir() {
+			keep = append(keep, path)
+		}
+	}
+	worktreeTree, oversized, err := r.writeWorktreeTree(head, keep...)
 	if err != nil {
 		return nil, fmt.Errorf("inspect changeset worktree: %w", err)
 	}
@@ -527,6 +544,10 @@ func (r *Repo) inspectIncluding(b *Baseline, adopted []string, attr *Attribution
 		return nil, err
 	}
 	stagedPaths, err := r.changedPaths(head, indexTree)
+	if err != nil {
+		return nil, err
+	}
+	adopted, emptyDirs, err := r.expandNamed(top, head, named, currentPaths)
 	if err != nil {
 		return nil, err
 	}
@@ -614,7 +635,11 @@ func (r *Repo) inspectIncluding(b *Baseline, adopted []string, attr *Attribution
 				return nil, err
 			}
 			if strings.HasPrefix(entry, "040000 tree ") {
-				return nil, fmt.Errorf("adoption requires an individual file, not directory %s", path)
+				// expandNamed adopts the files under a named directory, so a
+				// tree here is a file and a directory replacing each other,
+				// whose staged entries and untracked contents this scope
+				// cannot safely separate.
+				return nil, fmt.Errorf("cannot include %s: a file and a directory replace each other there; commit that change by hand", path)
 			}
 			entries[i] = entry
 		}
@@ -712,7 +737,7 @@ func (r *Repo) inspectIncluding(b *Baseline, adopted []string, attr *Attribution
 	sort.Strings(unclaimed)
 	sort.Strings(unattributed)
 	sort.Strings(untouched)
-	tree, _, err := r.writeWorktreeTree(head, paths)
+	tree, err := r.scopedTree(head, worktreeTree, paths)
 	if err != nil {
 		return nil, fmt.Errorf("build scoped changeset: %w", err)
 	}
@@ -754,8 +779,94 @@ func (r *Repo) inspectIncluding(b *Baseline, adopted []string, attr *Attribution
 		ID: id, BaselineID: b.ID, BaselineOrigin: b.Origin(), BaseCommit: head, Tree: tree, Paths: paths, Diff: diff,
 		ExcludedDirtyPaths: excluded, Foreign: foreign, Shared: shared, Preexisting: reported, Deferred: deferred,
 		Partial: partial, Lined: lined, Separated: separated, Unclaimed: unclaimed, Unattributed: unattributed, Untouched: untouched, MovedFrom: movedFrom, Oversized: oversized,
-		baseline: b, adopted: append([]string(nil), explicit...), attr: attr,
+		EmptyDirs: emptyDirs, baseline: b, adopted: append([]string(nil), named...), attr: attr,
 	}, nil
+}
+
+// expandNamed resolves the named paths against the paths changed from HEAD
+// (the worktree snapshot, so ignored, oversized and ycc state files are not
+// among them). A named path stands for itself and every changed path under
+// it: a directory adopts its changed tracked and untracked files. A directory
+// with no changed file under it adopts nothing and is returned in empty; any
+// other unchanged name stays adopted, as before directories were accepted.
+func (r *Repo) expandNamed(top, head string, named []string, changed map[string]struct{}) (files, empty []string, err error) {
+	for _, path := range named {
+		_, exact := changed[path]
+		var under []string
+		for c := range changed {
+			if strings.HasPrefix(c, path+"/") {
+				under = append(under, c)
+			}
+		}
+		if exact || len(under) == 0 {
+			if !exact {
+				dir, err := r.isDir(top, head, path)
+				if err != nil {
+					return nil, nil, err
+				}
+				if dir {
+					empty = append(empty, path)
+					continue
+				}
+			}
+			files = append(files, path)
+		}
+		files = append(files, under...)
+	}
+	sort.Strings(files)
+	return slices.Compact(files), empty, nil
+}
+
+// isDir reports whether path is a directory in head or, absent from head, in
+// the worktree under top (a symlink is a file to git).
+func (r *Repo) isDir(top, head, path string) (bool, error) {
+	mode, _, err := r.treeEntry(head, path)
+	if err != nil {
+		return false, err
+	}
+	if mode != "" {
+		return mode == "040000", nil
+	}
+	info, err := os.Lstat(filepath.Join(top, filepath.FromSlash(path)))
+	return err == nil && info.IsDir(), nil
+}
+
+// scopedTree is head with each of paths, leaf paths that differ between head
+// and the worktree snapshot, set to its exact snapshot entry, or removed where
+// the snapshot has none. Taking entries rather than re-adding the worktree
+// keeps the scope to what was inspected: a pathspec naming a file that a
+// directory replaced would add the whole directory, oversized untracked and
+// ycc state files included.
+func (r *Repo) scopedTree(head, snapshot string, paths []string) (string, error) {
+	out, err := r.run("diff-tree", "-r", "-z", "--raw", "--no-commit-id", "--no-renames", head, snapshot)
+	if err != nil {
+		return "", fmt.Errorf("list snapshot entries: %w", err)
+	}
+	type entry struct{ mode, oid string }
+	entries := make(map[string]entry)
+	fields := strings.Split(out, "\x00")
+	for i := 0; i+1 < len(fields); i += 2 {
+		meta := strings.Fields(strings.TrimPrefix(fields[i], ":"))
+		if len(meta) < 5 {
+			continue
+		}
+		entries[fields[i+1]] = entry{meta[1], meta[3]}
+	}
+	// Removals go first, so a file and a directory of the same name (one
+	// replacing the other) never meet in the index.
+	var removals, additions bytes.Buffer
+	for _, path := range paths {
+		e, ok := entries[path]
+		if !ok {
+			return "", fmt.Errorf("scoped path %s does not differ from HEAD in the snapshot", path)
+		}
+		if strings.Trim(e.mode, "0") == "" {
+			fmt.Fprintf(&removals, "0 %s\t%s\x00", e.oid, path)
+		} else {
+			fmt.Fprintf(&additions, "%s %s\t%s\x00", e.mode, e.oid, path)
+		}
+	}
+	return r.overlayTree(head, append(removals.Bytes(), additions.Bytes()...))
 }
 
 // Commit commits exactly the immutable scoped snapshot. It refuses if the
@@ -1387,12 +1498,12 @@ var maxUntrackedSnapshotBytes int64 = 100 << 20
 // MaxUntrackedSnapshotMiB reports the untracked-file snapshot limit for notices.
 func MaxUntrackedSnapshotMiB() int64 { return maxUntrackedSnapshotBytes >> 20 }
 
-// writeWorktreeTree materializes the requested worktree paths over base in a
-// temporary index. A nil path list means the whole visible worktree, minus
-// untracked files over maxUntrackedSnapshotBytes, which it returns
-// (workspace-relative) as oversized, and minus untracked ycc runtime state
-// (untrackedState) other than the repository-relative paths in keep.
-func (r *Repo) writeWorktreeTree(base string, paths []string, keep ...string) (tree string, oversized []string, err error) {
+// writeWorktreeTree materializes the whole visible worktree over base in a
+// temporary index, minus untracked files over maxUntrackedSnapshotBytes, which
+// it returns (workspace-relative) as oversized, and minus untracked ycc
+// runtime state (untrackedState) other than the repository-relative paths in
+// keep.
+func (r *Repo) writeWorktreeTree(base string, keep ...string) (tree string, oversized []string, err error) {
 	dir, err := os.MkdirTemp("", "ycc-index-*")
 	if err != nil {
 		return "", nil, err
@@ -1403,49 +1514,43 @@ func (r *Repo) writeWorktreeTree(base string, paths []string, keep ...string) (t
 	if _, err := r.runEnv(env, "read-tree", base); err != nil {
 		return "", nil, err
 	}
-	if paths == nil {
-		if oversized, err = r.oversizedUntracked(env); err != nil {
-			return "", nil, fmt.Errorf("list untracked files: %w", err)
+	if oversized, err = r.oversizedUntracked(env); err != nil {
+		return "", nil, fmt.Errorf("list untracked files: %w", err)
+	}
+	state, err := r.untrackedState(env)
+	if err != nil {
+		return "", nil, fmt.Errorf("list untracked ycc state: %w", err)
+	}
+	specs := []string{"."}
+	for _, path := range oversized {
+		specs = append(specs, ":(literal,exclude)"+path)
+	}
+	for _, path := range state {
+		specs = append(specs, ":(top,literal,exclude)"+path)
+	}
+	if _, err := r.runInput(env, []byte(strings.Join(specs, "\x00")), "add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"); err != nil {
+		return "", nil, err
+	}
+	// Naming a state path (keep) is how a session takes it; ignored files
+	// stay out, as everywhere else.
+	var named []string
+	for _, path := range keep {
+		for _, excluded := range state {
+			if path == excluded || strings.HasPrefix(path, excluded+"/") {
+				named = append(named, path)
+				break
+			}
 		}
-		state, err := r.untrackedState(env)
+	}
+	if len(named) > 0 {
+		out, err := r.runEnv(env, append([]string{"ls-files", "-z", "--others", "--exclude-standard", "--full-name", "--"}, topLiteralPathspecs(named)...)...)
 		if err != nil {
-			return "", nil, fmt.Errorf("list untracked ycc state: %w", err)
+			return "", nil, fmt.Errorf("list named ycc state: %w", err)
 		}
-		specs := []string{"."}
-		for _, path := range oversized {
-			specs = append(specs, ":(literal,exclude)"+path)
-		}
-		for _, path := range state {
-			specs = append(specs, ":(top,literal,exclude)"+path)
-		}
-		if _, err := r.runInput(env, []byte(strings.Join(specs, "\x00")), "add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"); err != nil {
-			return "", nil, err
-		}
-		// Naming a state path (keep) is how a session takes it; ignored files
-		// stay out, as everywhere else.
-		var named []string
-		for _, path := range keep {
-			for _, excluded := range state {
-				if path == excluded || strings.HasPrefix(path, excluded+"/") {
-					named = append(named, path)
-					break
-				}
+		if out = strings.TrimSuffix(out, "\x00"); out != "" {
+			if _, err := r.runInput(env, pathspecInput(strings.Split(out, "\x00")), "add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"); err != nil {
+				return "", nil, err
 			}
-		}
-		if len(named) > 0 {
-			out, err := r.runEnv(env, append([]string{"ls-files", "-z", "--others", "--exclude-standard", "--full-name", "--"}, topLiteralPathspecs(named)...)...)
-			if err != nil {
-				return "", nil, fmt.Errorf("list named ycc state: %w", err)
-			}
-			if out = strings.TrimSuffix(out, "\x00"); out != "" {
-				if _, err := r.runInput(env, pathspecInput(strings.Split(out, "\x00")), "add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"); err != nil {
-					return "", nil, err
-				}
-			}
-		}
-	} else if len(paths) > 0 {
-		if _, err := r.runInput(env, pathspecInput(paths), "add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"); err != nil {
-			return "", nil, err
 		}
 	}
 	out, err := r.runEnv(env, "write-tree")

@@ -330,6 +330,10 @@ unchanged. Once the session changes one again, it is included whole, earlier unc
 all, and the manifest and commit result list it as preexisting; precise hunk attribution is not
 attempted. The `commit` tool's optional `paths` adopts further whole files the same way, such as
 another task's work that must land together, and a bookkeeping file named there is taken whole. A
+directory named there (or in review `paths`) stands for the changed files under it: tracked and
+untracked, added, modified or deleted, leaving out ignored files, ycc state and oversized untracked
+files; one with no changed file adds nothing and is listed in the manifest and commit result, and a
+file and a directory replacing each other under it are refused, to be committed by hand. A
 file another live session also changed is committed only when named there (§7.3). Review likewise
 takes such files whole, and never waits on them: when the snapshot holds code files another session
 also changed or that were already dirty before this session, every reviewer round is told which

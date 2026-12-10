@@ -48,6 +48,19 @@ func (r *Repo) lineVersions(attr *Attribution, head, worktreeTree string, record
 	for _, path := range whole {
 		skip[path] = true
 	}
+	// A named directory stands for the paths under it (expandNamed).
+	named := func(path string) bool {
+		for dir := path; ; {
+			if skip[dir] {
+				return true
+			}
+			i := strings.LastIndexByte(dir, '/')
+			if i < 0 {
+				return false
+			}
+			dir = dir[:i]
+		}
+	}
 	// A BookkeepingOnly changeset takes no line docs or code.
 	lineDocs := func(path string) bool {
 		return !attr.BookkeepingOnly && (attr.LineDocs != nil && attr.LineDocs(path) || attr.LineCode != nil && attr.LineCode(path))
@@ -56,7 +69,7 @@ func (r *Repo) lineVersions(attr *Attribution, head, worktreeTree string, record
 	var paths []string
 	for _, set := range candidates {
 		for path := range set {
-			if !seen[path] && !skip[path] && (bookkeeping(path) || lineDocs(path)) {
+			if !seen[path] && !named(path) && (bookkeeping(path) || lineDocs(path)) {
 				seen[path] = true
 				paths = append(paths, path)
 			}

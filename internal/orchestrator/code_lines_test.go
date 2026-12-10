@@ -108,6 +108,28 @@ func TestOverlappingCodeLinesFallBackToTheWholeFile(t *testing.T) {
 	}
 }
 
+// Naming a directory in commit paths names the files under it: a shared file
+// there is taken whole, deliberately, instead of refused.
+func TestNamedDirectoryTakesSharedFilesUnderItWhole(t *testing.T) {
+	ws := lineDocTree(t, map[string]string{"gen/p.go": codeLinesFile})
+	ownership := workspacelease.NewService()
+	dA, _ := bookkeepingSession(t, ws, ownership, "s_a")
+	dB, _ := bookkeepingSession(t, ws, ownership, "s_b")
+	path := filepath.Join(ws, "gen", "p.go")
+	editLineDoc(t, workerRegistry(dA), path, "return 1", "return 10")
+	editLineDoc(t, workerRegistry(dB), path, "return 10", "return 100")
+
+	if _, _, err := commitSessionChanges(context.Background(), dB, "B's line", nil); err == nil {
+		t.Fatal("B's commit of a file live A shares was not refused")
+	}
+	if _, _, err := commitSessionChanges(context.Background(), dB, "B's line with A's", []string{"gen/"}); err != nil {
+		t.Fatalf("B's commit naming gen/: %v", err)
+	}
+	if got := headFile(t, ws, "gen/p.go"); got != strings.Replace(codeLinesFile, "return 1", "return 100", 1) {
+		t.Fatalf("B's commit:\n%s", got)
+	}
+}
+
 // Changes no session's recorded writes account for keep the whole-file rules:
 // a shell that overlapped another session's shell, an unrecorded edit a later
 // lone shell would otherwise take for its own, and a mode change.

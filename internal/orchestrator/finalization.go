@@ -472,12 +472,25 @@ func (d *Deps) refuseLiveShared(changes *git.Changeset, paths []string) error {
 	for _, path := range explicit {
 		named[path] = true
 	}
+	// A named directory names the changed files under it, as in the changeset.
+	isNamed := func(path string) bool {
+		for dir := path; ; {
+			if named[dir] {
+				return true
+			}
+			i := strings.LastIndexByte(dir, '/')
+			if i < 0 {
+				return false
+			}
+			dir = dir[:i]
+		}
+	}
 	scope := d.CoordinatorToken.Scope()
 	bookkeeping := BookkeepingPaths(d.Workspace, d.Docs)
 	codeLines := LineCodePaths(d.Workspace, d.Docs, d.Ownership)
 	var held []string
 	for _, path := range changes.Paths {
-		if named[path] {
+		if isNamed(path) {
 			continue
 		}
 		// A code file taken as this session's line version leaves every other
@@ -537,6 +550,9 @@ func changesetNotes(changes *git.Changeset) []string {
 	}
 	if len(changes.Oversized) > 0 {
 		notes = append(notes, fmt.Sprintf("left out, untracked and over %d MiB (add to .gitignore, or commit by hand if they belong in git) (%d): %s", git.MaxUntrackedSnapshotMiB(), len(changes.Oversized), boundedPathList(changes.Oversized, 1024)))
+	}
+	if len(changes.EmptyDirs) > 0 {
+		notes = append(notes, fmt.Sprintf("%s (%d): %s", emptyDirsLabel, len(changes.EmptyDirs), boundedPathList(changes.EmptyDirs, 1024)))
 	}
 	return notes
 }

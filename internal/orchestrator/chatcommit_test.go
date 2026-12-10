@@ -88,6 +88,22 @@ func TestChatCommitSessionChanges(t *testing.T) {
 	if got, failed := callChatCommit(t, d, docs.ChatCommit, map[string]any{"message": "again"}); !failed || !strings.Contains(got, "nothing to commit") {
 		t.Fatalf("empty commit = error %v, %q", failed, got)
 	}
+	// Naming only a directory with no changed file under it is a reported
+	// no-op, not an error.
+	if err := os.Mkdir(filepath.Join(ws, "clean-dist"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	head := gitRun(t, ws, "rev-parse", "HEAD")
+	if got, failed := callChatCommit(t, d, docs.ChatCommit, map[string]any{"message": "again", "paths": []any{"clean-dist"}}); failed ||
+		!strings.HasPrefix(got, "nothing committed") || !strings.Contains(got, emptyDirsLabel+" (1): clean-dist") {
+		t.Fatalf("empty directory commit = error %v, %q", failed, got)
+	}
+	if got := gitRun(t, ws, "rev-parse", "HEAD"); got != head {
+		t.Fatalf("empty directory commit moved HEAD")
+	}
+	if note := namedReviewPathsNote([]string{"clean-dist"}, []string{"clean-dist"}); !strings.Contains(note, emptyDirsLabel+" (1): clean-dist") {
+		t.Fatalf("review note for an empty directory: %q", note)
+	}
 	// A later change in the same session commits on top.
 	if err := os.WriteFile(filepath.Join(ws, "owned.txt"), []byte("later\n"), 0o644); err != nil {
 		t.Fatal(err)

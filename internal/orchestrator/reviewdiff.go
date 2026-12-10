@@ -48,9 +48,11 @@ type reviewDiffBuild struct {
 	// the worktree, so the pre-review candidate check runs (candidate.go).
 	Partial []string
 	LeftOut []string
-	// Named lists the files the coordinator named for review (reviewDiff).
-	Named []string
-	Err   error
+	// Named lists the files the coordinator named for review (reviewDiff);
+	// EmptyDirs the named directories with no changed file under them.
+	Named     []string
+	EmptyDirs []string
+	Err       error
 }
 
 // buildReviewDiffHistory captures a non-mutating, explicitly scoped snapshot
@@ -121,13 +123,29 @@ func (d *Deps) reviewDiff(taskID string, paths ...string) reviewDiffBuild {
 }
 
 // namedReviewPathsNote tells the coordinator which files it named for review,
-// and that the commit takes them only when named there too.
-func namedReviewPathsNote(paths []string) string {
+// and that the commit takes them only when named there too; emptyDirs are the
+// named directories that added nothing.
+func namedReviewPathsNote(paths, emptyDirs []string) string {
 	if len(paths) == 0 {
 		return ""
 	}
-	return fmt.Sprintf("\n\nNamed in paths and reviewed whole (%d): %s\nName them in the commit tool's paths too: "+
+	note := fmt.Sprintf("\n\nNamed in paths (%d): %s\nTheir changed files were reviewed whole; name them in the commit tool's paths too: "+
 		"a commit leaves unattributed paths out unless named.", len(paths), boundedPathList(paths, 1024))
+	if len(emptyDirs) > 0 {
+		note += fmt.Sprintf("\n%s (%d): %s", emptyDirsLabel, len(emptyDirs), boundedPathList(emptyDirs, 1024))
+	}
+	return note
+}
+
+// reviewedEmptyDirs lists the named directories that added nothing to the
+// snapshots the reviewers inspected (namedReviewPathsNote).
+func reviewedEmptyDirs(handles []*reviewerHandle) []string {
+	var dirs []string
+	for _, h := range handles {
+		dirs = append(dirs, h.evidence.EmptyDirs...)
+	}
+	sort.Strings(dirs)
+	return uniqueStrings(dirs)
 }
 
 // otherChangesFiles lists the snapshot's files that hold changes this session
@@ -194,7 +212,7 @@ func buildReviewDiffFromChanges(changes *git.Changeset, duration int64) reviewDi
 	built := reviewDiffBuild{
 		Duration: duration, SnapshotID: changes.ID, BaselineID: changes.BaselineID,
 		Paths: append([]string(nil), changes.Paths...), Command: command, Tree: changes.Tree,
-		DiffBytes: len(changes.Diff), DiffSHA256: sha256Text(changes.Diff),
+		DiffBytes: len(changes.Diff), DiffSHA256: sha256Text(changes.Diff), EmptyDirs: changes.EmptyDirs,
 	}
 	if changes.Diff == "" {
 		return built

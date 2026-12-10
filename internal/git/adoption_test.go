@@ -2,6 +2,7 @@ package git
 
 import (
 	"bytes"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -179,9 +180,144 @@ func TestAdoptionIsExactFileScopeAndPartOfIdentity(t *testing.T) {
 	if strict.ID == adopted.ID {
 		t.Fatal("scope missing from identity")
 	}
-	for _, path := range []string{"backlog", ".", "../outside"} {
+	for _, path := range []string{".", "../outside"} {
 		if _, err := r.ChangesIncluding(baseline, path); err == nil {
 			t.Fatalf("accepted non-file scope %q", path)
 		}
 	}
+}
+
+// A named directory adopts the changed files under it — added, modified and
+// deleted, tracked or not — leaving out ignored files, ycc state and
+// oversized untracked files; one with no changed file adds nothing and is
+// reported, not refused.
+func TestAdoptedDirectoryExpandsToItsChangedFiles(t *testing.T) {
+	lowerSnapshotLimit(t, 64)
+	r, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(r.Dir, ".gitignore"), "*.log\n")
+	seedTracked(t, r, map[string]string{
+		"dist/app.js": "old app\n", "dist/old.js": "old\n", "dist/sub/keep.css": "keep\n",
+		"docs/readme.md": "docs\n", "other.go": "other\n",
+	})
+	baseline, err := r.CaptureBaseline()
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(r.Dir, "dist/app.js"), "new app\n")
+	if err := os.Remove(filepath.Join(r.Dir, "dist/old.js")); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(r.Dir, "dist/sub/new.js"), "new\n")
+	writeFile(t, filepath.Join(r.Dir, "dist/build.log"), "ignored\n")
+	writeFile(t, filepath.Join(r.Dir, "dist/huge.bin"), strings.Repeat("x", 100))
+	writeFile(t, filepath.Join(r.Dir, ".ycc/tmp/scratch/notes.md"), "state\n")
+	writeFile(t, filepath.Join(r.Dir, "other.go"), "unattributed\n")
+	// Every change was a shell's while another scope's shell ran: only naming
+	// takes any of it.
+	attr := &Attribution{Mine: map[string]bool{}, Unattributed: map[string]bool{
+		"dist/app.js": true, "dist/old.js": true, "dist/sub/new.js": true, "other.go": true,
+	}}
+	changes, err := r.ChangesFor(baseline, attr, "dist/", filepath.Join(r.Dir, ".ycc/tmp/scratch"), "docs", "missing")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"dist/app.js", "dist/old.js", "dist/sub/new.js"}; !reflect.DeepEqual(changes.Paths, want) {
+		t.Fatalf("paths = %q, want %q", changes.Paths, want)
+	}
+	if want := []string{".ycc/tmp/scratch", "docs"}; !reflect.DeepEqual(changes.EmptyDirs, want) {
+		t.Fatalf("empty dirs = %q, want %q", changes.EmptyDirs, want)
+	}
+	if want := []string{"other.go"}; !reflect.DeepEqual(changes.Unattributed, want) {
+		t.Fatalf("unattributed = %q, want %q", changes.Unattributed, want)
+	}
+	if want := []string{"dist/huge.bin"}; !reflect.DeepEqual(changes.Oversized, want) {
+		t.Fatalf("oversized = %q, want %q", changes.Oversized, want)
+	}
+	if _, err := r.Commit(changes, "dist"); err != nil {
+		t.Fatal(err)
+	}
+	if got := gitAt(t, r.Dir, "show", "--format=", "--name-status", "HEAD"); got != "M\tdist/app.js\nD\tdist/old.js\nA\tdist/sub/new.js" {
+		t.Fatalf("committed:\n%s", got)
+	}
+	// With nothing changed under it the directory is only reported.
+	again, err := r.ChangesFor(baseline, attr, "dist")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(again.Paths) != 0 || !reflect.DeepEqual(again.EmptyDirs, []string{"dist"}) {
+		t.Fatalf("after commit: paths %q, empty dirs %q", again.Paths, again.EmptyDirs)
+	}
+}
+
+// A file and a directory replacing each other under a named directory are
+// refused, since their staged entries and untracked contents cannot be
+// separated safely; a file whose replacing directory holds only an oversized
+// untracked file commits as the deletion the snapshot shows (the oversized
+// file stays out).
+func TestAdoptedDirectoryRefusesFileDirectoryReplacements(t *testing.T) {
+	lowerSnapshotLimit(t, 64)
+	for _, tc := range []struct {
+		name    string
+		replace func(t *testing.T, dir string)
+	}{
+		{"file by directory", func(t *testing.T, dir string) {
+			if err := os.Remove(filepath.Join(dir, "dist/node")); err != nil {
+				t.Fatal(err)
+			}
+			writeFile(t, filepath.Join(dir, "dist/node/child.txt"), "child\n")
+		}},
+		{"directory by file", func(t *testing.T, dir string) {
+			if err := os.RemoveAll(filepath.Join(dir, "dist/dir")); err != nil {
+				t.Fatal(err)
+			}
+			writeFile(t, filepath.Join(dir, "dist/dir"), "now a file\n")
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, err := Open(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			seedTracked(t, r, map[string]string{"dist/node": "file\n", "dist/dir/a.txt": "a\n"})
+			baseline, err := r.CaptureBaseline()
+			if err != nil {
+				t.Fatal(err)
+			}
+			tc.replace(t, r.Dir)
+			if _, err := r.ChangesIncluding(baseline, "dist"); err == nil || !strings.Contains(err.Error(), "replace each other") {
+				t.Fatalf("replacement under a named directory: %v", err)
+			}
+		})
+	}
+	t.Run("only oversized under the replacement", func(t *testing.T) {
+		r, err := Open(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		seedTracked(t, r, map[string]string{"dist/node": "file\n"})
+		baseline, err := r.CaptureBaseline()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Remove(filepath.Join(r.Dir, "dist/node")); err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, filepath.Join(r.Dir, "dist/node/huge.bin"), strings.Repeat("x", 100))
+		changes, err := r.ChangesIncluding(baseline, "dist")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(changes.Paths, []string{"dist/node"}) || !reflect.DeepEqual(changes.Oversized, []string{"dist/node/huge.bin"}) {
+			t.Fatalf("paths %q, oversized %q", changes.Paths, changes.Oversized)
+		}
+		if _, err := r.Commit(changes, "remove node"); err != nil {
+			t.Fatal(err)
+		}
+		if got := gitAt(t, r.Dir, "ls-tree", "-r", "--name-only", "HEAD", "--", "dist"); got != "" {
+			t.Fatalf("committed under dist: %q", got)
+		}
+	})
 }
