@@ -233,7 +233,7 @@ func TestChangesForLeavesUntouchedBookkeepingOut(t *testing.T) {
 		return &Attribution{
 			Mine: map[string]bool{"x.go": true}, Foreign: map[string]bool{},
 			Bookkeeping: func(path string) bool { return path == "memory.md" || strings.HasPrefix(path, "backlog/") },
-			Lines: func(head, path string, record bool) ([]byte, bool, bool, bool, error) {
+			Lines: func(head, path string, record, claimed bool) ([]byte, bool, bool, bool, error) {
 				if path == "backlog/0002.md" {
 					return []byte("id: 2\nmine\n"), true, true, true, nil
 				}
@@ -268,5 +268,145 @@ func TestChangesForLeavesUntouchedBookkeepingOut(t *testing.T) {
 	}
 	if got := gitAt(t, r.Dir, "show", "--name-only", "--format=", "HEAD"); got != "backlog/0002.md\nx.go" {
 		t.Fatalf("committed = %q", got)
+	}
+}
+
+// Line docs (docs-layer Markdown other than bookkeeping) decided by Lines are
+// committed with only this scope's lines, the rest staying in the worktree.
+// One Lines leaves undecided keeps the claim rules, unlike bookkeeping's
+// Untouched: this scope's shell-written doc is included whole, a doc only
+// another scope wrote is left to it (Foreign, or Deferred when it was dirty
+// at the baseline). Lines hears whether this scope claims a line doc.
+func TestChangesForLineDocs(t *testing.T) {
+	r, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const spec = "# Spec\n\n## A\n\nold a\n\n## B\n\nold b\n"
+	seedTracked(t, r, map[string]string{
+		"spec.md": spec, "docs/ops.md": "ops\n", "docs/notes.md": "notes\n", "docs/old.md": "old\n", "memory.md": "# Memory\n",
+	})
+	writeFile(t, filepath.Join(r.Dir, "docs/old.md"), "old\nearlier\n")
+	base, err := r.CaptureBaseline()
+	if err != nil {
+		t.Fatal(err)
+	}
+	mineSpec := strings.Replace(spec, "old a", "new a", 1)
+	writeFile(t, filepath.Join(r.Dir, "spec.md"), strings.Replace(mineSpec, "old b", "new b", 1))
+	writeFile(t, filepath.Join(r.Dir, "docs/ops.md"), "ops\nmy shell\n")
+	writeFile(t, filepath.Join(r.Dir, "docs/notes.md"), "notes\nforeign shell\n")
+	writeFile(t, filepath.Join(r.Dir, "docs/old.md"), "old\nearlier\nforeign again\n")
+	writeFile(t, filepath.Join(r.Dir, "memory.md"), "# Memory\n- shell note\n")
+	bookkeeping := func(path string) bool { return path == "memory.md" || strings.HasPrefix(path, "backlog/") }
+	claimed := map[string]bool{}
+	attr := &Attribution{
+		Mine:        map[string]bool{"docs/ops.md": true, "memory.md": true},
+		Foreign:     map[string]bool{"docs/notes.md": true, "docs/old.md": true},
+		Bookkeeping: bookkeeping,
+		LineDocs:    func(path string) bool { return strings.HasSuffix(path, ".md") && !bookkeeping(path) },
+		Lines: func(head, path string, record, claim bool) ([]byte, bool, bool, bool, error) {
+			claimed[path] = claim
+			if path == "spec.md" {
+				return []byte(mineSpec), true, true, true, nil
+			}
+			return nil, false, false, false, nil
+		},
+	}
+	c, err := r.ChangesFor(base, attr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"docs/ops.md", "spec.md"}; !reflect.DeepEqual(c.Paths, want) {
+		t.Fatalf("paths = %v, want %v", c.Paths, want)
+	}
+	if !reflect.DeepEqual(c.Partial, []string{"spec.md"}) || !reflect.DeepEqual(c.Foreign, []string{"docs/notes.md"}) ||
+		!reflect.DeepEqual(c.Deferred, []string{"docs/old.md"}) || !reflect.DeepEqual(c.Untouched, []string{"memory.md"}) {
+		t.Fatalf("partial=%v foreign=%v deferred=%v untouched=%v", c.Partial, c.Foreign, c.Deferred, c.Untouched)
+	}
+	// A claim counts for line docs only; memory.md's legacy claim does not.
+	if !claimed["docs/ops.md"] || claimed["spec.md"] || claimed["memory.md"] {
+		t.Fatalf("claimed passed to Lines = %v", claimed)
+	}
+	if _, err := r.Commit(c, "own work"); err != nil {
+		t.Fatal(err)
+	}
+	if got := gitAt(t, r.Dir, "show", "HEAD:spec.md") + "\n"; got != mineSpec {
+		t.Fatalf("committed spec.md:\n%s", got)
+	}
+	if got := gitAt(t, r.Dir, "show", "HEAD:docs/ops.md"); got != "ops\nmy shell" {
+		t.Fatalf("committed docs/ops.md = %q", got)
+	}
+	if got := gitAt(t, r.Dir, "status", "--porcelain"); got != "M docs/notes.md\n M docs/old.md\n M memory.md\n M spec.md" {
+		t.Fatalf("status after commit = %q", got)
+	}
+	data, _ := os.ReadFile(filepath.Join(r.Dir, "spec.md"))
+	if !strings.Contains(string(data), "new b") || !strings.Contains(string(data), "new a") {
+		t.Fatalf("worktree spec.md lost a line:\n%s", data)
+	}
+}
+
+// A line doc whose mode changed (chmod) is not taken as a line view, which
+// would commit HEAD's mode: Lines is not asked, and the claim rules take it
+// whole.
+func TestLineDocWithChangedModeIsTakenWhole(t *testing.T) {
+	r, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedTracked(t, r, map[string]string{"spec.md": "# Spec\n"})
+	base, err := r.CaptureBaseline()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(r.Dir, "spec.md")
+	writeFile(t, path, "# Spec\nmine\n")
+	if err := os.Chmod(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	asked := false
+	c, err := r.ChangesFor(base, &Attribution{
+		Mine: map[string]bool{"spec.md": true}, Foreign: map[string]bool{},
+		LineDocs: func(path string) bool { return strings.HasSuffix(path, ".md") },
+		Lines: func(head, path string, record, claimed bool) ([]byte, bool, bool, bool, error) {
+			asked = true
+			return []byte("# Spec\nmine\n"), true, true, true, nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if asked || len(c.Lined) != 0 || !reflect.DeepEqual(c.Paths, []string{"spec.md"}) || !strings.Contains(c.Diff, "new mode 100755") {
+		t.Fatalf("asked=%v lined=%v paths=%v\n%s", asked, c.Lined, c.Paths, c.Diff)
+	}
+}
+
+// A write landing after the worktree snapshot but before the line view (here
+// another session's line, written while Lines runs) still marks the version
+// partial, so publishing it leaves that session's state alone.
+func TestLineVersionComparesWithTheCurrentFile(t *testing.T) {
+	r, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedTracked(t, r, map[string]string{"spec.md": "# Spec\n"})
+	base, err := r.CaptureBaseline()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(r.Dir, "spec.md")
+	writeFile(t, path, "# Spec\nmine\n")
+	c, err := r.ChangesFor(base, &Attribution{
+		Mine: map[string]bool{}, Foreign: map[string]bool{},
+		LineDocs: func(path string) bool { return strings.HasSuffix(path, ".md") },
+		Lines: func(head, rel string, record, claimed bool) ([]byte, bool, bool, bool, error) {
+			writeFile(t, path, "# Spec\nmine\nother session\n")
+			return []byte("# Spec\nmine\n"), true, true, true, nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(c.Partial, []string{"spec.md"}) {
+		t.Fatalf("partial = %v, want spec.md", c.Partial)
 	}
 }

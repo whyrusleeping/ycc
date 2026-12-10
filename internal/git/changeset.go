@@ -101,10 +101,13 @@ type Changeset struct {
 	Shared      []string
 	Preexisting []string
 	Deferred    []string
-	// Partial lists included bookkeeping paths committed line by line: HEAD
+	// Partial lists included line-attributed paths committed line by line: HEAD
 	// plus only this scope's (and unattributed) line changes, leaving other
 	// scopes' uncommitted lines in the worktree (see Attribution.Lines).
 	Partial []string
+	// Lined lists included paths taken as this scope's line version (Partial
+	// among them) rather than whole.
+	Lined []string
 	// Unclaimed lists included paths no file tool of this scope wrote (shell
 	// or generator output, structured docs writes, or another writer that left
 	// no claim); their attribution is approximate.
@@ -535,7 +538,7 @@ func (r *Repo) inspectIncluding(b *Baseline, adopted []string, attr *Attribution
 		_, staged := stagedPaths[path]
 		return differs || staged
 	}
-	lines, err := r.lineVersions(attr, head, persist, currentPaths, stagedPaths, b.dirtyPaths)
+	lines, err := r.lineVersions(attr, head, worktreeTree, persist, currentPaths, stagedPaths, b.dirtyPaths)
 	if err != nil {
 		return nil, err
 	}
@@ -710,10 +713,13 @@ func (r *Repo) inspectIncluding(b *Baseline, adopted []string, attr *Attribution
 	if tree, err = r.overlayLineVersions(tree, lines.include); err != nil {
 		return nil, fmt.Errorf("build scoped changeset: %w", err)
 	}
+	var lined []string
 	for path := range lines.include {
 		paths = append(paths, path)
+		lined = append(lined, path)
 	}
 	sort.Strings(paths)
+	sort.Strings(lined)
 	diff, err := r.diffTrees(head, tree)
 	if err != nil {
 		return nil, fmt.Errorf("render scoped changeset: %w", err)
@@ -732,7 +738,7 @@ func (r *Repo) inspectIncluding(b *Baseline, adopted []string, attr *Attribution
 	return &Changeset{
 		ID: id, BaselineID: b.ID, BaselineOrigin: b.Origin(), BaseCommit: head, Tree: tree, Paths: paths, Diff: diff,
 		ExcludedDirtyPaths: excluded, Foreign: foreign, Shared: shared, Preexisting: reported, Deferred: deferred,
-		Partial: partial, Unclaimed: unclaimed, Unattributed: unattributed, Untouched: untouched, MovedFrom: movedFrom, Oversized: oversized,
+		Partial: partial, Lined: lined, Unclaimed: unclaimed, Unattributed: unattributed, Untouched: untouched, MovedFrom: movedFrom, Oversized: oversized,
 		baseline: b, adopted: append([]string(nil), explicit...), attr: attr,
 	}, nil
 }

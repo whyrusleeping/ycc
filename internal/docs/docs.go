@@ -96,8 +96,8 @@ type Store struct {
 	// discovers duplicate IDs. Ordinary reads never call it. When acquisition is
 	// refused, the read returns the raw tasks and leaves repair for a later read.
 	repairLease func() (release func(), err error)
-	// observer, when set, hears every task and memory write made through this
-	// Store, under the store lock (see SetWriteObserver).
+	// observer, when set, hears every task, memory and plan write made through
+	// this Store, under the store lock (see SetWriteObserver).
 	observer func(path string, before, after []byte)
 }
 
@@ -107,10 +107,10 @@ func NewStore(workspaceRoot string) *Store {
 	return &Store{dir: dir, mu: lockFor(dir), cfg: loadSpecConfig(workspaceRoot)}
 }
 
-// SetWriteObserver installs fn to hear each task file or memory.md write made
-// through this Store, with the file's content before (nil when absent) and
-// after. It runs under the store lock, so writes to one file reach it in
-// order. Sessions use it to attribute their bookkeeping lines.
+// SetWriteObserver installs fn to hear each task file, memory.md or plan
+// write made through this Store, with the file's content before (nil when
+// absent) and after. It runs under the store lock, so writes to one file reach
+// it in order. Sessions use it to attribute their lines in these files.
 func (s *Store) SetWriteObserver(fn func(path string, before, after []byte)) { s.observer = fn }
 
 func (s *Store) observe(path string, before []byte, after string) {

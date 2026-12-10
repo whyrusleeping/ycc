@@ -456,8 +456,13 @@ func (d *Deps) refuseLiveShared(changes *git.Changeset, paths []string) error {
 		return nil
 	}
 	claims := d.Ownership.Claims(d.Workspace)
-	if len(claims) == 0 {
+	lineDoc := LineDocPaths(d.Workspace, d.Docs)
+	if len(claims) == 0 && lineDoc == nil {
 		return nil
+	}
+	lined := make(map[string]bool, len(changes.Lined))
+	for _, path := range changes.Lined {
+		lined[path] = true
 	}
 	explicit, err := d.Repo.RepoPaths(paths)
 	if err != nil {
@@ -473,11 +478,21 @@ func (d *Deps) refuseLiveShared(changes *git.Changeset, paths []string) error {
 		if named[path] {
 			continue
 		}
+		foreign := false
 		for _, owner := range claims[path] {
 			if owner != scope && d.Ownership.Live(owner) {
-				held = append(held, path)
+				foreign = true
 				break
 			}
+		}
+		// A line doc taken whole (not as this session's line version, e.g. a
+		// carried finalization scope or a shell rewrite) would carry another
+		// live session's recorded lines.
+		if !foreign && !lined[path] && lineDoc != nil && lineDoc(path) {
+			foreign = d.Ownership.ForeignLines(d.Workspace, path, scope)
+		}
+		if foreign {
+			held = append(held, path)
 		}
 	}
 	if len(held) == 0 {

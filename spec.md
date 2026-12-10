@@ -740,7 +740,8 @@ when the tree is busy. Safeguards must not block cheap, safe user work.
 Change attribution replaces exclusive ownership. Each session (its coordinator and every agent it
 delegates to) is an attribution scope. Writes record a claim on the path for that scope:
 
-- A successful file-tool write is claimed directly.
+- A successful file-tool write is claimed directly, except of docs-layer Markdown, which is
+  attributed by line (below).
 - A shell command is bracketed by two snapshots of the worktree's dirty set (git status plus each
   dirty path's size, mtime, and mode). Paths that changed during the command are claimed unless
   another scope already claims them, because a concurrent session's writes can land in the same
@@ -749,8 +750,9 @@ delegates to) is an attribution scope. Writes record a claim on the path for tha
   it stays out of the shell session's changeset but counts as that session's claim for every other
   scope, so the earlier claimant's commit sees it (below). Background shells claim when they exit.
 - Running shells are registered per worktree, with the dirty set each started on (bookkeeping
-  paths left out), so a command knows which other scopes' shells ran there while it did. Foreground
-  commands overlap each other. A foreground command overlaps another scope's background job only
+  paths and docs whose line record accounts for them left out), so a command knows which other
+  scopes' shells ran there while it did. Foreground commands overlap each other. A foreground
+  command overlaps another scope's background job only
   once the job may have written: its starting dirty set is unknown (an oversized dirty set, a job
   recovered after a daemon restart), or a path changed after the job started and before the
   command did that no claim or unattributed mark recorded since then accounts for (a hand edit
@@ -791,37 +793,62 @@ never attributed and stays out of changesets, even where the project's `.gitigno
 leaves it out. A session takes such a file by naming it in `paths`; state files the project already
 tracks count like any other file.
 
-Backlog task files and `memory.md` are the exception: they are shared bookkeeping, never claimed,
-and attributed by line instead. Each scoped write of one, whether a structured docs-store write or a
-file-tool Edit/Write (both under the docs store lock), is recorded as that session's line changes
-against the file's HEAD content, persisted per worktree in its git directory
-(`ycc/bookkeeping-lines.json`). Changes nobody recorded (shell edits, client writes, hand edits) are
-unattributed, as are the lines of a session that is no longer live, so a finished session's
-leftovers ride along with the next commit of a session that edits that file. Where another live
-session's line changes are recorded in a bookkeeping file, the changeset takes HEAD plus only this
-session's and unattributed lines, listing the file as partial. A bookkeeping file in which this
-session recorded no change, other than the committed task's own file, is left out, whoever changed
-it (another live session, an ended one, or a shell, client or hand edit) and whether it was dirty
-before this session or became so since: the change manifest and commit result list it, and naming
-it in `paths` takes it whole. A session idle-reclaimed and reopened under the same id is live
-again and gets its lines back. A session that deletes or replaces another's inserted lines, or
-edits a file another session created, takes that session's change along so the result stays
-well-formed; a list item,
+Docs-layer Markdown is the exception: backlog task files and `memory.md` (shared bookkeeping) and
+other Markdown of the docs layer (the spec, the docs set, plans, other prose) are attributed by line
+instead of claimed. Each scoped write of one, whether a structured docs-store write or a file-tool
+Edit/Write (both under the docs store lock), is recorded as that session's line changes against the
+file's HEAD content, persisted per worktree in its git directory (`ycc/bookkeeping-lines.json`).
+Changes nobody recorded (shell edits, client writes, hand edits) are unattributed, as are the lines
+of a session that is no longer live, so a finished session's leftovers ride along with the next
+commit of a session that edits that file. Shells never claim bookkeeping. A shell write of other
+docs Markdown is claimed whole, as for any file, unless the file's content is what its line record
+accounts for and no unattributed change was recorded there since the shell started (the change the
+shell saw was another session's recorded write). A shell write that an inspection or a recorded
+write folds into the record before the shell ends is therefore still claimed, and so is a doc whose
+mode the shell changed (unless the doc was clean when the shell started and another session's
+recorded write of it lands before the shell ends) or that is not a regular file, is executable, or
+is over 8 MiB. Line attribution reads only regular files without following links, and docs other
+than bookkeeping only up to 8 MiB: a file-tool write of any other doc is claimed, and a line view
+leaves any other file undecided, keeping its record. Bookkeeping is never claimed: a file-tool write
+of it through a link is recorded at the link's target, and refused when that target is not a
+regular file. A file-tool write that creates an empty doc claims it, having no lines to record. A
+session that claims such a doc counts its unattributed lines as its own. A doc other than
+bookkeeping deleted or moved by an unrecorded write keeps its record while a live session's line
+changes are pending there; the deletion then follows the claim rules. Where another live session's
+line changes are recorded in one of these files, the changeset takes HEAD plus only this session's
+and unattributed lines, listing the file as partial, so two sessions editing different sections of
+`spec.md` each commit only their own lines. A foreign shell's edits still in progress count as
+unattributed lines, so they can enter another session's review or commit before that shell exits,
+as whole-file commits could. A tracked rename whose source deletion the changeset leaves out can
+carry the source's lines from other sessions to the destination, as under whole-file claims. An
+earlier unrecorded edit first recorded while another session's read-only shell runs can give that
+shell a claim, a conservative false refusal. Docs Markdown other than bookkeeping in which no live
+session's line change is recorded keeps the claim rules below, as does one whose mode changed, since
+a line version keeps HEAD's mode. A bookkeeping file in which this session recorded no change, other
+than the committed task's own file, is left out, whoever changed it (another live session, an ended
+one, or a shell, client or hand edit) and whether it was dirty before this session or became so
+since: the change manifest and commit result list it, and naming it in `paths` takes it whole. A
+session idle-reclaimed and reopened under the same id is live again and gets its lines back. A
+session that deletes or replaces another's inserted lines, or edits a file another session created,
+takes that session's change along so the result stays well-formed; a list item,
 indented or blank line it adds under a heading or key line another session added keeps that line,
 and the line of the same heading or key it replaced, but not the rest of that session's change. A
-task file whose line version would still not parse as a task, or a file with a change that could not
-be diffed, is refused, naming the alternatives: commit it whole through `paths`, or wait for the
-other session's commit. Each line view is taken under the docs store lock, so a write is never seen
-apart from its attribution, and compares content with HEAD by the blob it cleans to, so line-ending
-conversion does not count as a change. The versions a session's review and commit inspections hand
-out are recorded by line identity (read-only client inspections do not replace them), so when a
-commit takes one of them (or the whole content), the remaining sessions' lines, and this session's
-later ones, stay attributed on top of the new HEAD; any other HEAD change re-anchors the record with
-the remaining differences unattributed. Publishing a partial commit, or retrying it, leaves the
-file's index entry alone when something other than the old HEAD content was staged there. Watch
-runs, which have no commit tool, commit their own bookkeeping lines when they report, so their
-notes do not linger for a later commit to sweep in; if that commit fails, the report is refused
-unless it is an alert naming the uncommitted edits.
+task file whose line version would still not parse as a task, a doc whose line version ends inside a
+fenced code block (by CommonMark fence rules, inside block quotes too, a fence closing only at the
+quote depth it opened at; fences in list items indented further are not checked) that the worktree
+file closes, or a file with a change that could not be diffed, is refused, naming the alternatives:
+commit it whole through `paths`, or wait for the other session's commit. Each line view is taken
+under the docs store lock, so a write is never seen apart from its attribution, and compares content
+with HEAD by the blob it cleans to, so line-ending conversion does not count as a change. The
+versions a session's review and commit inspections hand out are recorded by line identity (read-only
+client inspections do not replace them), so when a commit takes one of them (or the whole content),
+the remaining sessions' lines, and this session's later ones, stay attributed on top of the new
+HEAD; any other HEAD change re-anchors the record with the remaining differences unattributed.
+Publishing a partial commit, or retrying it, leaves the file's index entry alone when something
+other than the old HEAD content was staged there. Watch runs, which have no commit tool, commit
+their own bookkeeping lines when they report, so their notes do not linger for a later commit to
+sweep in; if that commit fails, the report is refused unless it is an alert naming the uncommitted
+edits.
 
 A session's changeset — reviewed, inspected by clients, and committed — then:
 
@@ -838,8 +865,11 @@ scope that claims it, overlap claims included, is a live session, because only w
 would ride along. The refusal names the files and the alternatives: wait for the other session to
 commit them (its commit then takes this session's edits along), move further work on them to a
 workstream (§14.1), or take them whole deliberately by naming them in `paths` and naming the other
-session's work in the message or outcome. Files a retried finalization adopts only to rebuild an
-earlier session's scope do not count as named. Hunk-level commits of shared code files are not offered:
+session's work in the message or outcome. It refuses the same way a docs Markdown file other than
+bookkeeping that it takes whole rather than as this session's line version (a shell rewrite, a
+rename, a carried scope) while another live session's line changes are recorded in it. Files a
+retried finalization adopts only to rebuild an earlier session's scope do not count as named.
+Hunk-level commits of shared code files are not offered:
 code is edited through shells and generators that leave no line record, and a mix of two sessions'
 hunks may not build. Overlap claims are approximate (the change may have been the claimant's own
 concurrent shell write, or the user's), so naming the file is always available. Claims of sessions

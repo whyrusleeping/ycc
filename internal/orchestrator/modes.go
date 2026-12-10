@@ -101,7 +101,7 @@ func buildMode(mode string, d *Deps, unattended bool) (*tools.Registry, string) 
 		ShellWaitCap:  d.ShellWaitCap,
 		Ownership:     d.Ownership,
 		MutationToken: d.CoordinatorToken,
-		DocsWriteLock: d.docsWriteLock(), SharedBookkeeping: d.sharedBookkeeping(),
+		DocsWriteLock: d.docsWriteLock(), SharedBookkeeping: d.sharedBookkeeping(), LineAttributed: d.lineAttributed(),
 		OnWrite: func(path string) string {
 			var notice string
 			if mode == "work" {

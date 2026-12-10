@@ -366,6 +366,15 @@ func (d *Deps) sharedBookkeeping() func(string) bool {
 	return d.Docs.IsBookkeeping
 }
 
+// lineAttributed reports paths whose file-tool writes are attributed by line
+// rather than claimed: bookkeeping and docs-layer Markdown.
+func (d *Deps) lineAttributed() func(string) bool {
+	if d.Docs == nil {
+		return nil
+	}
+	return d.Docs.IsLineAttributed
+}
+
 // mutationWait bounds how long an operation-scoped worktree section (a commit)
 // waits for another one (a commit, a workstream merge) in the same tree.
 const mutationWait = 2 * time.Minute
@@ -473,8 +482,9 @@ func (d *Deps) scopedChangeset(adopt func() ([]string, error), whole []string, b
 
 // attribution narrows this session's changeset in a worktree shared with other
 // sessions: paths only other scopes wrote through file tools are excluded, and
-// backlog task files and memory.md take only this session's line changes. It
-// is nil (strict single-owner attribution) without a scoped ownership service.
+// backlog task files, memory.md and other docs-layer Markdown take only this
+// session's line changes. It is nil (strict single-owner attribution) without
+// a scoped ownership service.
 func (d *Deps) attribution() *git.Attribution {
 	if d.Ownership == nil || d.CoordinatorToken.Scope() == "" {
 		return nil
@@ -485,12 +495,14 @@ func (d *Deps) attribution() *git.Attribution {
 	return &git.Attribution{
 		Mine: mine, Foreign: foreign, Unattributed: unattributed,
 		Bookkeeping: BookkeepingPaths(d.Workspace, d.Docs),
+		LineDocs:    LineDocPaths(d.Workspace, d.Docs),
 		Lines:       BookkeepingLines(d.Workspace, d.Docs, d.Ownership, scope),
 	}
 }
 
-// RecordBookkeeping attributes a structured write of a backlog task file or
-// memory.md to this session's line changes (docs.Store.SetWriteObserver).
+// RecordBookkeeping attributes a structured write of a backlog task file,
+// memory.md or plan to this session's line changes
+// (docs.Store.SetWriteObserver).
 func (d *Deps) RecordBookkeeping(path string, before, after []byte) {
 	if d.Ownership != nil {
 		d.Ownership.RecordLines(path, d.Workspace, d.CoordinatorToken, before, after)
@@ -549,31 +561,109 @@ func BookkeepingPaths(workspace string, store *docs.Store) func(string) bool {
 	}
 }
 
+// LineDocPaths adapts docs.Store.IsLineDoc (docs-layer Markdown other than
+// bookkeeping) to repository-relative paths, like BookkeepingPaths.
+func LineDocPaths(workspace string, store *docs.Store) func(string) bool {
+	abs := workspacePaths(workspace, store)
+	if abs == nil {
+		return nil
+	}
+	return func(rel string) bool {
+		path, ok := abs(rel)
+		return ok && store.IsLineDoc(path)
+	}
+}
+
 // BookkeepingLines is the git.Attribution.Lines view of scope's own line
-// changes to bookkeeping files. It holds the docs store lock, so a write and
-// its attribution are never seen apart. A task file whose line version would
-// not be a well-formed task is refused with the alternatives. It returns nil
-// when store or ownership is nil or the worktree is unknown.
-func BookkeepingLines(workspace string, store *docs.Store, ownership *workspacelease.Service, scope string) func(head, path string, record bool) ([]byte, bool, bool, bool, error) {
+// changes to bookkeeping files and line docs. It holds the docs store lock, so
+// a write and its attribution are never seen apart. A task file whose line
+// version would not be a well-formed task is refused with the alternatives. It
+// returns nil when store or ownership is nil or the worktree is unknown.
+func BookkeepingLines(workspace string, store *docs.Store, ownership *workspacelease.Service, scope string) func(head, path string, record, claimed bool) ([]byte, bool, bool, bool, error) {
 	abs := workspacePaths(workspace, store)
 	if abs == nil || ownership == nil {
 		return nil
 	}
-	return func(head, rel string, record bool) ([]byte, bool, bool, bool, error) {
+	return func(head, rel string, record, claimed bool) ([]byte, bool, bool, bool, error) {
 		path, inWorkspace := abs(rel)
 		if inWorkspace {
 			if unlock, ok := store.DocsWriteLock(path); ok {
 				defer unlock()
 			}
 		}
-		content, exists, mine, ok, err := ownership.LineView(workspace, head, rel, scope, record)
+		// A line doc is read up to a size cap, and a deleted one keeps its
+		// record while a live session's lines are pending there.
+		lineDoc := inWorkspace && !store.IsBookkeeping(path)
+		content, exists, mine, ok, err := ownership.LineView(workspace, head, rel, scope,
+			workspacelease.LineViewOptions{Record: record, Claimed: claimed, LineDoc: lineDoc})
 		if err != nil || !ok || !mine || !exists || !inWorkspace || store.IsMemory(path) {
 			return content, exists, mine, ok, err
+		}
+		if lineDoc {
+			// A line doc's version must not end inside a code fence that the
+			// worktree file closes.
+			if current, _, err := workspacelease.ReadRegularFile(path, workspacelease.MaxLineFile); err == nil && openFence(content) && !openFence(current) {
+				return nil, false, false, false, fmt.Errorf("%s: this session's lines depend on another live session's uncommitted lines there, and without them a code fence is left open; name it in paths to commit it whole (and name the other work), or wait for that session to commit", rel)
+			}
+			return content, exists, mine, ok, nil
 		}
 		if !docs.ValidTaskContent(content) {
 			return nil, false, false, false, fmt.Errorf("%s: this session's lines depend on another live session's uncommitted lines there, and without them the task does not parse; name it in paths to commit it whole (and name the other work), or wait for that session to commit", rel)
 		}
 		return content, exists, mine, ok, nil
+	}
+}
+
+// openFence reports whether Markdown content ends inside a fenced code block
+// (CommonMark): a line indented at most three spaces opening with three or
+// more backticks (with no backtick in its info string) or tildes, not yet
+// closed by a line of the same character, at least as long a run and nothing
+// but whitespace after it, also indented at most three spaces. Block-quote
+// markers are stripped first, and a fence closes only at the quote depth it
+// opened at (a "> ~~~" line inside a top-level fence is content); fences in
+// list items indented further are not tracked.
+func openFence(content []byte) bool {
+	var char byte
+	length, depth := 0, 0 // the open fence's run (0 outside a fence) and quote depth
+	for _, line := range strings.Split(string(content), "\n") {
+		line, quotes := stripBlockQuotes(strings.TrimSuffix(line, "\r"))
+		if length > 0 && quotes != depth {
+			continue
+		}
+		indent := len(line) - len(strings.TrimLeft(line, " "))
+		if indent > 3 || indent < len(line) && line[indent] == '\t' {
+			continue
+		}
+		rest := line[indent:]
+		run := 0
+		for run < len(rest) && (rest[run] == '`' || rest[run] == '~') && rest[run] == rest[0] {
+			run++
+		}
+		if run < 3 {
+			continue
+		}
+		switch {
+		case length == 0:
+			if rest[0] == '`' && strings.Contains(rest[run:], "`") {
+				continue
+			}
+			char, length, depth = rest[0], run, quotes
+		case rest[0] == char && run >= length && strings.TrimSpace(rest[run:]) == "":
+			length = 0
+		}
+	}
+	return length > 0
+}
+
+// stripBlockQuotes removes leading block-quote markers (each up to three
+// spaces of indentation, '>' and an optional space) and counts them.
+func stripBlockQuotes(line string) (string, int) {
+	for depth := 0; ; depth++ {
+		rest := strings.TrimLeft(line, " ")
+		if len(line)-len(rest) > 3 || !strings.HasPrefix(rest, ">") {
+			return line, depth
+		}
+		line = strings.TrimPrefix(rest[1:], " ")
 	}
 }
 
@@ -1407,7 +1497,7 @@ func (d *Deps) implementerWorkspace(token *workspacelease.Token) *tools.Workspac
 		Root: d.Workspace, Env: append([]string(nil), d.Env...),
 		WriteRoots: tools.NormalizeRoots(d.WriteRoots), Jobs: d.Jobs, JobSupervisor: d.JobSupervisor,
 		OutputDir: d.OutputDir, Emitter: em, Ownership: d.Ownership,
-		MutationToken: token, DocsWriteLock: d.docsWriteLock(), SharedBookkeeping: d.sharedBookkeeping(),
+		MutationToken: token, DocsWriteLock: d.docsWriteLock(), SharedBookkeeping: d.sharedBookkeeping(), LineAttributed: d.lineAttributed(),
 		OnWrite: func(path string) string { return d.onBacklogEdit(em, path) },
 	}
 }

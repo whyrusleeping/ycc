@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func linesRepo(t *testing.T, files map[string]string) string {
@@ -77,7 +78,7 @@ func view(t *testing.T, s *Service, root, rel, scope string) (string, bool, bool
 	if err != nil {
 		t.Fatal(err)
 	}
-	content, _, mine, ok, err := s.LineView(root, strings.TrimSpace(string(out)), rel, scope, true)
+	content, _, mine, ok, err := s.LineView(root, strings.TrimSpace(string(out)), rel, scope, LineViewOptions{Record: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -276,11 +277,150 @@ func TestLineViewRefusesAStaleHead(t *testing.T) {
 	if _, mine, ok := view(t, s, root, rel, "s_b"); !mine || !ok {
 		t.Fatal("B lost its note after A's commit")
 	}
-	if _, _, _, _, err := s.LineView(root, stale, rel, "s_c", false); err == nil {
+	if _, _, _, _, err := s.LineView(root, stale, rel, "s_c", LineViewOptions{}); err == nil {
 		t.Fatal("a stale view was not refused")
 	}
 	if _, mine, ok := view(t, s, root, rel, "s_b"); !mine || !ok {
 		t.Fatal("a stale view erased B's attribution")
+	}
+}
+
+// A scope that claims a file whole (a shell write, recorded as unattributed
+// lines) takes the unattributed changes as its own, so a shell-only change
+// is in its view even while another live scope has line changes there. With
+// no live scope's line change recorded, the file stays undecided (ok false)
+// for the claim rules to settle.
+func TestClaimedLineViewTakesUnattributedChanges(t *testing.T) {
+	const rel = "spec.md"
+	const doc = "# Spec\n\n## A\n\nold a\n\n## B\n\nold b\n"
+	root := linesRepo(t, map[string]string{rel: doc})
+	out, _ := exec.Command("git", "-C", root, "rev-parse", "HEAD").Output()
+	head := strings.TrimSpace(string(out))
+	s := NewService()
+	a := s.NewScopedToken("s_a", "a")
+	edit(t, s, root, rel, a, replace("old a", "new a"))
+	// B's shell rewrites section B; nobody records it.
+	path := filepath.Join(root, rel)
+	data, _ := os.ReadFile(path)
+	writeFile(t, path, strings.Replace(string(data), "old b", "new b", 1))
+
+	if _, _, mine, ok, err := s.LineView(root, head, rel, "s_b", LineViewOptions{}); err != nil || !ok || mine {
+		t.Fatalf("unclaimed view: mine=%v ok=%v err=%v; want excluded", mine, ok, err)
+	}
+	got, _, mine, ok, err := s.LineView(root, head, rel, "s_b", LineViewOptions{Claimed: true})
+	if err != nil || !ok || !mine || got == nil || string(got) != strings.Replace(doc, "old b", "new b", 1) {
+		t.Fatalf("claimed view: mine=%v ok=%v err=%v:\n%s", mine, ok, err, got)
+	}
+	if got, mine, ok := view(t, s, root, rel, "s_a"); !ok || !mine || got != strings.NewReplacer("old a", "new a", "old b", "new b").Replace(doc) {
+		t.Fatalf("A view mine=%v ok=%v:\n%s", mine, ok, got)
+	}
+	s.SetLiveScopes(func(scope string) bool { return scope != "s_a" })
+	if _, _, _, ok, err := s.LineView(root, head, rel, "s_b", LineViewOptions{Claimed: true}); err != nil || ok {
+		t.Fatalf("claimed view with no live line change: ok=%v err=%v; want undecided", ok, err)
+	}
+}
+
+// LinesAccountFor tells a recorded write from an unrecorded (shell) one: the
+// record accounts for the file only while it holds the file's content and no
+// unattributed change was recorded after the mark, whether a later recorded
+// write or an inspection folded it in.
+func TestLinesAccountForRecordedContentOnly(t *testing.T) {
+	const rel = "docs/ops.md"
+	root := linesRepo(t, map[string]string{rel: "# Ops\n\nstep\n"})
+	out, _ := exec.Command("git", "-C", root, "rev-parse", "HEAD").Output()
+	head := strings.TrimSpace(string(out))
+	s := NewService()
+	a := s.NewScopedToken("s_a", "a")
+	path := filepath.Join(root, rel)
+	current := func() []byte {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	if s.LinesAccountFor(root, rel, current(), 0) {
+		t.Fatal("an unrecorded file is accounted for")
+	}
+	mark := s.LineMark(root)
+	edit(t, s, root, rel, a, appendLine("A step"))
+	if !s.LinesAccountFor(root, rel, current(), mark) {
+		t.Fatal("a recorded edit is not accounted for")
+	}
+	mark = s.LineMark(root)
+	writeFile(t, path, string(current())+"shell step\n")
+	if s.LinesAccountFor(root, rel, current(), mark) {
+		t.Fatal("an unrecorded shell write is accounted for")
+	}
+	// An inspection folds the shell's change in as unattributed lines; so
+	// does a later recorded write. Neither hides it from a mark before it.
+	if _, _, _, _, err := s.LineView(root, head, rel, "s_a", LineViewOptions{Record: true}); err != nil {
+		t.Fatal(err)
+	}
+	if s.LinesAccountFor(root, rel, current(), mark) {
+		t.Fatal("a shell write folded in by an inspection is accounted for")
+	}
+	edit(t, s, root, rel, a, appendLine("A second step"))
+	if s.LinesAccountFor(root, rel, current(), mark) {
+		t.Fatal("a shell write folded in by a recorded write is accounted for")
+	}
+	if !s.LinesAccountFor(root, rel, current(), s.LineMark(root)) {
+		t.Fatal("recorded content is not accounted for from a later mark")
+	}
+}
+
+// Hunk numbers keep growing when a record is dropped and started again, so a
+// mark taken before still sees the new record's unattributed changes.
+func TestLineMarkSurvivesARestartedRecord(t *testing.T) {
+	const rel = "docs/ops.md"
+	const doc = "# Ops\n\nstep\n"
+	root := linesRepo(t, map[string]string{rel: doc})
+	out, _ := exec.Command("git", "-C", root, "rev-parse", "HEAD").Output()
+	head := strings.TrimSpace(string(out))
+	s := NewService()
+	a := s.NewScopedToken("s_a", "a")
+	edit(t, s, root, rel, a, appendLine("A step"))
+	edit(t, s, root, rel, a, appendLine("A step 2"))
+	mark := s.LineMark(root)
+	// Reverted to HEAD: an inspection drops the record.
+	writeFile(t, filepath.Join(root, rel), doc)
+	if _, _, _, ok, _ := s.LineView(root, head, rel, "s_a", LineViewOptions{Record: true}); ok {
+		t.Fatal("a clean file still has a record")
+	}
+	writeFile(t, filepath.Join(root, rel), doc+"shell step\n")
+	edit(t, s, root, rel, a, appendLine("A again"))
+	data, _ := os.ReadFile(filepath.Join(root, rel))
+	if s.LinesAccountFor(root, rel, data, mark) {
+		t.Fatal("a restarted record reused hunk numbers below an earlier mark")
+	}
+}
+
+// A file an unrecorded write deleted (or moved) keeps its record while a live
+// scope's lines are pending there: the view leaves it undecided, and
+// ForeignLines still reports them to other scopes.
+func TestDeletedFileKeepsLiveScopesLines(t *testing.T) {
+	const rel = "docs/old.md"
+	root := linesRepo(t, map[string]string{rel: "# Old\n"})
+	out, _ := exec.Command("git", "-C", root, "rev-parse", "HEAD").Output()
+	head := strings.TrimSpace(string(out))
+	s := NewService()
+	edit(t, s, root, rel, s.NewScopedToken("s_a", "a"), appendLine("A line"))
+	if err := os.Remove(filepath.Join(root, rel)); err != nil {
+		t.Fatal(err)
+	}
+	for _, scope := range []string{"s_b", "s_a"} {
+		if _, _, _, ok, err := s.LineView(root, head, rel, scope, LineViewOptions{Record: true, Claimed: true, LineDoc: true}); err != nil || ok {
+			t.Fatalf("%s view of the deleted file: ok=%v err=%v; want undecided", scope, ok, err)
+		}
+	}
+	if !s.ForeignLines(root, rel, "s_b") || s.ForeignLines(root, rel, "s_a") {
+		t.Fatal("ForeignLines lost or misattributed A's lines")
+	}
+	// Once A has ended nothing is pending: the record goes.
+	s.SetLiveScopes(func(scope string) bool { return scope != "s_a" })
+	s.LineView(root, head, rel, "s_b", LineViewOptions{Record: true, Claimed: true, LineDoc: true})
+	if s.ForeignLines(root, rel, "s_b") {
+		t.Fatal("an ended scope's lines still count")
 	}
 }
 
@@ -348,5 +488,58 @@ func TestDiffLinesFindsMinimalHunks(t *testing.T) {
 	want := []lineHunk{{1, 2, 1, 2}, {4, 4, 4, 5}}
 	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
 		t.Fatalf("hunks = %v, want %v", got, want)
+	}
+}
+
+// A claimed shell replacement of another scope's line takes that scope's
+// change along, as an own replacement does: the line the other scope
+// replaced does not come back.
+func TestClaimedShellReplacementDoesNotResurrectTheReplacedLine(t *testing.T) {
+	const rel = "docs/ops.md"
+	root := linesRepo(t, map[string]string{rel: "# Ops\n\nold\n"})
+	out, _ := exec.Command("git", "-C", root, "rev-parse", "HEAD").Output()
+	head := strings.TrimSpace(string(out))
+	s := NewService()
+	edit(t, s, root, rel, s.NewScopedToken("s_a", "a"), replace("old", "draft"))
+	writeFile(t, filepath.Join(root, rel), "# Ops\n\nfinal\n") // B's shell
+	got, _, mine, ok, err := s.LineView(root, head, rel, "s_b", LineViewOptions{Claimed: true})
+	if err != nil || !ok || !mine || string(got) != "# Ops\n\nfinal\n" {
+		t.Fatalf("B's claimed view mine=%v ok=%v err=%v:\n%s", mine, ok, err, got)
+	}
+}
+
+// A file line attribution will not read (here a symlink to a FIFO) is left
+// undecided at once, and its record is kept: other scopes' lines there still
+// count.
+func TestLineViewDoesNotReadSpecialFiles(t *testing.T) {
+	const rel = "docs/ops.md"
+	root := linesRepo(t, map[string]string{rel: "# Ops\n"})
+	out, _ := exec.Command("git", "-C", root, "rev-parse", "HEAD").Output()
+	head := strings.TrimSpace(string(out))
+	s := NewService()
+	edit(t, s, root, rel, s.NewScopedToken("s_a", "a"), appendLine("A line"))
+	path := filepath.Join(root, rel)
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	fifo := filepath.Join(t.TempDir(), "fifo")
+	if out, err := exec.Command("mkfifo", fifo).CombinedOutput(); err != nil {
+		t.Fatalf("mkfifo: %v: %s", err, out)
+	}
+	if err := os.Symlink(fifo, path); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan bool, 1)
+	go func() {
+		_, _, _, ok, _ := s.LineView(root, head, rel, "s_b", LineViewOptions{LineDoc: true})
+		done <- ok
+	}()
+	select {
+	case ok := <-done:
+		if ok || !s.ForeignLines(root, rel, "s_b") {
+			t.Fatalf("view of a FIFO link: ok=%v, record kept=%v", ok, s.ForeignLines(root, rel, "s_b"))
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("LineView blocked on a FIFO")
 	}
 }

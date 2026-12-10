@@ -84,9 +84,15 @@ func (s *Store) SavePlan(name, content string) (string, error) {
 	if !strings.HasSuffix(content, "\n") {
 		content += "\n"
 	}
+	// Under the store lock, like the other docs writers, so the write and its
+	// line attribution (SetWriteObserver) are ordered with raw file-tool edits.
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	before, _ := os.ReadFile(path)
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		return "", err
 	}
+	s.observe(path, before, content)
 	return slug, nil
 }
 

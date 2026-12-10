@@ -49,6 +49,9 @@ type Service struct {
 	// canonical worktree -> repository-relative path -> record.
 	linesMu sync.Mutex
 	lines   map[string]map[string]*lineFile
+	// lineSeq: canonical worktree -> the highest hunk number any of its
+	// records has used, so hunk numbers only grow (LineMark).
+	lineSeq map[string]int
 	live    func(scope string) bool
 }
 

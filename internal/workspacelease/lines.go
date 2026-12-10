@@ -2,7 +2,10 @@ package workspacelease
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,12 +13,14 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 )
 
 // Line attribution for shared bookkeeping files (backlog task files and
-// memory.md). Every session writes these, often the same file at once, so
-// path claims are too coarse: a commit would carry another session's
-// unfinished task edits or notes. Instead each scoped write is recorded as a
+// memory.md) and other docs-layer Markdown (spec, docs, plans). Every session
+// writes these, often the same file at once, so path claims are too coarse: a
+// commit would carry another session's unfinished task edits, notes or prose.
+// Instead each scoped file-tool or docs-store write is recorded as a
 // line-level change against the file's committed content, and a session's
 // commit takes HEAD plus only its own (and unattributed) line changes.
 //
@@ -27,6 +32,48 @@ import (
 // scope's view, as do changes by scopes that are no longer live.
 
 const unattributedScope = "?"
+
+// MaxLineFile bounds the size of a line doc line attribution reads (a
+// variable so tests can lower it).
+var MaxLineFile int64 = 8 << 20
+
+// ErrNotRegular reports a file ReadRegularFile will not read.
+var ErrNotRegular = errors.New("not a regular file within the size limit")
+
+// ReadRegularFile reads path, and returns its mode, only when it is a regular
+// file (not a symlink) of at most limit bytes (no limit when limit <= 0). It
+// neither follows a link nor blocks on a FIFO, so callers may hold locks
+// across it. A missing file's error satisfies errors.Is(err, fs.ErrNotExist);
+// any other file it will not read gives ErrNotRegular.
+func ReadRegularFile(path string, limit int64) ([]byte, fs.FileMode, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, 0, err
+	}
+	if !info.Mode().IsRegular() || limit > 0 && info.Size() > limit {
+		return nil, 0, ErrNotRegular
+	}
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, 0, err
+		}
+		return nil, 0, ErrNotRegular
+	}
+	defer f.Close()
+	if info, err = f.Stat(); err != nil || !info.Mode().IsRegular() {
+		return nil, 0, ErrNotRegular
+	}
+	var r io.Reader = f
+	if limit > 0 {
+		r = io.LimitReader(f, limit+1)
+	}
+	content, err := io.ReadAll(r)
+	if err != nil || limit > 0 && int64(len(content)) > limit {
+		return nil, 0, ErrNotRegular
+	}
+	return content, info.Mode(), nil
+}
 
 type lineItem struct {
 	ID   int    `json:"id"`
@@ -71,6 +118,7 @@ const linesRecordVersion = 1
 type linesRecord struct {
 	Version int                  `json:"version"`
 	Files   map[string]*lineFile `json:"files"`
+	Seq     int                  `json:"seq,omitempty"` // see Service.lineSeq
 }
 
 // SetLiveScopes installs the test for whether a scope (session) is still
@@ -98,7 +146,7 @@ func (s *Service) Live(scope string) bool {
 	return fn == nil || fn(scope)
 }
 
-// RecordLines attributes a write of the bookkeeping file at path, from before
+// RecordLines attributes a write of the line-attributed file at path, from before
 // to after, to token's scope. Any difference between the recorded content and
 // before (a write nobody recorded) is attributed as unattributed first. The
 // caller holds the lock that serializes writes of path (the docs store lock).
@@ -119,9 +167,11 @@ func (s *Service) RecordLines(path, fallback string, token *Token, before, after
 	if f == nil {
 		f = newLineFile(head.blob, head.text(string(before)))
 	}
-	f.foldHead(head, s.live)
-	f.apply(unattributedScope, string(before))
-	f.apply(token.scope, string(after))
+	s.numberLocked(key, f, func() {
+		f.foldHead(head, s.live)
+		f.apply(unattributedScope, string(before))
+		f.apply(token.scope, string(after))
+	})
 	if head.same(f.liveText()) {
 		delete(files, rel)
 	} else {
@@ -130,21 +180,37 @@ func (s *Service) RecordLines(path, fallback string, token *Token, before, after
 	s.saveLinesLocked(key)
 }
 
-// LineView returns scope's version of the bookkeeping file rel (repository
-// relative) in the worktree containing root: the content at commit head with
-// only scope's and unattributed line changes applied, and whether that version
-// exists as a file. A scope that deleted or replaced another scope's inserted
-// lines takes that change along, as does an edit of a file another scope
-// created, so the version stays well-formed. mine reports whether scope
-// changed the file. ok is false when no live scope's change is recorded for
-// it (none at all, or only ended sessions' lines), so scope did not change
-// it; a committing caller leaves such a file out unless it is named (see
-// git.Changeset.Untouched). head must still be the
+// LineViewOptions qualifies a LineView.
+type LineViewOptions struct {
+	// Record keeps the version for reconciling a commit of it (inspections
+	// that may be committed set it; read-only ones do not).
+	Record bool
+	// Claimed: scope claims the file whole (from a shell write), so
+	// unattributed changes count as its own.
+	Claimed bool
+	// LineDoc marks a line doc (not bookkeeping): it is read only up to
+	// MaxLineFile, and an unrecorded write that deleted it keeps its record
+	// while a live scope's line changes are pending there (a bookkeeping
+	// file's record is dropped).
+	LineDoc bool
+}
+
+// LineView returns scope's version of the line-attributed file rel
+// (repository relative) in the worktree containing root: the content at
+// commit head with only scope's and unattributed line changes applied, and
+// whether that version exists as a file. A scope that deleted or replaced
+// another scope's inserted lines takes that change along, as does an edit of a
+// file another scope created, so the version stays well-formed. mine reports
+// whether scope changed the file; opt.Claimed makes unattributed changes count
+// as scope's own too. ok is
+// false when no live scope's change is recorded for it (none at all, or only
+// ended sessions' and unattributed lines), so it is left to the caller's other
+// rules: a committing caller leaves such a bookkeeping file out unless it is
+// named (see git.Changeset.Untouched). head must still be the
 // worktree's HEAD: a view of an older commit would re-anchor the record
-// backwards, so it is refused. record keeps the version for reconciling a
-// commit of it (inspections that may be committed set it; read-only ones
-// do not).
-func (s *Service) LineView(root, head, rel, scope string, record bool) (content []byte, exists, mine, ok bool, err error) {
+// backwards, so it is refused. A file it will not read (not a regular file,
+// or a line doc over MaxLineFile) keeps its record and is left undecided.
+func (s *Service) LineView(root, head, rel, scope string, opt LineViewOptions) (content []byte, exists, mine, ok bool, err error) {
 	if s == nil || scope == "" {
 		return nil, false, false, false, nil
 	}
@@ -165,20 +231,34 @@ func (s *Service) LineView(root, head, rel, scope string, record bool) (content 
 	}
 	before := f.snapshot()
 	state := newHeadState(key, head, rel)
-	f.foldHead(state, s.live)
-	current, err := os.ReadFile(filepath.Join(key, filepath.FromSlash(rel)))
+	s.numberLocked(key, f, func() { f.foldHead(state, s.live) })
+	limit := int64(0)
+	if opt.LineDoc {
+		limit = MaxLineFile
+	}
+	current, _, err := ReadRegularFile(filepath.Join(key, filepath.FromSlash(rel)), limit)
+	if errors.Is(err, ErrNotRegular) || opt.LineDoc && errors.Is(err, fs.ErrNotExist) && state.blob != "" && f.liveLines(s.live) {
+		// Unreadable here, or a line doc deleted (or moved) by an unrecorded
+		// write while a live scope's lines are pending: keep the record, so
+		// the file is left to the claim rules and a commit taking it whole
+		// sees the lines (ForeignLines).
+		if f.snapshot() != before {
+			s.saveLinesLocked(key)
+		}
+		return nil, false, false, false, nil
+	}
 	if err != nil || state.same(string(current)) {
 		// Deleted, or every change was undone or committed: nothing to attribute.
 		delete(files, rel)
 		s.saveLinesLocked(key)
 		return nil, false, false, false, nil
 	}
-	f.apply(unattributedScope, string(current))
+	s.numberLocked(key, f, func() { f.apply(unattributedScope, string(current)) })
 	if f.snapshot() != before {
 		s.saveLinesLocked(key)
 	}
-	include, dropped, mine, others := f.visibility(scope, s.live)
-	if !mine && !others {
+	include, dropped, mine, others := f.visibility(scope, opt.Claimed, s.live)
+	if !others && !f.changedBy(scope) {
 		return nil, false, false, false, nil
 	}
 	if !mine {
@@ -187,12 +267,126 @@ func (s *Service) LineView(root, head, rel, scope string, record bool) (content 
 	if f.Broken {
 		return nil, false, false, false, fmt.Errorf("%s: line attribution failed for a change there; name it in paths to commit it whole, or wait until it is committed", rel)
 	}
-	if record {
+	if opt.Record {
 		f.saveView(scope, include, dropped)
 		s.saveLinesLocked(key)
 	}
 	text := f.text(include)
 	return []byte(text), state.blob != "" || text != "", mine, true, nil
+}
+
+// LineMark returns the worktree's current hunk mark: every line change
+// recorded afterwards in any of its files is numbered above it.
+func (s *Service) LineMark(root string) int {
+	if s == nil {
+		return 0
+	}
+	key, err := Canonical(root)
+	if err != nil {
+		return 0
+	}
+	s.linesMu.Lock()
+	defer s.linesMu.Unlock()
+	s.linesLocked(key)
+	return s.lineSeq[key]
+}
+
+// LinesAccountFor reports whether the line record of rel (repository
+// relative) in the worktree containing root accounts for content: it is the
+// record's content, and no unattributed change was recorded there after mark
+// since (LineMark). Such a file changed only by recorded writes since then,
+// so a shell that saw it change did not write it. An unattributed change
+// recorded since (an unrecorded write that an inspection or a later recorded
+// write folded in) may be the shell's, so it does not count. The caller holds
+// the lock that serializes writes of the file.
+func (s *Service) LinesAccountFor(root, rel string, content []byte, since int) bool {
+	if s == nil {
+		return false
+	}
+	key, err := Canonical(root)
+	if err != nil {
+		return false
+	}
+	s.linesMu.Lock()
+	defer s.linesMu.Unlock()
+	f := s.linesLocked(key)[rel]
+	if f == nil || f.Broken || f.liveText() != string(content) {
+		return false
+	}
+	if f.Created > since && f.CreatedBy == unattributedScope {
+		return false
+	}
+	for _, it := range f.Items {
+		if it.By == unattributedScope && it.Ins > since || it.Del == unattributedScope && it.DelH > since {
+			return false
+		}
+	}
+	return true
+}
+
+// ForeignLines reports whether the line record of rel in the worktree
+// containing root holds pending line changes of a live scope other than
+// scope, which a commit taking the file whole would carry.
+func (s *Service) ForeignLines(root, rel, scope string) bool {
+	if s == nil {
+		return false
+	}
+	key, err := Canonical(root)
+	if err != nil {
+		return false
+	}
+	s.linesMu.Lock()
+	defer s.linesMu.Unlock()
+	f := s.linesLocked(key)[rel]
+	if f == nil {
+		return false
+	}
+	before := f.snapshot()
+	s.numberLocked(key, f, func() { f.foldHead(newHeadState(key, "HEAD", rel), s.live) })
+	if f.snapshot() != before {
+		s.saveLinesLocked(key)
+	}
+	return f.liveLines(func(by string) bool { return by != scope && (s.live == nil || s.live(by)) })
+}
+
+// liveLines reports whether f holds a change by a scope that is live (per
+// isLive; nil means every scope), not counting unattributed ones.
+func (f *lineFile) liveLines(isLive func(string) bool) bool {
+	for _, it := range f.Items {
+		for _, by := range []string{it.By, it.Del} {
+			if by != "" && by != unattributedScope && (isLive == nil || isLive(by)) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// numberLocked runs change, which may number new hunks in f, with f's hunk
+// numbers continuing above every number the worktree's records have used, so
+// a record that was re-anchored, or dropped and started again, never reuses
+// one (LineMark).
+func (s *Service) numberLocked(key string, f *lineFile, change func()) {
+	if s.lineSeq == nil {
+		s.lineSeq = make(map[string]int)
+	}
+	if n := s.lineSeq[key]; f.Next < n {
+		f.Next = n
+	}
+	change()
+	if f.Next > s.lineSeq[key] {
+		s.lineSeq[key] = f.Next
+	}
+}
+
+// changedBy reports whether scope recorded a change still in f.
+func (f *lineFile) changedBy(scope string) bool {
+	for _, it := range f.Items {
+		if it.By == scope || it.Del == scope {
+			return true
+		}
+	}
+	return false
 }
 
 func (f *lineFile) saveView(scope string, include, dropped []bool) {
@@ -309,18 +503,24 @@ func (f *lineFile) apply(scope, text string) {
 // mask selects the items in scope's version. Scopes that are not live (per
 // isLive) are treated as unattributed.
 func (f *lineFile) mask(scope string, isLive func(string) bool) (include []bool, mine, others bool) {
-	include, _, mine, others = f.visibility(scope, isLive)
+	include, _, mine, others = f.visibility(scope, false, isLive)
 	return include, mine, others
 }
 
 // visibility is mask plus, per item, whether scope's version takes its
-// deletion (dropped: inserted and deleted within that version).
-func (f *lineFile) visibility(scope string, isLive func(string) bool) (include, dropped []bool, mine, others bool) {
+// deletion (dropped: inserted and deleted within that version). With claimed
+// (scope claims the file whole, from a shell write, whose changes are
+// recorded as unattributed), unattributed changes count as scope's own.
+func (f *lineFile) visibility(scope string, claimed bool, isLive func(string) bool) (include, dropped []bool, mine, others bool) {
 	foreign := func(by string) bool {
 		return by != "" && by != scope && by != unattributedScope && (isLive == nil || isLive(by))
 	}
+	// own: scope's changes, and with claimed the unattributed ones.
+	own := func(by string) bool {
+		return by == scope || claimed && by != "" && !foreign(by)
+	}
 	for _, it := range f.Items {
-		if it.By == scope || it.Del == scope {
+		if own(it.By) || own(it.Del) {
 			mine = true
 		}
 		if foreign(it.By) || foreign(it.Del) {
@@ -340,7 +540,7 @@ func (f *lineFile) visibility(scope string, isLive func(string) bool) (include, 
 			if !foreign(it.By) || adopted[it.Ins] {
 				continue
 			}
-			if it.Del == scope || (it.Del != "" && adopted[it.DelH]) {
+			if own(it.Del) || (it.Del != "" && adopted[it.DelH]) {
 				adopted[it.Ins], changed = true, true
 			}
 		}
@@ -356,7 +556,7 @@ func (f *lineFile) visibility(scope string, isLive func(string) bool) (include, 
 	}
 	parent, replaced := map[int]bool{}, map[hunkKey]bool{}
 	for i, it := range f.Items {
-		if it.By != scope || it.Del == scope || !childLine(it.Text) {
+		if !own(it.By) || own(it.Del) || !childLine(it.Text) {
 			continue
 		}
 		for j := i - 1; j >= 0; j-- {
@@ -446,7 +646,7 @@ func (f *lineFile) foldHead(head *headState, isLive func(string) bool) {
 	}
 	for _, scope := range names {
 		for _, isLive := range []func(string) bool{isLive, nil} {
-			include, dropped, _, _ := f.visibility(scope, isLive)
+			include, dropped, _, _ := f.visibility(scope, false, isLive)
 			candidates = append(candidates, candidate{include, dropped})
 		}
 	}
@@ -477,8 +677,9 @@ func (f *lineFile) foldHead(head *headState, isLive func(string) bool) {
 		f.Views = nil
 		return
 	}
-	live := f.liveText()
+	live, next := f.liveText(), f.Next
 	*f = *newLineFile(head.blob, head.text(live))
+	f.Next = next // hunk numbers keep growing (LineMark)
 	f.apply(unattributedScope, live)
 }
 
@@ -728,6 +929,9 @@ func (s *Service) linesLocked(key string) map[string]*lineFile {
 	}
 	files = make(map[string]*lineFile)
 	s.lines[key] = files
+	if s.lineSeq == nil {
+		s.lineSeq = make(map[string]int)
+	}
 	s.mu.Lock()
 	persist := s.persist
 	s.mu.Unlock()
@@ -746,11 +950,14 @@ func (s *Service) linesLocked(key string) map[string]*lineFile {
 	if json.Unmarshal(data, &record) != nil || record.Version != linesRecordVersion {
 		return files
 	}
+	seq := record.Seq
 	for rel, f := range record.Files {
 		if f != nil {
 			files[rel] = f
+			seq = max(seq, f.Next)
 		}
 	}
+	s.lineSeq[key] = max(s.lineSeq[key], seq)
 	return files
 }
 
@@ -767,7 +974,7 @@ func (s *Service) saveLinesLocked(key string) {
 	if path == "" {
 		return
 	}
-	data, err := json.Marshal(linesRecord{Version: linesRecordVersion, Files: s.lines[key]})
+	data, err := json.Marshal(linesRecord{Version: linesRecordVersion, Files: s.lines[key], Seq: s.lineSeq[key]})
 	if err != nil {
 		return
 	}

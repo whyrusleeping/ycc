@@ -585,7 +585,7 @@ func TestReadOnlyInspectionsKeepThePublishedVersion(t *testing.T) {
 		if _, err := a.AppendWorkLog(task.ID, "A later note "+strconv.Itoa(i)); err != nil {
 			t.Fatal(err)
 		}
-		if _, _, _, _, err := lines(head, rel, false); err != nil {
+		if _, _, _, _, err := lines(head, rel, false, false); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -55,3 +55,36 @@ func TestIsDocsLayer(t *testing.T) {
 	}
 	s.mu.Unlock()
 }
+
+// Docs-layer Markdown other than bookkeeping is attributed by line; bookkeeping
+// stays backlog task files and memory.md.
+func TestIsLineDoc(t *testing.T) {
+	ws := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(ws, ".ycc"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cfg := "spec_path = \"design/SPEC.txt\"\ndoc_globs = [\"adr/**\"]\n"
+	if err := os.WriteFile(filepath.Join(ws, ".ycc", "config.toml"), []byte(cfg), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := NewStore(ws)
+	for rel, want := range map[string][3]bool{ // line doc, bookkeeping, line attributed
+		"backlog/0001-x.md":    {false, true, true},
+		"memory.md":            {false, true, true},
+		"spec.md":              {true, false, true},
+		"docs/operations.md":   {true, false, true},
+		"plans/runbook.md":     {true, false, true},
+		"adr/0001.md":          {true, false, true},
+		"README.markdown":      {true, false, true},
+		"design/SPEC.txt":      {false, false, false},
+		"adr/0001.txt":         {false, false, false},
+		"main.go":              {false, false, false},
+		".git/info/notes.md":   {false, false, false},
+		"../outside/README.md": {false, false, false},
+	} {
+		path := filepath.Join(ws, rel)
+		if got := [3]bool{s.IsLineDoc(path), s.IsBookkeeping(path), s.IsLineAttributed(path)}; got != want {
+			t.Errorf("%s: (line doc, bookkeeping, line attributed) = %v, want %v", rel, got, want)
+		}
+	}
+}

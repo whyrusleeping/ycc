@@ -40,20 +40,27 @@ type Attribution struct {
 	// adopted like the session's own edit. With Lines, one it leaves
 	// undecided is left out (Changeset.Untouched) unless adopted.
 	Bookkeeping func(path string) bool
+	// LineDocs, when set, reports other line-attributed paths (docs-layer
+	// Markdown such as the spec, docs and plans). Lines decides them like
+	// bookkeeping, but one it leaves undecided keeps the claim rules above
+	// (a shell write of one is claimed whole).
+	LineDocs func(path string) bool
 	// Lines, when set, gives this scope's line-attributed version of a
-	// bookkeeping path at commit head: HEAD plus only this scope's and
-	// unattributed line changes (see workspacelease.Service.LineView). With
-	// ok, the path is decided by it instead of the rules above: left out
+	// bookkeeping or LineDocs path at commit head: HEAD plus only this scope's
+	// and unattributed line changes (see workspacelease.Service.LineView).
+	// With ok, the path is decided by it instead of the rules above: left out
 	// unless mine, and otherwise included with that content, which leaves other
 	// scopes' lines in the worktree (Partial). exists=false means that version
 	// has no file. An error (HEAD moved during inspection) fails it. record
 	// is set for inspections that may be committed (not read-only ones).
-	Lines func(head, path string, record bool) (content []byte, exists, mine, ok bool, err error)
+	// claimed (Mine holds the path) makes unattributed line changes count as
+	// this scope's.
+	Lines func(head, path string, record, claimed bool) (content []byte, exists, mine, ok bool, err error)
 	// Whole lists files, absolute or relative to Repo.Dir, that are adopted
 	// whole even when Lines covers them (a commit's explicitly named paths).
 	Whole []string
 	// BookkeepingOnly limits the changeset to bookkeeping paths Lines reports
-	// as this scope's.
+	// as this scope's (LineDocs paths are left out).
 	BookkeepingOnly bool
 }
 

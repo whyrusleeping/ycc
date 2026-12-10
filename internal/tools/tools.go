@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -369,6 +370,12 @@ type Workspace struct {
 	// whose writes are attributed by line rather than claimed for this scope
 	// (see docs.Store.IsBookkeeping and workspacelease.Service.RecordLines).
 	SharedBookkeeping func(path string) bool
+	// LineAttributed, when set, reports paths whose file-tool writes are
+	// attributed by line rather than claimed: SharedBookkeeping's paths plus
+	// other docs-layer Markdown (see docs.Store.IsLineAttributed). Shell
+	// writes of the latter are still claimed whole, unless their line record
+	// already accounts for the change (see linesAccountFor).
+	LineAttributed func(path string) bool
 	// WriteWait bounds how long a Write/Edit waits for an operation-scoped
 	// worktree section held by another scope (zero means fileWriteWait).
 	WriteWait time.Duration
@@ -442,25 +449,65 @@ const fileWriteWait = 2 * time.Minute
 // commit, or merge. After the write has landed, and before release, the caller
 // invokes claim so the session's changeset attributes the path correctly when
 // other sessions share the tree; a failed write must not claim (it would make
-// another session's file look like this one's work). Shared bookkeeping
-// (backlog, memory) is never claimed; claim records its line changes instead.
-// claim returns any overlap notice for the tool result. release is idempotent.
+// another session's file look like this one's work). Line-attributed paths
+// (backlog, memory, other docs-layer Markdown) are never claimed; claim
+// records their line changes instead. claim returns any overlap notice for
+// the tool result. release is idempotent.
 func (w *Workspace) acquireFileWrite(ctx context.Context, path string) (release func(), claim func() string, err error) {
 	noop := func() {}
 	fallback := w.ownershipFallback(path)
 	claim = func() string { return "" }
-	if w.Ownership != nil && (w.SharedBookkeeping == nil || !w.SharedBookkeeping(path)) {
+	lineAttributed := w.lineAttributed(path)
+	if w.Ownership != nil && !lineAttributed {
 		claim = func() string { return w.Ownership.RecordWrite(path, fallback, w.MutationToken) }
 	}
 	if w.DocsWriteLock != nil {
 		if unlock, ok := w.DocsWriteLock(path); ok {
-			if w.Ownership != nil && w.SharedBookkeeping != nil && w.SharedBookkeeping(path) {
-				// Shared bookkeeping is attributed line by line instead of
-				// claimed; the docs lock orders this write with the others.
-				before, _ := os.ReadFile(path)
+			if w.Ownership != nil && lineAttributed {
+				// Line-attributed paths are attributed line by line instead
+				// of claimed; the docs lock orders this write with the others.
+				// Reads neither follow a link nor block on a FIFO. A line doc
+				// line attribution will not read (not a regular file, or
+				// over the size cap) is claimed like any other write;
+				// bookkeeping has no size cap and is never claimed.
+				// Bookkeeping written through a link (backlog/current to a
+				// task file) is read and recorded at the link's target, and
+				// a target that is not a regular file is refused before the
+				// write.
+				bookkeeping := w.SharedBookkeeping != nil && w.SharedBookkeeping(path)
+				limit, target := workspacelease.MaxLineFile, path
+				if bookkeeping {
+					limit = 0
+					resolved, err := filepath.EvalSymlinks(path)
+					switch {
+					case err == nil:
+						target = resolved
+					case !errors.Is(err, fs.ErrNotExist):
+						unlock()
+						return nil, nil, err
+					}
+				}
+				before, _, beforeErr := workspacelease.ReadRegularFile(target, limit)
+				if bookkeeping && beforeErr != nil && !errors.Is(beforeErr, fs.ErrNotExist) {
+					unlock()
+					return nil, nil, fmt.Errorf("%s is not a regular file", path)
+				}
 				claim = func() string {
-					if after, err := os.ReadFile(path); err == nil {
-						w.Ownership.RecordLines(path, fallback, w.MutationToken, before, after)
+					after, _, err := workspacelease.ReadRegularFile(target, limit)
+					if errors.Is(err, fs.ErrNotExist) {
+						return ""
+					}
+					if err != nil || beforeErr != nil && !errors.Is(beforeErr, fs.ErrNotExist) {
+						if bookkeeping {
+							return ""
+						}
+						return w.Ownership.RecordWrite(path, fallback, w.MutationToken)
+					}
+					w.Ownership.RecordLines(target, fallback, w.MutationToken, before, after)
+					// A new empty doc has no lines to record, so it is
+					// claimed instead.
+					if len(after) == 0 && errors.Is(beforeErr, fs.ErrNotExist) && !bookkeeping {
+						return w.Ownership.RecordWrite(path, fallback, w.MutationToken)
 					}
 					return ""
 				}
@@ -483,6 +530,15 @@ func (w *Workspace) acquireFileWrite(ctx context.Context, path string) (release 
 		return nil, nil, err
 	}
 	return lease.Release, claim, nil
+}
+
+// lineAttributed reports whether file-tool writes of path are attributed by
+// line (LineAttributed, or SharedBookkeeping when that is unset).
+func (w *Workspace) lineAttributed(path string) bool {
+	if w.LineAttributed != nil {
+		return w.LineAttributed(path)
+	}
+	return w.SharedBookkeeping != nil && w.SharedBookkeeping(path)
 }
 
 func (w *Workspace) ownershipFallback(path string) string {

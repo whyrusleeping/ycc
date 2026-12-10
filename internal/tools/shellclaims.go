@@ -49,7 +49,10 @@ type shellSnapshot struct {
 	entries map[string]fileStamp
 	dirty   bool   // entries hold the dirty set (false when git status failed or it is oversized)
 	gen     uint64 // claim generation when the snapshot was taken
-	heads   []treeHead
+	// lineMark is the worktree's line-record hunk mark when the command
+	// started (workspacelease.Service.LineMark).
+	lineMark int
+	heads    []treeHead
 }
 
 // snapshotShell captures, before command runs, the worktree's dirty set and
@@ -67,6 +70,9 @@ func (w *Workspace) snapshotShell(command string, background bool) *shellSnapsho
 	snap, gitDir := w.snapshotDirty(func(snap *shellSnapshot) {
 		if key, err := workspacelease.Canonical(snap.top); err == nil {
 			snap.key = key
+			if w.LineAttributed != nil {
+				snap.lineMark = w.Ownership.LineMark(key)
+			}
 			snap.run = w.Ownership.BeginShell(key, w.MutationToken, background)
 		}
 	})
@@ -81,22 +87,61 @@ func (w *Workspace) snapshotShell(command string, background bool) *shellSnapsho
 }
 
 // startEntries is snap's dirty set without shared bookkeeping paths (never
-// claimed, so they say nothing about a shell's writes), or nil when the dirty
-// set is unknown.
+// claimed, so they say nothing about a shell's writes) and line docs whose
+// line record accounts for their content (linesAccountFor), or nil when the
+// dirty set is unknown.
 func (w *Workspace) startEntries(snap *shellSnapshot) map[string]fileStamp {
 	if !snap.dirty {
 		return nil
 	}
-	if w.SharedBookkeeping == nil {
+	if w.SharedBookkeeping == nil && w.LineAttributed == nil {
 		return snap.entries
 	}
 	entries := make(map[string]fileStamp, len(snap.entries))
 	for rel, stamp := range snap.entries {
-		if !w.SharedBookkeeping(filepath.Join(snap.top, filepath.FromSlash(rel))) {
+		// Any unattributed change in the record counts against it here.
+		if !w.recordedByLine(snap.top, rel, 0) {
 			entries[rel] = stamp
 		}
 	}
 	return entries
+}
+
+// recordedByLine reports a dirty path a shell snapshot leaves out: shared
+// bookkeeping, or a line doc whose line record accounts for its content with
+// no unattributed change recorded after mark since.
+func (w *Workspace) recordedByLine(top, rel string, since int) bool {
+	path := filepath.Join(top, filepath.FromSlash(rel))
+	if w.SharedBookkeeping != nil && w.SharedBookkeeping(path) {
+		return true
+	}
+	return w.linesAccountFor(path, top, rel, since)
+}
+
+// linesAccountFor reports a line-attributed path (a line doc, since shells
+// skip bookkeeping) whose current content its line record accounts for, with
+// no unattributed change recorded after mark since: every change to it since
+// then was a file-tool or docs-store write, which claims nothing, so a shell
+// that saw it change did not write it. A shell write folded into the record
+// as unattributed lines (by an inspection, or a recorded write following it)
+// is not accounted for, so the shell claims the file. Only a regular,
+// non-executable file up to workspacelease.MaxLineFile is read (a symlink could name a
+// FIFO, and a mode change is not a recorded write); the check holds the docs
+// store lock, so a write is never seen apart from its record.
+func (w *Workspace) linesAccountFor(path, top, rel string, since int) bool {
+	if w.Ownership == nil || w.LineAttributed == nil || !w.LineAttributed(path) {
+		return false
+	}
+	if w.DocsWriteLock != nil {
+		if unlock, ok := w.DocsWriteLock(path); ok {
+			defer unlock()
+		}
+	}
+	content, mode, err := workspacelease.ReadRegularFile(path, workspacelease.MaxLineFile)
+	if err != nil || mode&0o111 != 0 {
+		return false
+	}
+	return w.Ownership.LinesAccountFor(top, rel, content, since)
 }
 
 // snapshotDirty captures the worktree's dirty set and returns its git
@@ -217,10 +262,16 @@ func (w *Workspace) claimDirtyChanges(before, after *shellSnapshot, key, scope s
 	var changed, overlapped, unattributed []string
 	var overlaps []workspacelease.Overlap
 	for rel, stamp := range after.entries {
-		if prior, ok := before.entries[rel]; ok && prior == stamp {
+		prior, known := before.entries[rel]
+		if known && prior == stamp {
 			continue
 		}
-		if w.SharedBookkeeping != nil && w.SharedBookkeeping(filepath.Join(after.top, filepath.FromSlash(rel))) {
+		path := filepath.Join(after.top, filepath.FromSlash(rel))
+		if w.SharedBookkeeping != nil && w.SharedBookkeeping(path) {
+			continue
+		}
+		// A mode change during the command is not explained by line records.
+		if (!known || prior.Mode == stamp.Mode) && w.linesAccountFor(path, after.top, rel, before.lineMark) {
 			continue
 		}
 		foreign, renewed, mine := false, false, false

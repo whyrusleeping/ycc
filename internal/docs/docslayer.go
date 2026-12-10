@@ -130,6 +130,25 @@ func (s *Store) IsBookkeeping(absPath string) bool {
 	return within(absPath, s.dir) || s.IsMemory(absPath)
 }
 
+// IsLineDoc reports whether absPath is docs-layer Markdown other than
+// bookkeeping: the spec, docs set, plans and other prose. Like bookkeeping,
+// file-tool and docs-store writes of these are attributed by line rather than
+// claimed, but a shell write of one is still claimed whole.
+func (s *Store) IsLineDoc(absPath string) bool {
+	switch strings.ToLower(filepath.Ext(absPath)) {
+	case ".md", ".markdown":
+	default:
+		return false
+	}
+	return s.IsDocsLayer(absPath) && !s.IsBookkeeping(absPath)
+}
+
+// IsLineAttributed reports paths whose file-tool and docs-store writes are
+// attributed by line: bookkeeping and line docs.
+func (s *Store) IsLineAttributed(absPath string) bool {
+	return s.IsBookkeeping(absPath) || s.IsLineDoc(absPath)
+}
+
 // TaskIDForPath returns the id of the backlog task stored at absPath, or ""
 // when absPath is not a readable task file directly in the backlog directory.
 func (s *Store) TaskIDForPath(absPath string) string {

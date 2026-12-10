@@ -1,6 +1,7 @@
 package docs
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -114,5 +115,26 @@ func TestPlanLibraryRoundTrip(t *testing.T) {
 
 	if _, err := s.ReadPlan("nonexistent"); err == nil {
 		t.Fatal("expected error reading missing plan")
+	}
+}
+
+// SavePlan reports its write to the write observer, so a session attributes
+// the plan's lines like other docs-store writes.
+func TestSavePlanIsObserved(t *testing.T) {
+	s := NewStore(t.TempDir())
+	type write struct{ path, before, after string }
+	var writes []write
+	s.SetWriteObserver(func(path string, before, after []byte) {
+		writes = append(writes, write{path, string(before), string(after)})
+	})
+	for _, content := range []string{"# Plan\n", "# Plan\n\n1. step\n"} {
+		if _, err := s.SavePlan("plan", content); err != nil {
+			t.Fatal(err)
+		}
+	}
+	path := filepath.Join(s.PlansDir(), "plan.md")
+	want := []write{{path, "", "# Plan\n"}, {path, "# Plan\n", "# Plan\n\n1. step\n"}}
+	if len(writes) != len(want) || writes[0] != want[0] || writes[1] != want[1] {
+		t.Fatalf("observed writes = %+v, want %+v", writes, want)
 	}
 }
