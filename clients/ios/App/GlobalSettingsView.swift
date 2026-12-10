@@ -62,6 +62,7 @@ struct GlobalSettingsView: View {
             thinkingSection
             reviewTiersSection
             quickRepliesSection
+            notificationsSection
             modelsSection
             coordinationSection
         }
@@ -255,6 +256,19 @@ struct GlobalSettingsView: View {
             }
         } footer: {
             Text("Canned messages for the session swipe-in menu, for every session or one project’s.")
+        }
+    }
+
+    private var notificationsSection: some View {
+        Section {
+            NavigationLink {
+                PushDevicesView(client: client)
+                    .trackedView("push_devices")
+            } label: {
+                Label("Notifications", systemImage: "bell.badge")
+            }
+        } footer: {
+            Text("Pushes from this daemon to this iPhone, and the devices registered for them.")
         }
     }
 

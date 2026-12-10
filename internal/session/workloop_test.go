@@ -287,7 +287,7 @@ func loopTestManager(t *testing.T, runSession func(wl *workLoop) func(context.Co
 		Roles:  config.Roles{Coordinator: "c", Implementer: "c", Reviewers: []string{"c"}},
 	})
 	m := NewManager(reg, "")
-	m.SetNotifier(notify.New(config.Notify{URL: sink.URL}))
+	m.SetNotifier(notify.New(config.Notify{URL: sink.URL}, nil))
 	m.newRunSession = runSession
 
 	ws := t.TempDir()

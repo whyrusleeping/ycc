@@ -22,7 +22,9 @@ final class DeepLinkTests: XCTestCase {
     }
 
     func testProjectLink() {
-        XCTAssertEqual(parse("ycc://project/myrepo"), .project(name: "myrepo"))
+        XCTAssertEqual(parse("ycc://project/myrepo"), .project(name: "myrepo", server: nil))
+        XCTAssertEqual(parse("ycc://project/myrepo?server=home%20box"), .project(name: "myrepo", server: "home box"))
+        XCTAssertEqual(parse("ycc://project/myrepo?server=home%20box")?.server, "home box")
     }
 
     func testSchemeIsCaseInsensitive() {

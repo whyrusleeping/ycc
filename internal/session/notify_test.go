@@ -57,7 +57,7 @@ func newTestManager(url string) (*Manager, *notify.Notifier) {
 		Roles:  config.Roles{Coordinator: "c", Implementer: "c", Reviewers: []string{"c"}},
 	})
 	m := NewManager(reg, "")
-	n := notify.New(config.Notify{URL: url})
+	n := notify.New(config.Notify{URL: url}, nil)
 	m.SetNotifier(n)
 	return m, n
 }

@@ -367,7 +367,7 @@ func TestWatchCompletionPausesScheduleAndNotifiesOnce(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newWatchHarness(t)
 			sink := newNotifySink(t)
-			n := notify.New(config.Notify{URL: sink.URL})
+			n := notify.New(config.Notify{URL: sink.URL}, nil)
 			h.m.SetNotifier(n)
 			h.create(WatchDefinition{})
 			h.m.tickWatches()

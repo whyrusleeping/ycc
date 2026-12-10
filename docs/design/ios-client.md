@@ -444,10 +444,16 @@ shows the daemon's shared unread state rather than baselining its first list as 
 
 ### Notifications
 
-Push notifications are daemon-side ntfy-compatible webhooks with a `ycc://` click-through URL.
-This avoids APNs infrastructure and works even when no app process is running. Notification
-payloads carry routing identifiers and short event, question, report, or error text, but no bearer
-token.
+The daemon pushes to the app through APNs, so owner-facing notifications need no third-party app.
+Once connected, the app asks for notification permission, registers with APNs, and registers its
+device token, APNs environment (read from the embedded provisioning profile; none means
+production), and its own name for the connection with that daemon. It re-registers when the token
+or connection changes and retries a failed registration when it becomes active. Settings →
+Notifications shows the permission and registration state and lists the daemon's devices, which
+can be removed. Payloads carry a `ycc://` route (with `?server=` naming the connection) and short
+text, never a bearer token; a tap goes through the same deep-link router as `ycc://` URLs, and the
+app also shows pushes while it is open. Questions and paging alerts are time-sensitive. The
+ntfy-compatible webhook remains for users without the app or an APNs key.
 
 ## Alternatives rejected
 

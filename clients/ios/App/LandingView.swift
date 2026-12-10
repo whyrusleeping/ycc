@@ -2320,12 +2320,17 @@ struct LandingView: View {
         guard let link = app.pendingDeepLink else { return }
         app.pendingDeepLink = nil
         // The list must be loaded so resolution can consult the current sessions
-        // and the registered project list.
-        if model == nil { await ensureLoaded() }
+        // and the registered project list: build it, or wait for a load in
+        // flight (a cold-start push tap arrives during the first load).
+        if model == nil {
+            await ensureLoaded()
+        } else {
+            await model?.refreshIfStale()
+        }
         switch link {
         case .session(let id, _):
             await openSession(id)
-        case .project(let name):
+        case .project(let name, _):
             await openProject(name)
         }
     }

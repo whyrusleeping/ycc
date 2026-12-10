@@ -390,6 +390,17 @@ public protocol Ycc_V1_SessionServiceClientInterface: Sendable {
     @available(iOS 13, *)
     func `notify`(request: Ycc_V1_NotifyRequest, headers: Connect.Headers) async -> ResponseMessage<Ycc_V1_NotifyResponse>
 
+    /// Native iOS pushes: register this app install's APNs device token, and
+    /// list or remove the registered devices.
+    @available(iOS 13, *)
+    func `registerPushDevice`(request: Ycc_V1_RegisterPushDeviceRequest, headers: Connect.Headers) async -> ResponseMessage<Ycc_V1_RegisterPushDeviceResponse>
+
+    @available(iOS 13, *)
+    func `listPushDevices`(request: Ycc_V1_ListPushDevicesRequest, headers: Connect.Headers) async -> ResponseMessage<Ycc_V1_ListPushDevicesResponse>
+
+    @available(iOS 13, *)
+    func `removePushDevice`(request: Ycc_V1_RemovePushDeviceRequest, headers: Connect.Headers) async -> ResponseMessage<Ycc_V1_RemovePushDeviceResponse>
+
     /// Periodic daemon dependency checks (models, Exa, disk) for client alerts.
     @available(iOS 13, *)
     func `getHealth`(request: Ycc_V1_GetHealthRequest, headers: Connect.Headers) async -> ResponseMessage<Ycc_V1_GetHealthResponse>
@@ -962,6 +973,21 @@ public final class Ycc_V1_SessionServiceClient: Ycc_V1_SessionServiceClientInter
     }
 
     @available(iOS 13, *)
+    public func `registerPushDevice`(request: Ycc_V1_RegisterPushDeviceRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Ycc_V1_RegisterPushDeviceResponse> {
+        return await self.client.unary(path: "/ycc.v1.SessionService/RegisterPushDevice", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `listPushDevices`(request: Ycc_V1_ListPushDevicesRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Ycc_V1_ListPushDevicesResponse> {
+        return await self.client.unary(path: "/ycc.v1.SessionService/ListPushDevices", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `removePushDevice`(request: Ycc_V1_RemovePushDeviceRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Ycc_V1_RemovePushDeviceResponse> {
+        return await self.client.unary(path: "/ycc.v1.SessionService/RemovePushDevice", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
     public func `getHealth`(request: Ycc_V1_GetHealthRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Ycc_V1_GetHealthResponse> {
         return await self.client.unary(path: "/ycc.v1.SessionService/GetHealth", idempotencyLevel: .unknown, request: request, headers: headers)
     }
@@ -1169,6 +1195,9 @@ public final class Ycc_V1_SessionServiceClient: Ycc_V1_SessionServiceClientInter
             public static let removeSubscriptionAccount = Connect.MethodSpec(name: "RemoveSubscriptionAccount", service: "ycc.v1.SessionService", type: .unary)
             public static let getBudget = Connect.MethodSpec(name: "GetBudget", service: "ycc.v1.SessionService", type: .unary)
             public static let notify = Connect.MethodSpec(name: "Notify", service: "ycc.v1.SessionService", type: .unary)
+            public static let registerPushDevice = Connect.MethodSpec(name: "RegisterPushDevice", service: "ycc.v1.SessionService", type: .unary)
+            public static let listPushDevices = Connect.MethodSpec(name: "ListPushDevices", service: "ycc.v1.SessionService", type: .unary)
+            public static let removePushDevice = Connect.MethodSpec(name: "RemovePushDevice", service: "ycc.v1.SessionService", type: .unary)
             public static let getHealth = Connect.MethodSpec(name: "GetHealth", service: "ycc.v1.SessionService", type: .unary)
             public static let getHostPerformance = Connect.MethodSpec(name: "GetHostPerformance", service: "ycc.v1.SessionService", type: .unary)
             public static let recordUiEvents = Connect.MethodSpec(name: "RecordUiEvents", service: "ycc.v1.SessionService", type: .unary)

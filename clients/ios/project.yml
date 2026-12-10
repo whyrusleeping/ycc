@@ -39,6 +39,14 @@ targets:
     dependencies:
       - package: YccKit
         product: YccKit
+    # Native pushes from the daemon (APNs). Distribution builds get the
+    # production aps-environment when exported; time-sensitive lets question and
+    # paging pushes through Focus.
+    entitlements:
+      path: App/Ycc.entitlements
+      properties:
+        aps-environment: development
+        com.apple.developer.usernotifications.time-sensitive: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.ycc.Ycc

@@ -314,6 +314,15 @@ const (
 	SessionServiceGetBudgetProcedure = "/ycc.v1.SessionService/GetBudget"
 	// SessionServiceNotifyProcedure is the fully-qualified name of the SessionService's Notify RPC.
 	SessionServiceNotifyProcedure = "/ycc.v1.SessionService/Notify"
+	// SessionServiceRegisterPushDeviceProcedure is the fully-qualified name of the SessionService's
+	// RegisterPushDevice RPC.
+	SessionServiceRegisterPushDeviceProcedure = "/ycc.v1.SessionService/RegisterPushDevice"
+	// SessionServiceListPushDevicesProcedure is the fully-qualified name of the SessionService's
+	// ListPushDevices RPC.
+	SessionServiceListPushDevicesProcedure = "/ycc.v1.SessionService/ListPushDevices"
+	// SessionServiceRemovePushDeviceProcedure is the fully-qualified name of the SessionService's
+	// RemovePushDevice RPC.
+	SessionServiceRemovePushDeviceProcedure = "/ycc.v1.SessionService/RemovePushDevice"
 	// SessionServiceGetHealthProcedure is the fully-qualified name of the SessionService's GetHealth
 	// RPC.
 	SessionServiceGetHealthProcedure = "/ycc.v1.SessionService/GetHealth"
@@ -570,6 +579,11 @@ type SessionServiceClient interface {
 	// Push notifications: route a client-originated notification (the
 	// work-loop completion digest) through the daemon-side webhook notifier.
 	Notify(context.Context, *connect.Request[v1.NotifyRequest]) (*connect.Response[v1.NotifyResponse], error)
+	// Native iOS pushes: register this app install's APNs device token, and
+	// list or remove the registered devices.
+	RegisterPushDevice(context.Context, *connect.Request[v1.RegisterPushDeviceRequest]) (*connect.Response[v1.RegisterPushDeviceResponse], error)
+	ListPushDevices(context.Context, *connect.Request[v1.ListPushDevicesRequest]) (*connect.Response[v1.ListPushDevicesResponse], error)
+	RemovePushDevice(context.Context, *connect.Request[v1.RemovePushDeviceRequest]) (*connect.Response[v1.RemovePushDeviceResponse], error)
 	// Periodic daemon dependency checks (models, Exa, disk) for client alerts.
 	GetHealth(context.Context, *connect.Request[v1.GetHealthRequest]) (*connect.Response[v1.GetHealthResponse], error)
 	// Recent CPU, memory, and GPU readings from the persistent daemon host.
@@ -1197,6 +1211,24 @@ func NewSessionServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(sessionServiceMethods.ByName("Notify")),
 			connect.WithClientOptions(opts...),
 		),
+		registerPushDevice: connect.NewClient[v1.RegisterPushDeviceRequest, v1.RegisterPushDeviceResponse](
+			httpClient,
+			baseURL+SessionServiceRegisterPushDeviceProcedure,
+			connect.WithSchema(sessionServiceMethods.ByName("RegisterPushDevice")),
+			connect.WithClientOptions(opts...),
+		),
+		listPushDevices: connect.NewClient[v1.ListPushDevicesRequest, v1.ListPushDevicesResponse](
+			httpClient,
+			baseURL+SessionServiceListPushDevicesProcedure,
+			connect.WithSchema(sessionServiceMethods.ByName("ListPushDevices")),
+			connect.WithClientOptions(opts...),
+		),
+		removePushDevice: connect.NewClient[v1.RemovePushDeviceRequest, v1.RemovePushDeviceResponse](
+			httpClient,
+			baseURL+SessionServiceRemovePushDeviceProcedure,
+			connect.WithSchema(sessionServiceMethods.ByName("RemovePushDevice")),
+			connect.WithClientOptions(opts...),
+		),
 		getHealth: connect.NewClient[v1.GetHealthRequest, v1.GetHealthResponse](
 			httpClient,
 			baseURL+SessionServiceGetHealthProcedure,
@@ -1430,6 +1462,9 @@ type sessionServiceClient struct {
 	removeSubscriptionAccount *connect.Client[v1.RemoveSubscriptionAccountRequest, v1.RemoveSubscriptionAccountResponse]
 	getBudget                 *connect.Client[v1.GetBudgetRequest, v1.GetBudgetResponse]
 	notify                    *connect.Client[v1.NotifyRequest, v1.NotifyResponse]
+	registerPushDevice        *connect.Client[v1.RegisterPushDeviceRequest, v1.RegisterPushDeviceResponse]
+	listPushDevices           *connect.Client[v1.ListPushDevicesRequest, v1.ListPushDevicesResponse]
+	removePushDevice          *connect.Client[v1.RemovePushDeviceRequest, v1.RemovePushDeviceResponse]
 	getHealth                 *connect.Client[v1.GetHealthRequest, v1.GetHealthResponse]
 	getHostPerformance        *connect.Client[v1.GetHostPerformanceRequest, v1.GetHostPerformanceResponse]
 	recordUiEvents            *connect.Client[v1.RecordUiEventsRequest, v1.RecordUiEventsResponse]
@@ -1934,6 +1969,21 @@ func (c *sessionServiceClient) Notify(ctx context.Context, req *connect.Request[
 	return c.notify.CallUnary(ctx, req)
 }
 
+// RegisterPushDevice calls ycc.v1.SessionService.RegisterPushDevice.
+func (c *sessionServiceClient) RegisterPushDevice(ctx context.Context, req *connect.Request[v1.RegisterPushDeviceRequest]) (*connect.Response[v1.RegisterPushDeviceResponse], error) {
+	return c.registerPushDevice.CallUnary(ctx, req)
+}
+
+// ListPushDevices calls ycc.v1.SessionService.ListPushDevices.
+func (c *sessionServiceClient) ListPushDevices(ctx context.Context, req *connect.Request[v1.ListPushDevicesRequest]) (*connect.Response[v1.ListPushDevicesResponse], error) {
+	return c.listPushDevices.CallUnary(ctx, req)
+}
+
+// RemovePushDevice calls ycc.v1.SessionService.RemovePushDevice.
+func (c *sessionServiceClient) RemovePushDevice(ctx context.Context, req *connect.Request[v1.RemovePushDeviceRequest]) (*connect.Response[v1.RemovePushDeviceResponse], error) {
+	return c.removePushDevice.CallUnary(ctx, req)
+}
+
 // GetHealth calls ycc.v1.SessionService.GetHealth.
 func (c *sessionServiceClient) GetHealth(ctx context.Context, req *connect.Request[v1.GetHealthRequest]) (*connect.Response[v1.GetHealthResponse], error) {
 	return c.getHealth.CallUnary(ctx, req)
@@ -2233,6 +2283,11 @@ type SessionServiceHandler interface {
 	// Push notifications: route a client-originated notification (the
 	// work-loop completion digest) through the daemon-side webhook notifier.
 	Notify(context.Context, *connect.Request[v1.NotifyRequest]) (*connect.Response[v1.NotifyResponse], error)
+	// Native iOS pushes: register this app install's APNs device token, and
+	// list or remove the registered devices.
+	RegisterPushDevice(context.Context, *connect.Request[v1.RegisterPushDeviceRequest]) (*connect.Response[v1.RegisterPushDeviceResponse], error)
+	ListPushDevices(context.Context, *connect.Request[v1.ListPushDevicesRequest]) (*connect.Response[v1.ListPushDevicesResponse], error)
+	RemovePushDevice(context.Context, *connect.Request[v1.RemovePushDeviceRequest]) (*connect.Response[v1.RemovePushDeviceResponse], error)
 	// Periodic daemon dependency checks (models, Exa, disk) for client alerts.
 	GetHealth(context.Context, *connect.Request[v1.GetHealthRequest]) (*connect.Response[v1.GetHealthResponse], error)
 	// Recent CPU, memory, and GPU readings from the persistent daemon host.
@@ -2856,6 +2911,24 @@ func NewSessionServiceHandler(svc SessionServiceHandler, opts ...connect.Handler
 		connect.WithSchema(sessionServiceMethods.ByName("Notify")),
 		connect.WithHandlerOptions(opts...),
 	)
+	sessionServiceRegisterPushDeviceHandler := connect.NewUnaryHandler(
+		SessionServiceRegisterPushDeviceProcedure,
+		svc.RegisterPushDevice,
+		connect.WithSchema(sessionServiceMethods.ByName("RegisterPushDevice")),
+		connect.WithHandlerOptions(opts...),
+	)
+	sessionServiceListPushDevicesHandler := connect.NewUnaryHandler(
+		SessionServiceListPushDevicesProcedure,
+		svc.ListPushDevices,
+		connect.WithSchema(sessionServiceMethods.ByName("ListPushDevices")),
+		connect.WithHandlerOptions(opts...),
+	)
+	sessionServiceRemovePushDeviceHandler := connect.NewUnaryHandler(
+		SessionServiceRemovePushDeviceProcedure,
+		svc.RemovePushDevice,
+		connect.WithSchema(sessionServiceMethods.ByName("RemovePushDevice")),
+		connect.WithHandlerOptions(opts...),
+	)
 	sessionServiceGetHealthHandler := connect.NewUnaryHandler(
 		SessionServiceGetHealthProcedure,
 		svc.GetHealth,
@@ -3182,6 +3255,12 @@ func NewSessionServiceHandler(svc SessionServiceHandler, opts ...connect.Handler
 			sessionServiceGetBudgetHandler.ServeHTTP(w, r)
 		case SessionServiceNotifyProcedure:
 			sessionServiceNotifyHandler.ServeHTTP(w, r)
+		case SessionServiceRegisterPushDeviceProcedure:
+			sessionServiceRegisterPushDeviceHandler.ServeHTTP(w, r)
+		case SessionServiceListPushDevicesProcedure:
+			sessionServiceListPushDevicesHandler.ServeHTTP(w, r)
+		case SessionServiceRemovePushDeviceProcedure:
+			sessionServiceRemovePushDeviceHandler.ServeHTTP(w, r)
 		case SessionServiceGetHealthProcedure:
 			sessionServiceGetHealthHandler.ServeHTTP(w, r)
 		case SessionServiceGetHostPerformanceProcedure:
@@ -3617,6 +3696,18 @@ func (UnimplementedSessionServiceHandler) GetBudget(context.Context, *connect.Re
 
 func (UnimplementedSessionServiceHandler) Notify(context.Context, *connect.Request[v1.NotifyRequest]) (*connect.Response[v1.NotifyResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ycc.v1.SessionService.Notify is not implemented"))
+}
+
+func (UnimplementedSessionServiceHandler) RegisterPushDevice(context.Context, *connect.Request[v1.RegisterPushDeviceRequest]) (*connect.Response[v1.RegisterPushDeviceResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ycc.v1.SessionService.RegisterPushDevice is not implemented"))
+}
+
+func (UnimplementedSessionServiceHandler) ListPushDevices(context.Context, *connect.Request[v1.ListPushDevicesRequest]) (*connect.Response[v1.ListPushDevicesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ycc.v1.SessionService.ListPushDevices is not implemented"))
+}
+
+func (UnimplementedSessionServiceHandler) RemovePushDevice(context.Context, *connect.Request[v1.RemovePushDeviceRequest]) (*connect.Response[v1.RemovePushDeviceResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ycc.v1.SessionService.RemovePushDevice is not implemented"))
 }
 
 func (UnimplementedSessionServiceHandler) GetHealth(context.Context, *connect.Request[v1.GetHealthRequest]) (*connect.Response[v1.GetHealthResponse], error) {

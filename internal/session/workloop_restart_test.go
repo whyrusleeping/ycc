@@ -20,7 +20,7 @@ func restartLoopManager(t *testing.T, steps []*[2]string) (m *Manager, ws, path 
 	t.Helper()
 	m, ws = shutdownTestManager(t, steps)
 	sink = newNotifySink(t)
-	m.SetNotifier(notify.New(config.Notify{URL: sink.URL}))
+	m.SetNotifier(notify.New(config.Notify{URL: sink.URL}, nil))
 	path = filepath.Join(t.TempDir(), "restart-state.json")
 	m.SetRestartStateFile(path)
 	task, err := docs.NewStore(ws).Create("resume me", "", 1, nil, nil)

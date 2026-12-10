@@ -686,7 +686,7 @@ func TestWorkstreamMaxParallel(t *testing.T) {
 func TestWorkstreamAutoIntegrationDirtyBaseDefers(t *testing.T) {
 	m, proj := autoIntegrationManager(t, "true")
 	sink := newNotifySink(t)
-	n := notify.New(config.Notify{URL: sink.URL})
+	n := notify.New(config.Notify{URL: sink.URL}, nil)
 	m.SetNotifier(n)
 	ws, _, err := m.SpawnWorkstream(SpawnWorkstreamConfig{Project: "demo"})
 	if err != nil {

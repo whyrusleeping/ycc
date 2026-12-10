@@ -59,7 +59,7 @@ func (s *sink) all() []capture {
 
 func TestSendPostsBodyAndHeaders(t *testing.T) {
 	s := newSink(t)
-	n := New(config.Notify{URL: s.URL, Auth: "Bearer tk_abc"})
+	n := New(config.Notify{URL: s.URL, Auth: "Bearer tk_abc"}, nil)
 	if n == nil {
 		t.Fatal("New returned nil for a configured URL")
 	}
@@ -95,7 +95,7 @@ func TestSendPostsBodyAndHeaders(t *testing.T) {
 
 func TestAuthEnvAndInlinePrecedence(t *testing.T) {
 	t.Setenv("YCC_TEST_NOTIFY_AUTH", "Bearer from-env")
-	n := New(config.Notify{URL: "https://example.invalid", AuthEnv: "YCC_TEST_NOTIFY_AUTH"})
+	n := New(config.Notify{URL: "https://example.invalid", AuthEnv: "YCC_TEST_NOTIFY_AUTH"}, nil)
 	if got := n.auth; got != "Bearer from-env" {
 		t.Fatalf("auth from AuthEnv = %q, want %q", got, "Bearer from-env")
 	}
@@ -104,7 +104,7 @@ func TestAuthEnvAndInlinePrecedence(t *testing.T) {
 		URL:     "https://example.invalid",
 		Auth:    "Bearer inline",
 		AuthEnv: "YCC_TEST_NOTIFY_AUTH",
-	})
+	}, nil)
 	if got := n.auth; got != "Bearer inline" {
 		t.Fatalf("inline Auth precedence = %q, want %q", got, "Bearer inline")
 	}
@@ -112,7 +112,7 @@ func TestAuthEnvAndInlinePrecedence(t *testing.T) {
 
 func TestPriorityDefaultForIdleAndDigest(t *testing.T) {
 	s := newSink(t)
-	n := New(config.Notify{URL: s.URL})
+	n := New(config.Notify{URL: s.URL}, nil)
 	n.Send(KindIdle, "p", "s", "done")
 	n.Send(KindDigest, "p", "", "loop finished") // no session id: no deep link
 	n.Flush()
@@ -136,7 +136,7 @@ func TestPriorityDefaultForIdleAndDigest(t *testing.T) {
 func TestEventMuting(t *testing.T) {
 	s := newSink(t)
 	// Only questions + digests enabled.
-	n := New(config.Notify{URL: s.URL, Events: []string{"question", "digest"}})
+	n := New(config.Notify{URL: s.URL, Events: []string{"question", "digest"}}, nil)
 	if !n.Enabled(KindQuestion) || !n.Enabled(KindDigest) {
 		t.Fatal("question/digest should be enabled")
 	}
@@ -157,7 +157,7 @@ func TestEventMuting(t *testing.T) {
 }
 
 func TestEmptyURLDisables(t *testing.T) {
-	if n := New(config.Notify{}); n != nil {
+	if n := New(config.Notify{}, nil); n != nil {
 		t.Fatal("empty URL should yield a nil notifier")
 	}
 }

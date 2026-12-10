@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -35,7 +36,7 @@ func TestNotifyRPCDelivered(t *testing.T) {
 	defer ts.Close()
 
 	mgr := session.NewManager(testRegistry(), t.TempDir())
-	n := notify.New(config.Notify{URL: ts.URL})
+	n := notify.New(config.Notify{URL: ts.URL}, nil)
 	mgr.SetNotifier(n)
 	srv := New(mgr)
 
@@ -81,5 +82,49 @@ func TestNotifyRPCInvalidKind(t *testing.T) {
 		Kind: "bogus", Line: "x",
 	})); err == nil {
 		t.Fatal("Notify with invalid kind succeeded, want error")
+	}
+}
+
+func TestPushDeviceRPCs(t *testing.T) {
+	mgr := session.NewManager(testRegistry(), t.TempDir())
+	srv := New(mgr)
+	ctx := context.Background()
+	token := "ab" + strings.Repeat("01", 31)
+
+	if _, err := srv.RegisterPushDevice(ctx, connect.NewRequest(&v1.RegisterPushDeviceRequest{
+		Id: "phone", Token: token, Environment: "production",
+	})); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Fatalf("register without a registry: %v", err)
+	}
+
+	devices, _ := notify.OpenDevices("")
+	mgr.SetPushDevices(devices)
+	if _, err := srv.RegisterPushDevice(ctx, connect.NewRequest(&v1.RegisterPushDeviceRequest{
+		Id: "phone", Token: "zz", Environment: "production",
+	})); connect.CodeOf(err) != connect.CodeInvalidArgument {
+		t.Fatalf("bad token: %v", err)
+	}
+	reg, err := srv.RegisterPushDevice(ctx, connect.NewRequest(&v1.RegisterPushDeviceRequest{
+		Id: "phone", Token: token, Environment: "development", Name: "iPhone", Server: "home",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reg.Msg.ApnsConfigured || reg.Msg.Device.Id != "phone" || reg.Msg.Device.Server != "home" {
+		t.Fatalf("register response = %+v", reg.Msg)
+	}
+	list, err := srv.ListPushDevices(ctx, connect.NewRequest(&v1.ListPushDevicesRequest{}))
+	if err != nil || len(list.Msg.Devices) != 1 || list.Msg.Devices[0].Name != "iPhone" {
+		t.Fatalf("list = %+v, %v", list, err)
+	}
+	if strings.Contains(list.Msg.String(), token) {
+		t.Fatal("ListPushDevices leaked a device token")
+	}
+	rm, err := srv.RemovePushDevice(ctx, connect.NewRequest(&v1.RemovePushDeviceRequest{Id: "phone"}))
+	if err != nil || !rm.Msg.Removed {
+		t.Fatalf("remove = %+v, %v", rm, err)
+	}
+	if len(devices.List()) != 0 {
+		t.Fatal("device not removed")
 	}
 }

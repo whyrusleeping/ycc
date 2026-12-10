@@ -28,7 +28,7 @@ func TestWebhookFailureLogsOriginOnly(t *testing.T) {
 	origin := server.URL
 	for _, transportFailure := range []bool{false, true} {
 		logs.Reset()
-		n := New(config.Notify{URL: strings.Replace(origin, "://", "://secret-user:secret-password@", 1) + "/secret-path?token=secret-query"})
+		n := New(config.Notify{URL: strings.Replace(origin, "://", "://secret-user:secret-password@", 1) + "/secret-path?token=secret-query"}, nil)
 		if transportFailure {
 			n.client.Transport = failingTransport{}
 		}

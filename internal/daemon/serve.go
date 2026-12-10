@@ -128,11 +128,25 @@ func buildHandler(o Options, adm *server.Admission) (*daemonParts, error) {
 	if o.Persist {
 		mgr.HoldExecution()
 	}
-	// Daemon-side push notifier: best-effort webhook that reaches out
-	// when an agent needs the user. notify.New returns nil when unconfigured
-	// (empty url), so this is a no-op by default; applies to both the persistent
-	// and one-shot in-process paths.
-	mgr.SetNotifier(notify.New(reg.Notify()))
+	// Daemon-side push notifier: best-effort webhook and APNs pushes that
+	// reach out when an agent needs the user. notify.New returns nil when
+	// neither is configured, so this is a no-op by default; applies to both the
+	// persistent and one-shot in-process paths. Only a persistent daemon keeps
+	// registered iOS devices across restarts.
+	devicesPath := ""
+	if o.Persist {
+		devicesPath = filepath.Join(filepath.Dir(project.StateFile()), "push-devices.json")
+	}
+	// An unreadable registry disables device registration and APNs only; the
+	// file is left for the user to inspect.
+	devices, err := notify.OpenDevices(devicesPath)
+	if err != nil {
+		log.Printf("push devices unavailable: %v", err)
+		devices = nil
+	}
+	notifier := notify.New(reg.Notify(), devices)
+	mgr.SetNotifier(notifier)
+	mgr.SetPushDevices(devices)
 	// A persistent daemon backs its project registry with durable state so the
 	// project list survives restarts. The one-shot path keeps the
 	// manager's in-memory registry, already containing cwd as its sole project.
@@ -223,6 +237,24 @@ func buildHandler(o Options, adm *server.Admission) (*daemonParts, error) {
 	}
 	mux.Handle(path, server.RequireBearer(o.Token, handler))
 	mux.Handle("GET /debug/latency", server.RequireBearer(o.Token, latency.LatencyHandler(o.Token)))
+	// The Alertmanager intake has its own bearer token, so Alertmanager never
+	// holds the daemon's.
+	if intake := reg.Notify().Alertmanager; intake.TokenEnv != "" {
+		if token := intake.Token(); token == "" {
+			log.Printf("alert intake disabled: %s is not set", intake.TokenEnv)
+		} else {
+			mux.Handle("/hooks/alertmanager", notify.AlertIntake{
+				Token: token,
+				Project: func(name string) (string, error) {
+					if name == "" {
+						name = intake.Project
+					}
+					return mgr.ProjectName(name)
+				},
+				Notifier: notifier,
+			})
+		}
+	}
 	// Optionally serve the embedded web client at "/". http.ServeMux
 	// longest-prefix routing keeps RPC traffic on the Connect handler's
 	// "/ycc.v1.SessionService/" prefix; everything else falls to the asset

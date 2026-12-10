@@ -18,6 +18,7 @@ lsp.webp
 # iOS client (clients/ios): generated project + SPM/Xcode build detritus
 clients/ios/*.xcodeproj
 clients/ios/App/Info.plist
+clients/ios/App/Ycc.entitlements
 clients/ios/**/xcuserdata/
 # scratch drop point for UI-review screenshots copied off a Mac/phone
 clients/ios/screenshots/

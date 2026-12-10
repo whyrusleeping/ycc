@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/whyrusleeping/gollama"
+	"github.com/whyrusleeping/ycc/internal/credenv"
 	"github.com/whyrusleeping/ycc/internal/engine"
 	"github.com/whyrusleeping/ycc/internal/secrets"
 )
@@ -1139,6 +1140,34 @@ func TestNotifyValidation(t *testing.T) {
 	bad.Notify = Notify{URL: "https://ntfy.sh/x", Events: []string{"bogus"}}
 	if err := bad.validate(); err == nil {
 		t.Fatal("unknown notification event should be rejected")
+	}
+	for _, n := range []Notify{
+		{APNs: NotifyAPNs{KeyEnv: "APNS_KEY", KeyID: "K"}},
+		{APNs: NotifyAPNs{KeyEnv: "YCC_TOKEN", KeyID: "K", TeamID: "T"}},
+		{Alertmanager: NotifyAlertIntake{Project: "p"}},
+		{Alertmanager: NotifyAlertIntake{TokenEnv: "YCC_TOKEN"}},
+	} {
+		cfg := baseRegistry().cfg
+		cfg.Notify = n
+		if err := cfg.validate(); err == nil {
+			t.Errorf("notify %+v accepted", n)
+		}
+	}
+	good := baseRegistry().cfg
+	good.Notify = Notify{
+		Events:       []string{"question", "alert"},
+		APNs:         NotifyAPNs{KeyEnv: "APNS_KEY", KeyID: "K", TeamID: "T"},
+		Alertmanager: NotifyAlertIntake{TokenEnv: "ALERT_TOKEN", Project: "p"},
+	}
+	if err := good.validate(); err != nil {
+		t.Fatalf("valid APNs/alert intake config rejected: %v", err)
+	}
+	// Agent subprocesses must not inherit the notification credentials.
+	NewRegistry(good)
+	for _, name := range []string{"APNS_KEY", "ALERT_TOKEN"} {
+		if len(credenv.Scrub([]string{name + "=secret"})) != 0 {
+			t.Errorf("%s is not scrubbed from child environments", name)
+		}
 	}
 }
 

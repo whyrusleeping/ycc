@@ -2464,6 +2464,9 @@ type Manager struct {
 	// notifier pushes best-effort daemon-side notifications when an agent needs
 	// the user. Nil when unconfigured; all uses are nil-safe.
 	notifier *notify.Notifier
+	// pushDevices is the APNs device registry the push-device RPCs manage
+	// (nil: device registration unavailable).
+	pushDevices *notify.Devices
 	// jobLauncher, when set, runs sessions' background Bash through detached
 	// supervisors (internal/jobshim), as a persistent daemon does. Nil (the
 	// default, and the one-shot in-process daemon) keeps direct child processes.
@@ -2708,7 +2711,7 @@ func (m *Manager) SetJobLauncher(l *jobshim.Launcher) { m.jobLauncher = l }
 // configured or the kind is muted). It backs the client-driven Notify RPC used for
 // work-loop digests. Delivery is async and never blocks.
 func (m *Manager) Notify(kind, project, sessionID, line string) bool {
-	if !m.notifier.Enabled(kind) {
+	if !m.notifier.EnabledFor(kind, project) {
 		return false
 	}
 	m.notifier.Send(kind, project, sessionID, line)

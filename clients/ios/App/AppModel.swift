@@ -28,8 +28,14 @@ final class AppModel {
     /// The authenticated client for the active server, or `nil` when
     /// disconnected (which shows the connect screen).
     private(set) var client: YccClient? {
-        didSet { readMarks.sync = client }
+        didSet {
+            readMarks.sync = client
+            pushServerChanged()
+        }
     }
+
+    /// Keeps this install's APNs token registered with the active daemon.
+    let push = PushRegistrar(device: PushPermission.deviceIdentity())
 
     /// A deep link awaiting consumption once the app is connected and the
     /// landing view is on screen. Set by ``handleDeepLink(_:)`` on
@@ -82,7 +88,24 @@ final class AppModel {
             client = YccClient(baseURL: profile.baseURL, token: token)
             // Observers do not run during init.
             readMarks.sync = client
+            pushServerChanged()
         }
+    }
+
+    // MARK: - Push registration
+
+    /// Point push registration at the active connection and register.
+    private func pushServerChanged() {
+        let profile = store.activeProfile
+        let key = profile.map { "\($0.id.uuidString) \($0.baseURL.absoluteString)" } ?? ""
+        push.setServer(source: client, key: key, name: profile?.name ?? "")
+        registerPushDevice()
+    }
+
+    /// Register the device token with the active daemon if not yet done
+    /// (also called when the app becomes active, retrying a failure).
+    func registerPushDevice() {
+        Task { await push.registerIfNeeded() }
     }
 
     var isConnected: Bool { client != nil }
@@ -112,13 +135,15 @@ final class AppModel {
     // MARK: - Deep links
 
     /// Handle a `ycc://` deep link from `.onOpenURL` (warm start) or a cold-start
-    /// launch URL. A `ycc://session/<id>?server=<name>` link first best-effort
-    /// switches to the saved profile named `<name>` (if it exists and has a
-    /// stored token); the parsed link is then held in ``pendingDeepLink`` for the
+    /// launch URL. A link with `?server=<name>` first best-effort switches to
+    /// the saved profile named `<name>` (if it exists, has a stored token and
+    /// is not already active); the parsed link is then held in ``pendingDeepLink`` for the
     /// landing view to consume once connected. Unrecognised URLs are ignored.
     func handleDeepLink(_ url: URL) {
         guard let link = DeepLink(url: url) else { return }
-        if case let .session(_, server?) = link {
+        // Pushes always name their server; re-selecting the active profile
+        // would rebuild the client and clear the caches the link resolves with.
+        if let server = link.server, store.activeProfile?.name != server || client == nil {
             selectProfile(named: server)
         }
         pendingDeepLink = link

@@ -1704,6 +1704,38 @@ message NotifyRequest {
 }
 message NotifyResponse { bool delivered = 1; }
 
+// An iOS app install registered for APNs pushes. The device token itself is
+// never returned.
+message PushDevice {
+  string id = 1;            // client-chosen stable install id
+  string name = 2;          // device name shown in settings
+  string environment = 3;   // production | development (APNs sandbox)
+  string server = 4;        // the app's name for this daemon, added to pushed links
+  string registered_at = 5; // RFC 3339
+}
+
+// Registers (or refreshes) a device. A known id gets the new token; a token
+// already held by another id moves to this one. apns_configured reports
+// whether the daemon can send to it yet.
+message RegisterPushDeviceRequest {
+  string id = 1;
+  string token = 2;       // hex APNs device token
+  string environment = 3; // production | development
+  string name = 4;
+  string server = 5;
+}
+message RegisterPushDeviceResponse {
+  PushDevice device = 1;
+  bool apns_configured = 2;
+}
+message ListPushDevicesRequest {}
+message ListPushDevicesResponse {
+  repeated PushDevice devices = 1;
+  bool apns_configured = 2;
+}
+message RemovePushDeviceRequest { string id = 1; }
+message RemovePushDeviceResponse { bool removed = 1; }
+
 // Daemon health: the latest result of each periodic dependency check (model
 // providers, the Exa web API, free disk space). Without refresh the call is
 // cheap and makes no provider requests; refresh re-runs every check first and
@@ -2501,6 +2533,11 @@ service SessionService {
   // Push notifications: route a client-originated notification (the
   // work-loop completion digest) through the daemon-side webhook notifier.
   rpc Notify(NotifyRequest) returns (NotifyResponse);
+  // Native iOS pushes: register this app install's APNs device token, and
+  // list or remove the registered devices.
+  rpc RegisterPushDevice(RegisterPushDeviceRequest) returns (RegisterPushDeviceResponse);
+  rpc ListPushDevices(ListPushDevicesRequest) returns (ListPushDevicesResponse);
+  rpc RemovePushDevice(RemovePushDeviceRequest) returns (RemovePushDeviceResponse);
 
   // Periodic daemon dependency checks (models, Exa, disk) for client alerts.
   rpc GetHealth(GetHealthRequest) returns (GetHealthResponse);

@@ -562,7 +562,7 @@ func TestOwnerTasksAcrossProjects(t *testing.T) {
 		notified <- string(body)
 	}))
 	defer sink.Close()
-	mgr.SetNotifier(notify.New(config.Notify{URL: sink.URL}))
+	mgr.SetNotifier(notify.New(config.Notify{URL: sink.URL}, nil))
 	if _, err := mgr.AddProject(beta, "beta"); err != nil {
 		t.Fatal(err)
 	}

@@ -1921,10 +1921,14 @@ directly over Connect; there is no daemon-to-daemon log replication. This preser
 each event log and makes reconnect equivalent to subscribe-from-sequence. The embedded web client
 and native iOS app use the same boundary as the CLI.
 
-Best-effort daemon notifications can report questions, idle completion, errors, blocked work, and
-work-loop digests through an ntfy-compatible webhook. Delivery never blocks or fails a session.
-Committed config references notification credentials through an environment variable; inline
-credentials are only appropriate in a private user-global active config.
+Best-effort daemon notifications can report questions, idle completion, errors, blocked work,
+work-loop digests, and external alerts through an ntfy-compatible webhook and through native APNs
+pushes to iOS devices registered with the daemon. Delivery never blocks or fails a session; a dead
+device token is dropped without delaying other deliveries. Event kinds and whole projects can be
+muted. An authenticated Alertmanager intake with its own token turns alert groups into
+notifications. Payloads carry a `ycc://` route and short text, never a bearer token. Committed
+config references notification credentials (webhook auth, APNs key, intake token) by name;
+inline credentials are only appropriate in a private user-global active config.
 
 Sensitive ycc-owned state uses restrictive Unix permissions: session logs, generated user config,
 secrets, daemon logs, and client usage analytics are owner-only. Committed documents, registries that contain only

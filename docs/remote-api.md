@@ -340,6 +340,7 @@ JSON="Content-Type: application/json"
 | [`GetUsage`](#getusage) | priced token-usage breakdown |
 | [`GetBudget`](#getbudget) | configured spend-guard caps |
 | [`Notify`](#notify) | route a push notification through the daemon-side notifier |
+| [`RegisterPushDevice` / `ListPushDevices` / `RemovePushDevice`](#registerpushdevice--listpushdevices--removepushdevice) | native iOS (APNs) push devices |
 | [`GetHealth`](#gethealth) | latest dependency health checks (models, Exa, disk) |
 | [`RecordUiEvents` / `GetUiAnalytics`](#recorduievents--getuianalytics) | report client usage analytics / read the summary |
 | [`StartWorkLoop` / `ResizeWorkLoop` / `StopWorkLoop` / `GetWorkLoop`](#startworkloop--resizeworkloop--stopworkloop--getworkloop) | daemon-side unattended work loop: start / resize / graceful stop / observe (plus `GetWorkLoopPreflight`) |
@@ -1381,15 +1382,16 @@ An unconfigured `[budget]` returns `{}` (all fields zero / unlimited).
 
 ### Notify
 
-Route a client-originated push notification through the daemon-side webhook
-notifier (spec §14, task 0142). Daemon-owned work loops emit their completion
-**digest** automatically; this RPC remains available for other client-originated
-notifications through the same best-effort channel used for
-`question`/`idle`/`error`/`blocked` events. `kind` must be one of `question`, `idle`,
-`error`, `digest`, `blocked`; `line` is a short human summary; `project` and
-`sessionId` are context. `delivered` is `false` when the daemon has no `[notify]`
-block configured or that kind is muted via `notify.events`. Delivery is async and
-never blocks.
+Route a client-originated push notification through the daemon-side notifier
+(spec §14): the webhook and APNs devices, whichever are configured. Daemon-owned
+work loops emit their completion **digest** automatically; this RPC remains
+available for other client-originated notifications through the same best-effort
+channel used for `question`/`idle`/`error`/`blocked` events. `kind` must be one of
+`question`, `idle`, `error`, `digest`, `blocked`, `attention`, `merged`, `alert`;
+`line` is a short human summary; `project` and `sessionId` are context.
+`delivered` is `false` when the daemon has no notifier configured, that kind is
+muted via `notify.events`, or the project is listed in `notify.mute_projects`.
+Delivery is async and never blocks.
 
 ```
 curl -sS -H "$AUTH" -H "$JSON" \
@@ -1402,6 +1404,94 @@ curl -sS -H "$AUTH" -H "$JSON" \
 ```
 
 An unknown `kind` is `invalid_argument`.
+
+### RegisterPushDevice / ListPushDevices / RemovePushDevice
+
+The iOS app registers its APNs device token with every daemon it connects to.
+`id` is the app install's stable id (a known id gets the new token; a token
+already held by another id moves to it), `token` the hex device token,
+`environment` `production` or `development` (sandbox: Xcode-signed builds),
+`name` the device name, and `server` the app's name for this daemon, which
+pushed links carry as `?server=` so a tap opens that connection. A malformed
+token or environment is `invalid_argument`; a daemon without a device registry
+is `failed_precondition`. Tokens are stored owner-only in the state directory
+(`push-devices.json`) and never returned. APNs answering 410 `Unregistered`,
+`BadDeviceToken` or `DeviceTokenNotForTopic` drops the device.
+
+```
+curl -sS -H "$AUTH" -H "$JSON" \
+  -d '{"id":"6F1C…","token":"80f1…","environment":"production","name":"iPhone","server":"home"}' \
+  $B/ycc.v1.SessionService/RegisterPushDevice
+```
+
+```json
+{"device":{"id":"6F1C…","name":"iPhone","environment":"production","server":"home","registeredAt":"2026-12-10T09:00:00Z"},"apnsConfigured":true}
+```
+
+`ListPushDevices` (`{}`) returns `devices` and `apnsConfigured`;
+`RemovePushDevice` (`{"id":"6F1C…"}`) returns `removed`.
+
+APNs is configured in the daemon's ycc.toml. `key_env` names the .p8 signing
+key, resolved like a model `key_env` (environment, then the secrets store);
+`ycc token set` reads one line, so flatten the key first. `topic` defaults to
+the app's bundle id `dev.ycc.Ycc`.
+
+```toml
+[notify.apns]
+key_id = "ABC123DEFG"
+team_id = "TEAM123456"
+key_env = "YCC_APNS_KEY"   # tr -d '\n' < AuthKey_ABC123DEFG.p8 | ycc token set YCC_APNS_KEY
+```
+
+Each push is an `alert` with `aps.alert` title and body, `thread-id` set to the
+project, a `url` field holding the `ycc://` link, and no credentials. `question`,
+`error`, `blocked` and `attention` are `time-sensitive`; other session kinds are
+`active`; all play the default sound. A push APNs cannot deliver at once is kept
+for 24 hours.
+
+### Alertmanager intake
+
+`POST /hooks/alertmanager[?project=<name>]` accepts a Prometheus Alertmanager
+webhook (payload version 4) and pushes one `alert`-kind notification per group
+through every sink. It is plain HTTP, not Connect, and has its own bearer token,
+so Alertmanager never holds the daemon token:
+
+```toml
+[notify.alertmanager]
+token_env = "YCC_ALERT_TOKEN"   # resolved like key_env
+project = "wheeler"             # used when the request names none
+```
+
+Without `project` in the request or config, the daemon's sole project is used;
+an unknown project is a 400. The title is the alert name with a count
+(`DiskFull (2 firing)`, `DiskFull resolved`); the body is the distinct
+`summary` annotations plus the first `description`. A firing group whose
+highest `severity` label is `page`, `critical`, `crit`, `emergency` or `error`
+is time-sensitive with sound; `warning`/`warn` is passive and silent; other
+severities are active and silent; a resolved group is a passive follow-up. Taps
+open `ycc://project/<name>`. The reply is `{"delivered":true}` or `false` when
+nothing is configured or the kind or project is muted.
+
+To point Alertmanager at it, store a random token for the daemon and write the
+same value to a file Alertmanager can read:
+
+```
+openssl rand -hex 32 > /etc/alertmanager/ycc-token
+ycc token set YCC_ALERT_TOKEN < /etc/alertmanager/ycc-token
+```
+
+```yaml
+receivers:
+  - name: ycc
+    webhook_configs:
+      - url: http://<daemon-host>:<port>/hooks/alertmanager?project=wheeler
+        send_resolved: true
+        http_config:
+          authorization:
+            credentials_file: /etc/alertmanager/ycc-token
+```
+
+Restart the daemon after changing `[notify]`.
 
 ### GetHealth
 
@@ -1451,14 +1541,14 @@ summary `ycc analytics` renders: per-client visits, rows per
 view/action/error/nav (`breakdown` keyed by previous view, `via`, or error code;
 `contexts` keyed by view), open/submit/cancel flows, and catalog gaps.
 
-#### ntfy click-through (deep links)
+#### Notification click-through (deep links)
 
 Every session-scoped notification the daemon sends — `question`, `idle`,
 `error`, `blocked`, whether fired automatically daemon-side or routed via this
-RPC — carries an ntfy **`Click` header** of `ycc://session/<sessionId>`. ntfy
-clients open that URL when the notification is tapped, so with the iOS app
-installed the tap lands directly on the session that needs attention (task
-0186). A `digest` gets a `Click` only when it is sent with a session id. The
+RPC — links to `ycc://session/<sessionId>`: an ntfy **`Click` header** on the
+webhook and the `url` field of an APNs push (with `?server=` added). A tap
+lands directly on the session that needs attention. Alert-intake
+notifications link to `ycc://project/<name>`. A `digest` gets a `Click` only when it is sent with a session id. The
 daemon-owned work loop currently sends its digest with an empty session id, so
 work-loop digest notifications have no `Click` header.
 
@@ -1468,7 +1558,7 @@ The `ycc://` scheme (registered by the iOS client) is:
 |-----|-------|
 | `ycc://session/<id>` | the session view for `<id>` (resolving its project) |
 | `ycc://session/<id>?server=<name>` | as above, first switching to the saved server profile named `<name>` |
-| `ycc://project/<name>` | the session list filtered to project `<name>` |
+| `ycc://project/<name>` | the session list filtered to project `<name>` (`?server=<name>` switches first, as above) |
 
 An unknown/stale id (or unregistered project/server) lands gracefully on the
 session list with an alert rather than a dead view.

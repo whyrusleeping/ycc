@@ -35,7 +35,7 @@ public enum UsageAnalyticsCatalog {
         "model_editor", "tier_editor", "health", "host_performance", "watches", "watch", "activity",
         "quick_replies", "review_tiers", "history", "select_text",
         "live", "session_coordination", "palette",
-        "keyboard_shortcuts", "subscription_account_editor", "your_tasks", "send_file",
+        "keyboard_shortcuts", "subscription_account_editor", "your_tasks", "send_file", "push_devices",
     ] + flows
 
     public static let actions: [String] = [

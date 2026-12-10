@@ -968,13 +968,83 @@ type Budget struct {
 // header, keeping the credential out of committed config. Events optionally
 // restricts which event kinds fire — an empty slice enables all kinds; a non-empty
 // slice enables only the listed kinds (valid kinds: question, idle, error, digest,
-// blocked, attention, merged) so unattended-loop users can pick only the events
-// they want.
+// blocked, attention, merged, alert) so unattended-loop users can pick only the
+// events they want. MuteProjects silences every kind for the named projects.
+// APNs adds native iOS pushes to registered devices beside (or, with no URL,
+// instead of) the webhook; Alertmanager enables the external alert intake.
 type Notify struct {
-	URL     string   `toml:"url,omitempty"`
-	Auth    string   `toml:"auth,omitempty"`
-	AuthEnv string   `toml:"auth_env,omitempty"`
-	Events  []string `toml:"events,omitempty"`
+	URL          string            `toml:"url,omitempty"`
+	Auth         string            `toml:"auth,omitempty"`
+	AuthEnv      string            `toml:"auth_env,omitempty"`
+	Events       []string          `toml:"events,omitempty"`
+	MuteProjects []string          `toml:"mute_projects,omitempty"`
+	APNs         NotifyAPNs        `toml:"apns,omitempty"`
+	Alertmanager NotifyAlertIntake `toml:"alertmanager,omitempty"`
+}
+
+// NotifyAPNs configures token-based Apple Push Notification service delivery.
+// KeyEnv names the .p8 signing key (PEM, newlines optional), resolved like a
+// model key_env: the environment first, then the machine-local secrets store.
+// Topic is the app's bundle id.
+type NotifyAPNs struct {
+	KeyID  string `toml:"key_id,omitempty"`
+	TeamID string `toml:"team_id,omitempty"`
+	KeyEnv string `toml:"key_env,omitempty"`
+	Topic  string `toml:"topic,omitempty"`
+}
+
+// DefaultAPNsTopic is the ycc iOS app's bundle id.
+const DefaultAPNsTopic = "dev.ycc.Ycc"
+
+// Enabled reports whether APNs delivery is configured.
+func (a NotifyAPNs) Enabled() bool { return a.KeyEnv != "" }
+
+// Key resolves the signing key; empty when unset.
+func (a NotifyAPNs) Key() string { return resolveKey(Model{KeyEnv: a.KeyEnv}) }
+
+// TopicOrDefault returns Topic, defaulting to the ycc app's bundle id.
+func (a NotifyAPNs) TopicOrDefault() string {
+	if a.Topic == "" {
+		return DefaultAPNsTopic
+	}
+	return a.Topic
+}
+
+func (a NotifyAPNs) validate() error {
+	if a == (NotifyAPNs{}) {
+		return nil
+	}
+	if a.KeyEnv == "" || a.KeyID == "" || a.TeamID == "" {
+		return fmt.Errorf("notify.apns: key_env, key_id and team_id are all required")
+	}
+	if err := credenv.ValidateKeyRef(a.KeyEnv); err != nil {
+		return fmt.Errorf("notify.apns.key_env: %w", err)
+	}
+	return nil
+}
+
+// NotifyAlertIntake configures the authenticated Alertmanager webhook intake.
+// TokenEnv names its bearer token, resolved like a model key_env; Project is the
+// project alerts are attributed to when a request names none.
+type NotifyAlertIntake struct {
+	TokenEnv string `toml:"token_env,omitempty"`
+	Project  string `toml:"project,omitempty"`
+}
+
+// Token resolves the intake's bearer token; empty when unset.
+func (a NotifyAlertIntake) Token() string { return resolveKey(Model{KeyEnv: a.TokenEnv}) }
+
+func (a NotifyAlertIntake) validate() error {
+	if a.TokenEnv == "" {
+		if a.Project != "" {
+			return fmt.Errorf("notify.alertmanager: token_env is required when project is set")
+		}
+		return nil
+	}
+	if err := credenv.ValidateKeyRef(a.TokenEnv); err != nil {
+		return fmt.Errorf("notify.alertmanager.token_env: %w", err)
+	}
+	return nil
 }
 
 // Publish names the share server ([publish]). URL is its base URL (empty
@@ -1026,6 +1096,7 @@ var NotifyEventKinds = map[string]bool{
 	"blocked":   true,
 	"attention": true,
 	"merged":    true,
+	"alert":     true,
 }
 
 // Load reads and validates a TOML config file.
@@ -1222,8 +1293,14 @@ func (c *Config) validate() error {
 	}
 	for _, k := range c.Notify.Events {
 		if !NotifyEventKinds[k] {
-			return fmt.Errorf("notify.events: unknown event kind %q (valid: question, idle, error, digest, blocked, attention, merged)", k)
+			return fmt.Errorf("notify.events: unknown event kind %q (valid: question, idle, error, digest, blocked, attention, merged, alert)", k)
 		}
+	}
+	if err := c.Notify.APNs.validate(); err != nil {
+		return err
+	}
+	if err := c.Notify.Alertmanager.validate(); err != nil {
+		return err
 	}
 	switch c.Integration.Mode {
 	case "", "auto", "gate", "manual":
@@ -1291,7 +1368,7 @@ func NewRegistry(cfg *Config) *Registry {
 		for _, model := range cfg.Models {
 			credenv.Register(model.KeyEnv)
 		}
-		credenv.Register(cfg.Publish.TokenEnv)
+		credenv.Register(cfg.Publish.TokenEnv, cfg.Notify.AuthEnv, cfg.Notify.APNs.KeyEnv, cfg.Notify.Alertmanager.TokenEnv)
 	}
 	return &Registry{cfg: cfg}
 }

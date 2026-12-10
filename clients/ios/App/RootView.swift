@@ -12,7 +12,10 @@ struct RootView: View {
     var body: some View {
         Group {
             if model.isConnected {
+                // A deep link can switch servers without disconnecting;
+                // rebuild the landing view so its models use the new client.
                 LandingView()
+                    .id(model.client.map { ObjectIdentifier($0) })
             } else {
                 ConnectView()
                     .onAppear { UsageAnalytics.shared.setScreen("connect") }
