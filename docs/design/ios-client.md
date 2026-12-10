@@ -138,6 +138,14 @@ then stays for eight seconds and restores the previous mark. The home refresh as
 first page are in the queue too; the session lists and badges leave out pins that are neither live
 nor flagged. Tapping a row opens its session.
 
+A project scope's list opens with the "Since you last looked" card (spec §18.5) when anything
+changed since the last look: tasks completed, blocked, in review and new for you (up to four each,
+then "+N more" to the backlog or Your tasks), and the work loop's line. Rows open the task or the
+loop screen. Selecting the project loads the digest; returning to the app refreshes a card on
+screen from its own baseline, or looks for news when there is none. Loading never acknowledges:
+the shared seen mark advances to the digest's `as_of` only while the card is on screen (home list
+showing, app active), and the card stays until × dismisses it or another scope is chosen.
+
 In the phone layout in portrait (the Duo's cover display included), the home opens on Needs you
 when the queue holds anything once the first load completes. It does the same after the app
 returns from ten minutes or more in the background, once a reload succeeds. A question that

@@ -73,6 +73,9 @@ struct LandingView: View {
     /// Open owner tasks across projects, behind the "waiting on you" row
     /// atop the list; created with the list model for the same connection.
     @State private var ownerTasks: OwnerTasksModel?
+    /// The scoped project's "Since you last looked" card; created with the
+    /// list model for the same connection.
+    @State private var projectDigest: ProjectDigestModel?
     /// The project overflow's preset actions (onboarding, docs check), placed
     /// by the daemon; created with the list model for the same connection.
     @State private var presetActions: PresetActionsModel?
@@ -493,6 +496,8 @@ struct LandingView: View {
                 Task { await model?.refreshIfStale() }
                 Task { await health?.refresh() }
                 Task { await ownerTasks?.refresh() }
+                // Coming back to the app: refresh the card, or look for news.
+                Task { await loadProjectDigest() }
             }
         }
         .onChange(of: app.pendingDeepLink) { _, link in
@@ -520,6 +525,14 @@ struct LandingView: View {
                 Task { await ownerTasks?.refresh() }
             }
         }
+        // Each visit to a project looks at what changed since the last one.
+        .task(id: model?.selectedProject) {
+            await loadProjectDigest()
+        }
+        .onChange(of: projectDigest?.unauthorized ?? false) { _, isUnauthorized in
+            if isUnauthorized { app.handleUnauthorized() }
+        }
+
         // The scoped project's loop line: polled only while the home list is
         // on screen and the app is active.
         .task(id: ProjectLoopKey(
@@ -1874,12 +1887,34 @@ struct LandingView: View {
                                         Color(.secondarySystemBackground),
                                         in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                             }
+                            if let card = digestCard(model) {
+                                card
+                                    .padding(12)
+                                    .background(
+                                        Color(.secondarySystemBackground),
+                                        in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            }
                         }
                         .padding()
                     }
             }
         }
         .refreshable { Analytics.action("refresh", via: .pull); await refreshAll(model) }
+    }
+
+    /// The scoped project's "Since you last looked" card while it has news.
+    private func digestCard(_ model: SessionListModel) -> ProjectDigestCard? {
+        guard let digest = projectDigest, let project = digest.project,
+              project == model.selectedProject, !model.showsNeedsYou, !model.showsLiveOnly,
+              let summary = digest.summary else { return nil }
+        // The card counts as seen only when it renders on the visible home
+        // list with the app active, not under a pushed screen.
+        let onScreen = homeListVisible && scenePhase == .active
+        return ProjectDigestCard(
+            project: project, summary: summary, since: digest.digest?.since ?? "",
+            asOf: digest.digest?.asOf ?? "",
+            open: { show($0) }, dismiss: { withAnimation { digest.dismiss() } },
+            shown: { if onScreen { await digest.acknowledge() } })
     }
 
     /// Pull-to-refresh reloads the sessions and, alongside, the health checks.
@@ -1923,6 +1958,9 @@ struct LandingView: View {
                 Section {
                     ProjectLoopStatusLine(model: loop, open: loopLineAction)
                 }
+            }
+            if let card = digestCard(model) {
+                Section { card }
             }
             if let warning = model.partialWarning {
                 Label(warning, systemImage: "exclamationmark.triangle.fill")
@@ -2245,6 +2283,7 @@ struct LandingView: View {
             model = SessionListModel(source: client, readMarks: app.readMarks, pinsDefaults: .standard)
             health = HealthModel(source: client)
             ownerTasks = OwnerTasksModel(source: client)
+            projectDigest = ProjectDigestModel(source: client)
             allowance = SubscriptionAllowanceMeterModel(source: client, cache: app.dataCache)
             presetActions = PresetActionsModel(source: client, cache: app.dataCache)
             search = SessionSearchModel(source: client)
@@ -2324,6 +2363,17 @@ struct LandingView: View {
             return
         }
         model.selectedProject = name
+    }
+
+    /// Load the scoped project's "Since you last looked" card; the unscoped
+    /// feed has none.
+    private func loadProjectDigest() async {
+        guard let digest = projectDigest else { return }
+        guard let project = model?.selectedProject, !project.isEmpty else {
+            digest.clear()
+            return
+        }
+        await digest.load(project: project)
     }
 
     /// Load the scoped project's loop for its status line, then keep it

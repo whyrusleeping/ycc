@@ -66,6 +66,7 @@ public enum UsageAnalyticsCatalog {
         "backlog.project_menu",
         "task.status", "task.start_work", "task.start_work_options", "task.delete", "task.owner_done",
         "home.your_tasks", "your_tasks.open_task", "your_tasks.done",
+        "project.digest_dismiss", "project.digest_task", "project.digest_more", "project.digest_loop",
         "loop.start", "loop.stop", "loop.resize",
         "new_session.workstream", "new_session.project_menu",
         "workstreams.preview", "workstreams.merge", "workstreams.retry", "workstreams.discard",

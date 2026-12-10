@@ -5904,6 +5904,54 @@ th[aria-sort="descending"] .sort-btn {
   white-space: nowrap;
 }
 
+/* Project home: "Since you last looked" digest card (0660) */
+.digest-card {
+  margin: 0 0 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  font-size: var(--fs-sm);
+}
+
+.digest-card-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.digest-card-headline {
+  color: var(--fg-muted);
+}
+
+.digest-card-group {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+  min-width: 0;
+}
+
+.digest-card-label {
+  flex: none;
+  min-width: 10em;
+  color: var(--fg-muted);
+}
+
+.digest-card-tasks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  min-width: 0;
+}
+
+.digest-card-tasks .task-link {
+  max-width: 28em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* Backlog page: automatic backlog grooming (0533) */
 .groom-banner {
   margin: 0 0 10px;

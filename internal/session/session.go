@@ -2438,6 +2438,7 @@ type Manager struct {
 	followUpMu        sync.Mutex
 	readMarkMu        sync.Mutex
 	doneMarkMu        sync.Mutex
+	projectDigestMu   sync.Mutex // serializes .ycc/project-digest.json updates
 	quickReplies      quickReplyStore
 	publishMu         sync.Mutex     // guards publications
 	publishOpMu       sync.Mutex     // serializes PublishFile's check-then-upload

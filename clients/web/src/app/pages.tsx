@@ -22,6 +22,7 @@ import { HistoryPage } from "../features/history/HistoryPage";
 import { GetStarted } from "../features/onboarding/GetStarted";
 import { MemoryPage, PlansPage } from "../features/memory/MemoryPage";
 import { ProjectsPage } from "../features/projects/ProjectsPage";
+import { DigestCard } from "../features/projects/DigestCard";
 import { YourTasksPage } from "../features/backlog/YourTasks";
 import { SettingsPage } from "../features/settings/SettingsPage";
 import { UsagePage } from "../features/usage/UsagePage";
@@ -69,6 +70,7 @@ export function ProjectPage() {
           <PresetButtons project={project} placements={[PLACEMENT.onboarding, PLACEMENT.project]} />
         </div>
       </header>
+      <DigestCard project={project} />
       <SessionList scope={project} variant="page" />
     </div>
   );

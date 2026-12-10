@@ -1314,6 +1314,67 @@ message CompleteOwnerTaskRequest {
 }
 message CompleteOwnerTaskResponse { TaskDetail task = 1; }
 
+// "Since you last looked" (spec §18.5): what changed in a project's backlog and
+// work loop after a baseline, derived from daemon state without a model turn.
+// The daemon dates each task's status, and its becoming an open owner task, from
+// a journal it updates on every GetProjectDigest (a change it has not seen is
+// dated by the task file's mtime), so changed_at is an estimate. A digest
+// covers changes up to its as_of; later ones wait for the next.
+message GetProjectDigestRequest {
+  string project = 1; // registered project; empty allowed only when exactly one exists
+  // RFC3339 baseline. Empty uses the project's seen mark (MarkProjectDigestSeen),
+  // or the last 24 hours before the first mark. A client keeping a card on
+  // screen passes that card's since to refresh it.
+  string since = 2;
+}
+message ProjectDigestTask {
+  string id = 1;
+  string title = 2;
+  string status = 3;
+  // RFC3339: when the task entered its status; in owner_tasks, when it became
+  // an open owner task.
+  string changed_at = 4;
+  bool owner = 5;        // an owner task (spec §6.2)
+}
+// The project's latest work loop.
+message ProjectDigestLoop {
+  string state = 1;       // running | waiting | stopping | finished
+  string outcome = 2;     // outcome line once finished
+  string started_at = 3;  // RFC3339
+  string finished_at = 4; // RFC3339; empty unless finished
+  int32 sessions_run = 5;
+  int32 completed = 6;    // tasks the loop completed
+  int32 blocked = 7;
+  int32 in_review = 8;
+}
+message GetProjectDigestResponse {
+  string since = 1;        // RFC3339 baseline used
+  string as_of = 2;        // RFC3339 daemon time of the scan; MarkProjectDigestSeen takes it
+  string seen_through = 3; // RFC3339 seen mark; empty before the first
+  // Something below changed after since: a task completed, blocked or went
+  // into review, an owner task opened, or the loop started or finished.
+  // Clients hide the card when false.
+  bool changed = 4;
+  repeated ProjectDigestTask completed = 5; // done after since, newest first
+  repeated ProjectDigestTask blocked = 6;   // became blocked after since
+  repeated ProjectDigestTask in_review = 7; // went into review after since
+  // Every open owner task, newest first; changed_at after since marks new ones.
+  repeated ProjectDigestTask owner_tasks = 8;
+  // The latest loop while it is active or if it started or finished after
+  // since; unset otherwise.
+  ProjectDigestLoop loop = 9;
+}
+// MarkProjectDigestSeen advances the project's seen mark, shared by every
+// client. It only moves forward; stamps later than the daemon's clock are
+// clamped to it.
+message MarkProjectDigestSeenRequest {
+  string project = 1;
+  string seen_through = 2; // RFC3339, normally GetProjectDigestResponse.as_of
+}
+message MarkProjectDigestSeenResponse {
+  string seen_through = 1; // the resulting mark
+}
+
 // DeleteTask removes a backlog task file. Tasks that are not done drop the id
 // from their depends_on so they are not left blocked on a missing task; done
 // tasks keep their recorded dependencies.
@@ -2385,6 +2446,10 @@ service SessionService {
   rpc ListOwnerTasks(ListOwnerTasksRequest) returns (ListOwnerTasksResponse);
   // CompleteOwnerTask marks an owner task done with the user's outcome note.
   rpc CompleteOwnerTask(CompleteOwnerTaskRequest) returns (CompleteOwnerTaskResponse);
+  // GetProjectDigest summarizes what changed in a project since the user last
+  // looked; MarkProjectDigestSeen advances that mark.
+  rpc GetProjectDigest(GetProjectDigestRequest) returns (GetProjectDigestResponse);
+  rpc MarkProjectDigestSeen(MarkProjectDigestSeenRequest) returns (MarkProjectDigestSeenResponse);
   // GetBacklogGroom reports a project's daemon-scheduled backlog grooming:
   // whether it is on, the live automatic groom, and the latest run.
   rpc GetBacklogGroom(GetBacklogGroomRequest) returns (GetBacklogGroomResponse);

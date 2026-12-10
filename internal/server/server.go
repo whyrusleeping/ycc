@@ -2106,6 +2106,65 @@ func (s *Server) CompleteOwnerTask(_ context.Context, req *connect.Request[v1.Co
 	return connect.NewResponse(&v1.CompleteOwnerTaskResponse{Task: s.taskDetail(req.Msg.Project, t, tasks)}), nil
 }
 
+// GetProjectDigest reports what changed in a project since the user last looked.
+func (s *Server) GetProjectDigest(_ context.Context, req *connect.Request[v1.GetProjectDigestRequest]) (*connect.Response[v1.GetProjectDigestResponse], error) {
+	var since time.Time
+	if req.Msg.Since != "" {
+		t, err := time.Parse(time.RFC3339Nano, req.Msg.Since)
+		if err != nil {
+			return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("since: %w", err))
+		}
+		since = t
+	}
+	d, err := s.mgr.ProjectDigest(req.Msg.Project, since)
+	if err != nil {
+		if errors.Is(err, session.ErrUnknownProject) {
+			return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		}
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	rows := func(tasks []session.DigestTask) []*v1.ProjectDigestTask {
+		out := make([]*v1.ProjectDigestTask, 0, len(tasks))
+		for _, t := range tasks {
+			out = append(out, &v1.ProjectDigestTask{Id: t.ID, Title: t.Title, Status: t.Status,
+				ChangedAt: rfc3339(t.ChangedAt.UTC()), Owner: t.Owner})
+		}
+		return out
+	}
+	resp := &v1.GetProjectDigestResponse{
+		Since:       rfc3339(d.Since.UTC()),
+		AsOf:        rfc3339(d.AsOf.UTC()),
+		SeenThrough: rfc3339(d.SeenThrough.UTC()),
+		Changed:     d.Changed,
+		Completed:   rows(d.Completed),
+		Blocked:     rows(d.Blocked),
+		InReview:    rows(d.InReview),
+		OwnerTasks:  rows(d.OwnerTasks),
+	}
+	if l := d.Loop; l != nil {
+		resp.Loop = &v1.ProjectDigestLoop{State: l.State, Outcome: l.Outcome,
+			StartedAt: rfc3339(l.StartedAt.UTC()), FinishedAt: rfc3339(l.FinishedAt.UTC()),
+			SessionsRun: int32(l.SessionsRun), Completed: int32(l.Completed), Blocked: int32(l.Blocked), InReview: int32(l.InReview)}
+	}
+	return connect.NewResponse(resp), nil
+}
+
+// MarkProjectDigestSeen advances a project's shared digest seen mark.
+func (s *Server) MarkProjectDigestSeen(_ context.Context, req *connect.Request[v1.MarkProjectDigestSeenRequest]) (*connect.Response[v1.MarkProjectDigestSeenResponse], error) {
+	t, err := time.Parse(time.RFC3339Nano, req.Msg.SeenThrough)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("seen_through: %w", err))
+	}
+	got, err := s.mgr.MarkProjectDigestSeen(req.Msg.Project, t)
+	if err != nil {
+		if errors.Is(err, session.ErrUnknownProject) {
+			return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		}
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	return connect.NewResponse(&v1.MarkProjectDigestSeenResponse{SeenThrough: rfc3339(got.UTC())}), nil
+}
+
 // DeleteTask removes a backlog task. Like UpdateTask it takes only the docs
 // Store lock, not the worktree execution lease.
 func (s *Server) DeleteTask(_ context.Context, req *connect.Request[v1.DeleteTaskRequest]) (*connect.Response[v1.DeleteTaskResponse], error) {

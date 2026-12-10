@@ -46,7 +46,12 @@ regions:
   the user answered or messaged is theirs: inbox, Manual filter and unread marks. History
   pages a branch's commits (branch picker, including workstream branches) with session and task
   badges, and opens a commit's diff in the inspector;
-- a main pane showing the selected surface, typically a session transcript with its composer;
+- a main pane showing the selected surface, typically a session transcript with its composer. A
+  project's page (`/p/<project>`) opens with the "Since you last looked" card (spec §18.5) above
+  its sessions when anything changed: task links grouped as completed, blocked, in review and new
+  for you, plus the work loop's line. The page fetches the digest once per visit and advances the
+  shared seen mark once the card shows in a visible tab; the card stays until dismissed or the page
+  is left;
 - a closable, resizable inspector pane for contextual detail: task detail, commit or working-tree
   diffs, file contents, and expanded tool or reasoning rows, so detail opens beside the transcript
   instead of replacing it. Its width adapts to preserve a readable conversation at laptop widths;

@@ -245,6 +245,12 @@ const (
 	// SessionServiceCompleteOwnerTaskProcedure is the fully-qualified name of the SessionService's
 	// CompleteOwnerTask RPC.
 	SessionServiceCompleteOwnerTaskProcedure = "/ycc.v1.SessionService/CompleteOwnerTask"
+	// SessionServiceGetProjectDigestProcedure is the fully-qualified name of the SessionService's
+	// GetProjectDigest RPC.
+	SessionServiceGetProjectDigestProcedure = "/ycc.v1.SessionService/GetProjectDigest"
+	// SessionServiceMarkProjectDigestSeenProcedure is the fully-qualified name of the SessionService's
+	// MarkProjectDigestSeen RPC.
+	SessionServiceMarkProjectDigestSeenProcedure = "/ycc.v1.SessionService/MarkProjectDigestSeen"
 	// SessionServiceGetBacklogGroomProcedure is the fully-qualified name of the SessionService's
 	// GetBacklogGroom RPC.
 	SessionServiceGetBacklogGroomProcedure = "/ycc.v1.SessionService/GetBacklogGroom"
@@ -514,6 +520,10 @@ type SessionServiceClient interface {
 	ListOwnerTasks(context.Context, *connect.Request[v1.ListOwnerTasksRequest]) (*connect.Response[v1.ListOwnerTasksResponse], error)
 	// CompleteOwnerTask marks an owner task done with the user's outcome note.
 	CompleteOwnerTask(context.Context, *connect.Request[v1.CompleteOwnerTaskRequest]) (*connect.Response[v1.CompleteOwnerTaskResponse], error)
+	// GetProjectDigest summarizes what changed in a project since the user last
+	// looked; MarkProjectDigestSeen advances that mark.
+	GetProjectDigest(context.Context, *connect.Request[v1.GetProjectDigestRequest]) (*connect.Response[v1.GetProjectDigestResponse], error)
+	MarkProjectDigestSeen(context.Context, *connect.Request[v1.MarkProjectDigestSeenRequest]) (*connect.Response[v1.MarkProjectDigestSeenResponse], error)
 	// GetBacklogGroom reports a project's daemon-scheduled backlog grooming:
 	// whether it is on, the live automatic groom, and the latest run.
 	GetBacklogGroom(context.Context, *connect.Request[v1.GetBacklogGroomRequest]) (*connect.Response[v1.GetBacklogGroomResponse], error)
@@ -1043,6 +1053,18 @@ func NewSessionServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(sessionServiceMethods.ByName("CompleteOwnerTask")),
 			connect.WithClientOptions(opts...),
 		),
+		getProjectDigest: connect.NewClient[v1.GetProjectDigestRequest, v1.GetProjectDigestResponse](
+			httpClient,
+			baseURL+SessionServiceGetProjectDigestProcedure,
+			connect.WithSchema(sessionServiceMethods.ByName("GetProjectDigest")),
+			connect.WithClientOptions(opts...),
+		),
+		markProjectDigestSeen: connect.NewClient[v1.MarkProjectDigestSeenRequest, v1.MarkProjectDigestSeenResponse](
+			httpClient,
+			baseURL+SessionServiceMarkProjectDigestSeenProcedure,
+			connect.WithSchema(sessionServiceMethods.ByName("MarkProjectDigestSeen")),
+			connect.WithClientOptions(opts...),
+		),
 		getBacklogGroom: connect.NewClient[v1.GetBacklogGroomRequest, v1.GetBacklogGroomResponse](
 			httpClient,
 			baseURL+SessionServiceGetBacklogGroomProcedure,
@@ -1384,6 +1406,8 @@ type sessionServiceClient struct {
 	deleteTask                *connect.Client[v1.DeleteTaskRequest, v1.DeleteTaskResponse]
 	listOwnerTasks            *connect.Client[v1.ListOwnerTasksRequest, v1.ListOwnerTasksResponse]
 	completeOwnerTask         *connect.Client[v1.CompleteOwnerTaskRequest, v1.CompleteOwnerTaskResponse]
+	getProjectDigest          *connect.Client[v1.GetProjectDigestRequest, v1.GetProjectDigestResponse]
+	markProjectDigestSeen     *connect.Client[v1.MarkProjectDigestSeenRequest, v1.MarkProjectDigestSeenResponse]
 	getBacklogGroom           *connect.Client[v1.GetBacklogGroomRequest, v1.GetBacklogGroomResponse]
 	listPlans                 *connect.Client[v1.ListPlansRequest, v1.ListPlansResponse]
 	getPlan                   *connect.Client[v1.GetPlanRequest, v1.GetPlanResponse]
@@ -1790,6 +1814,16 @@ func (c *sessionServiceClient) CompleteOwnerTask(ctx context.Context, req *conne
 	return c.completeOwnerTask.CallUnary(ctx, req)
 }
 
+// GetProjectDigest calls ycc.v1.SessionService.GetProjectDigest.
+func (c *sessionServiceClient) GetProjectDigest(ctx context.Context, req *connect.Request[v1.GetProjectDigestRequest]) (*connect.Response[v1.GetProjectDigestResponse], error) {
+	return c.getProjectDigest.CallUnary(ctx, req)
+}
+
+// MarkProjectDigestSeen calls ycc.v1.SessionService.MarkProjectDigestSeen.
+func (c *sessionServiceClient) MarkProjectDigestSeen(ctx context.Context, req *connect.Request[v1.MarkProjectDigestSeenRequest]) (*connect.Response[v1.MarkProjectDigestSeenResponse], error) {
+	return c.markProjectDigestSeen.CallUnary(ctx, req)
+}
+
 // GetBacklogGroom calls ycc.v1.SessionService.GetBacklogGroom.
 func (c *sessionServiceClient) GetBacklogGroom(ctx context.Context, req *connect.Request[v1.GetBacklogGroomRequest]) (*connect.Response[v1.GetBacklogGroomResponse], error) {
 	return c.getBacklogGroom.CallUnary(ctx, req)
@@ -2149,6 +2183,10 @@ type SessionServiceHandler interface {
 	ListOwnerTasks(context.Context, *connect.Request[v1.ListOwnerTasksRequest]) (*connect.Response[v1.ListOwnerTasksResponse], error)
 	// CompleteOwnerTask marks an owner task done with the user's outcome note.
 	CompleteOwnerTask(context.Context, *connect.Request[v1.CompleteOwnerTaskRequest]) (*connect.Response[v1.CompleteOwnerTaskResponse], error)
+	// GetProjectDigest summarizes what changed in a project since the user last
+	// looked; MarkProjectDigestSeen advances that mark.
+	GetProjectDigest(context.Context, *connect.Request[v1.GetProjectDigestRequest]) (*connect.Response[v1.GetProjectDigestResponse], error)
+	MarkProjectDigestSeen(context.Context, *connect.Request[v1.MarkProjectDigestSeenRequest]) (*connect.Response[v1.MarkProjectDigestSeenResponse], error)
 	// GetBacklogGroom reports a project's daemon-scheduled backlog grooming:
 	// whether it is on, the live automatic groom, and the latest run.
 	GetBacklogGroom(context.Context, *connect.Request[v1.GetBacklogGroomRequest]) (*connect.Response[v1.GetBacklogGroomResponse], error)
@@ -2674,6 +2712,18 @@ func NewSessionServiceHandler(svc SessionServiceHandler, opts ...connect.Handler
 		connect.WithSchema(sessionServiceMethods.ByName("CompleteOwnerTask")),
 		connect.WithHandlerOptions(opts...),
 	)
+	sessionServiceGetProjectDigestHandler := connect.NewUnaryHandler(
+		SessionServiceGetProjectDigestProcedure,
+		svc.GetProjectDigest,
+		connect.WithSchema(sessionServiceMethods.ByName("GetProjectDigest")),
+		connect.WithHandlerOptions(opts...),
+	)
+	sessionServiceMarkProjectDigestSeenHandler := connect.NewUnaryHandler(
+		SessionServiceMarkProjectDigestSeenProcedure,
+		svc.MarkProjectDigestSeen,
+		connect.WithSchema(sessionServiceMethods.ByName("MarkProjectDigestSeen")),
+		connect.WithHandlerOptions(opts...),
+	)
 	sessionServiceGetBacklogGroomHandler := connect.NewUnaryHandler(
 		SessionServiceGetBacklogGroomProcedure,
 		svc.GetBacklogGroom,
@@ -3084,6 +3134,10 @@ func NewSessionServiceHandler(svc SessionServiceHandler, opts ...connect.Handler
 			sessionServiceListOwnerTasksHandler.ServeHTTP(w, r)
 		case SessionServiceCompleteOwnerTaskProcedure:
 			sessionServiceCompleteOwnerTaskHandler.ServeHTTP(w, r)
+		case SessionServiceGetProjectDigestProcedure:
+			sessionServiceGetProjectDigestHandler.ServeHTTP(w, r)
+		case SessionServiceMarkProjectDigestSeenProcedure:
+			sessionServiceMarkProjectDigestSeenHandler.ServeHTTP(w, r)
 		case SessionServiceGetBacklogGroomProcedure:
 			sessionServiceGetBacklogGroomHandler.ServeHTTP(w, r)
 		case SessionServiceListPlansProcedure:
@@ -3467,6 +3521,14 @@ func (UnimplementedSessionServiceHandler) ListOwnerTasks(context.Context, *conne
 
 func (UnimplementedSessionServiceHandler) CompleteOwnerTask(context.Context, *connect.Request[v1.CompleteOwnerTaskRequest]) (*connect.Response[v1.CompleteOwnerTaskResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ycc.v1.SessionService.CompleteOwnerTask is not implemented"))
+}
+
+func (UnimplementedSessionServiceHandler) GetProjectDigest(context.Context, *connect.Request[v1.GetProjectDigestRequest]) (*connect.Response[v1.GetProjectDigestResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ycc.v1.SessionService.GetProjectDigest is not implemented"))
+}
+
+func (UnimplementedSessionServiceHandler) MarkProjectDigestSeen(context.Context, *connect.Request[v1.MarkProjectDigestSeenRequest]) (*connect.Response[v1.MarkProjectDigestSeenResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ycc.v1.SessionService.MarkProjectDigestSeen is not implemented"))
 }
 
 func (UnimplementedSessionServiceHandler) GetBacklogGroom(context.Context, *connect.Request[v1.GetBacklogGroomRequest]) (*connect.Response[v1.GetBacklogGroomResponse], error) {

@@ -2065,6 +2065,18 @@ completed with an outcome note (`CompleteOwnerTask`). Mutation remains explicit 
 clients do not maintain a second backlog representation. Deleting a task removes its file and drops
 its id from the dependencies of tasks that are not done; done tasks keep their recorded history.
 
+A project's home shows a dismissible "Since you last looked" card (`GetProjectDigest`) when
+anything changed after the user's last look: tasks completed, blocked or sent to review, owner
+tasks opened, and the latest work loop's start or finish. The daemon derives it from its own state
+without a model turn. Task files carry only an `updated` day, so the daemon keeps a status journal
+in `.ycc/project-digest.json`: each task's status and when it entered it, and when it became an
+open owner task. Each digest scan dates a change the journal has not seen by the task file's
+mtime, kept after the previous scan and the seen mark and no later than the digest's `as_of`; on
+the first scan the end of the `updated` day caps it, so a fresh clone does not read as all new. The last look is a seen mark shared by every client,
+like session read marks (§18.6). A client advances it to the digest's `as_of` when the card shows
+(`MarkProjectDigestSeen`) and keeps the card until it is dismissed or the user leaves the
+project. Before the first mark the card covers the last 24 hours.
+
 ### 18.6 Session history and reopen
 
 Projects expose session history, transcripts, commit diffs, plans, memory, usage, allowance, work

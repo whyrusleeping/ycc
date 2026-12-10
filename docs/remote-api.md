@@ -335,6 +335,7 @@ JSON="Content-Type: application/json"
 | [`ResumeSession`](#resumesession) | re-open a persisted session on its existing log |
 | [`ListBacklog`](#listbacklog) / [`GetTask`](#gettask) | browse the durable backlog |
 | [`GetBacklogGroom`](#getbackloggroom) | automatic backlog grooming: enabled, running groom, latest run |
+| [`GetProjectDigest` / `MarkProjectDigestSeen`](#getprojectdigest--markprojectdigestseen) | what changed in a project since the user last looked / advance that shared mark |
 | [`GetMemory`](#getmemory) | read the project's agent memory (memory.md) |
 | [`GetUsage`](#getusage) | priced token-usage breakdown |
 | [`GetBudget`](#getbudget) | configured spend-guard caps |
@@ -1268,6 +1269,40 @@ curl -sS -H "$AUTH" -H "$JSON" -d '{}' \
   "outcome":"finished","changed":12,"batch":["0412","0415"],"report":"...Flagged for the user: 1 (task 0533)"},
  "decisionsTaskId":"0533",
  "pendingChanged":4,"churnThreshold":10,"nextEligibleUnix":"1790086400"}
+```
+
+### GetProjectDigest / MarkProjectDigestSeen
+
+The project home's "Since you last looked" card (spec §18.5). `GetProjectDigest` lists tasks that
+completed (`completed`), became blocked (`blocked`) or went into review (`inReview`) after the
+baseline `since`, newest first, every open owner task (`ownerTasks`; there `changedAt` is when the
+task became an open owner task, and one after `since` marks a new one), and the latest work loop
+(`loop`) while it is active or if it started or finished after `since`. `changedAt` is when the
+task entered its status, estimated by the daemon from the task file's mtime; a digest covers
+changes up to its `asOf`, and later ones wait for the next. `changed` is false when none of that is
+new, and clients then hide the card. An
+empty request `since` uses the project's seen mark (`seenThrough`), or the last 24 hours before the
+first mark; a client keeping a card on screen passes that card's `since` to refresh it.
+`MarkProjectDigestSeen` advances the seen mark, shared by every client, normally to the digest's
+`asOf`. Marks only move forward and are clamped to the daemon's clock.
+
+```
+curl -sS -H "$AUTH" -H "$JSON" -d '{"project":"jam"}' \
+  $B/ycc.v1.SessionService/GetProjectDigest
+```
+
+```json
+{"since":"2026-12-09T07:10:29.313Z","asOf":"2026-12-10T07:10:29.313Z","changed":true,
+ "completed":[{"id":"0003","title":"Nightly report email","status":"done","changedAt":"2026-12-10T07:10:29.163Z"}],
+ "blocked":[{"id":"0004","title":"Migrate the scraper","status":"blocked","changedAt":"2026-12-10T07:10:29.191Z"}],
+ "ownerTasks":[{"id":"0006","title":"Buy datacenter egress","status":"todo","changedAt":"2026-12-10T07:10:29.235Z","owner":true}],
+ "loop":{"state":"finished","outcome":"no ready tasks","startedAt":"2026-12-10T05:00:00Z","finishedAt":"2026-12-10T06:40:00Z","sessionsRun":3,"completed":2}}
+```
+
+```
+curl -sS -H "$AUTH" -H "$JSON" -d '{"project":"jam","seenThrough":"2026-12-10T07:10:29.313Z"}' \
+  $B/ycc.v1.SessionService/MarkProjectDigestSeen
+# {"seenThrough":"2026-12-10T07:10:29.313Z"}
 ```
 
 ### GetMemory

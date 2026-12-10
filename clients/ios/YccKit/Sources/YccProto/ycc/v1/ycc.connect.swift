@@ -292,6 +292,14 @@ public protocol Ycc_V1_SessionServiceClientInterface: Sendable {
     @available(iOS 13, *)
     func `completeOwnerTask`(request: Ycc_V1_CompleteOwnerTaskRequest, headers: Connect.Headers) async -> ResponseMessage<Ycc_V1_CompleteOwnerTaskResponse>
 
+    /// GetProjectDigest summarizes what changed in a project since the user last
+    /// looked; MarkProjectDigestSeen advances that mark.
+    @available(iOS 13, *)
+    func `getProjectDigest`(request: Ycc_V1_GetProjectDigestRequest, headers: Connect.Headers) async -> ResponseMessage<Ycc_V1_GetProjectDigestResponse>
+
+    @available(iOS 13, *)
+    func `markProjectDigestSeen`(request: Ycc_V1_MarkProjectDigestSeenRequest, headers: Connect.Headers) async -> ResponseMessage<Ycc_V1_MarkProjectDigestSeenResponse>
+
     /// GetBacklogGroom reports a project's daemon-scheduled backlog grooming:
     /// whether it is on, the live automatic groom, and the latest run.
     @available(iOS 13, *)
@@ -834,6 +842,16 @@ public final class Ycc_V1_SessionServiceClient: Ycc_V1_SessionServiceClientInter
     }
 
     @available(iOS 13, *)
+    public func `getProjectDigest`(request: Ycc_V1_GetProjectDigestRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Ycc_V1_GetProjectDigestResponse> {
+        return await self.client.unary(path: "/ycc.v1.SessionService/GetProjectDigest", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `markProjectDigestSeen`(request: Ycc_V1_MarkProjectDigestSeenRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Ycc_V1_MarkProjectDigestSeenResponse> {
+        return await self.client.unary(path: "/ycc.v1.SessionService/MarkProjectDigestSeen", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
     public func `getBacklogGroom`(request: Ycc_V1_GetBacklogGroomRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Ycc_V1_GetBacklogGroomResponse> {
         return await self.client.unary(path: "/ycc.v1.SessionService/GetBacklogGroom", idempotencyLevel: .unknown, request: request, headers: headers)
     }
@@ -1127,6 +1145,8 @@ public final class Ycc_V1_SessionServiceClient: Ycc_V1_SessionServiceClientInter
             public static let deleteTask = Connect.MethodSpec(name: "DeleteTask", service: "ycc.v1.SessionService", type: .unary)
             public static let listOwnerTasks = Connect.MethodSpec(name: "ListOwnerTasks", service: "ycc.v1.SessionService", type: .unary)
             public static let completeOwnerTask = Connect.MethodSpec(name: "CompleteOwnerTask", service: "ycc.v1.SessionService", type: .unary)
+            public static let getProjectDigest = Connect.MethodSpec(name: "GetProjectDigest", service: "ycc.v1.SessionService", type: .unary)
+            public static let markProjectDigestSeen = Connect.MethodSpec(name: "MarkProjectDigestSeen", service: "ycc.v1.SessionService", type: .unary)
             public static let getBacklogGroom = Connect.MethodSpec(name: "GetBacklogGroom", service: "ycc.v1.SessionService", type: .unary)
             public static let listPlans = Connect.MethodSpec(name: "ListPlans", service: "ycc.v1.SessionService", type: .unary)
             public static let getPlan = Connect.MethodSpec(name: "GetPlan", service: "ycc.v1.SessionService", type: .unary)
