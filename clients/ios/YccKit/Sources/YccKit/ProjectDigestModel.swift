@@ -31,8 +31,7 @@ extension YccClient: ProjectDigestSource {
     }
 }
 
-/// What a digest card shows: a headline, task groups, and the work loop's line.
-/// A port of the web client's `digestSummary`.
+/// Changes since the baseline, grouped for display, plus the latest work loop.
 public struct ProjectDigestSummary: Equatable, Sendable {
     public enum GroupKind: String, Sendable { case completed, blocked, inReview, owner }
 
@@ -43,14 +42,10 @@ public struct ProjectDigestSummary: Equatable, Sendable {
         public var id: String { kind.rawValue }
     }
 
-    /// "3 completed · 1 blocked · 1 new for you".
+    /// Independent counts of changes, not counts of the deduplicated display rows.
     public let headline: String
     public let groups: [Group]
-    /// The loop's line, or nil when the digest carries no loop.
-    public let loop: String?
-
-    /// How many tasks a group lists before "+N more".
-    public static let groupLimit = 4
+    public let loop: Ycc_V1_ProjectDigestLoop?
 
     /// The card's content, or nil when nothing changed after the digest's
     /// baseline (the card is hidden). Of the open owner tasks it lists only
@@ -67,34 +62,103 @@ public struct ProjectDigestSummary: Equatable, Sendable {
         func add(_ kind: GroupKind, _ label: String, _ tasks: [Ycc_V1_ProjectDigestTask]) {
             if !tasks.isEmpty { groups.append(Group(kind: kind, label: label, tasks: tasks)) }
         }
-        add(.completed, "Completed", d.completed)
-        add(.blocked, "Blocked", d.blocked)
-        add(.inReview, "In review", d.inReview)
+        let displayedOwnerIDs = Set(newOwner.map(\.id))
         add(.owner, "New for you", newOwner)
+        add(.inReview, "In review", d.inReview.filter { !displayedOwnerIDs.contains($0.id) })
+        add(.blocked, "Blocked", d.blocked.filter { !displayedOwnerIDs.contains($0.id) })
+        add(.completed, "Completed", d.completed)
+
         var parts: [String] = []
-        if !d.completed.isEmpty { parts.append("\(d.completed.count) completed") }
-        if !d.blocked.isEmpty { parts.append("\(d.blocked.count) blocked") }
-        if !d.inReview.isEmpty { parts.append("\(d.inReview.count) in review") }
+        func count(_ n: Int, _ status: String) {
+            if n > 0 { parts.append("\(n) \(n == 1 ? "task" : "tasks") \(status)") }
+        }
+        count(d.completed.count, "completed")
+        count(d.blocked.count, "blocked")
+        count(d.inReview.count, "in review")
         if !newOwner.isEmpty { parts.append("\(newOwner.count) new for you") }
-        let loop = d.hasLoop ? loopLine(d.loop) : nil
-        if parts.isEmpty, let loop { parts.append(loop) }
+        let loop = d.hasLoop ? d.loop : nil
+        if parts.isEmpty, let loop {
+            parts.append("Work loop \(loop.state.isEmpty ? "running" : loop.state)")
+        }
         return ProjectDigestSummary(
             headline: parts.isEmpty ? "Changes" : parts.joined(separator: " · "),
             groups: groups, loop: loop)
     }
 
-    /// "Work loop finished: <outcome> · 3 sessions, 2 completed".
-    public static func loopLine(_ l: Ycc_V1_ProjectDigestLoop) -> String {
+    /// Counts for the entire run (not changes since the baseline), without a label.
+    public static func runTotals(_ l: Ycc_V1_ProjectDigestLoop) -> String? {
         var counts: [String] = []
         if l.sessionsRun > 0 { counts.append("\(l.sessionsRun) \(l.sessionsRun == 1 ? "session" : "sessions")") }
         if l.completed > 0 { counts.append("\(l.completed) completed") }
         if l.blocked > 0 { counts.append("\(l.blocked) blocked") }
         if l.inReview > 0 { counts.append("\(l.inReview) in review") }
-        let tail = counts.isEmpty ? "" : " · " + counts.joined(separator: ", ")
-        if l.state == "finished" {
-            return "Work loop finished" + (l.outcome.isEmpty ? "" : ": \(l.outcome)") + tail
+        return counts.isEmpty ? nil : counts.joined(separator: ", ")
+    }
+
+    /// A short excerpt from the relevant section, never a guess about what was done.
+    public static func recapNote(_ detail: Ycc_V1_TaskDetail) -> String? {
+        let body = detail.body.replacingOccurrences(of: "\r\n", with: "\n")
+        let blocks = MarkdownBlocks.parse(body)
+        let section: String
+        switch detail.status {
+        case "done": section = "Outcome"
+        case "blocked":
+            let ids = detail.blockedBy.filter { !$0.isEmpty }
+            let dependencies = ids.isEmpty ? nil : "Blocked by " + ids.joined(separator: ", ")
+            let reasons = [dependencies, latestBlockedReason(in: blocks)].compactMap { $0 }
+            if !reasons.isEmpty { return excerpt(reasons.joined(separator: " · ")) }
+            section = "Description"
+        case "in_review": section = "Description"
+        default:
+            guard detail.assignee == "owner" else { return nil }
+            section = "Description"
         }
-        return "Work loop \(l.state.isEmpty ? "running" : l.state)" + tail
+
+        var inSection = false
+        for block in blocks {
+            switch block {
+            case .heading(let level, let text):
+                inSection = level == 2 && text.caseInsensitiveCompare(section) == .orderedSame
+            case .markdown(let text) where inSection:
+                let paragraph = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                // Compacted tasks can carry a separate Commit: footer under Outcome.
+                guard !(section == "Outcome" && paragraph.hasPrefix("Commit:")),
+                      paragraph.caseInsensitiveCompare(detail.title) != .orderedSame else { return nil }
+                return excerpt(paragraph)
+            default: continue
+            }
+        }
+        return nil
+    }
+
+    /// The orchestrator appends a one-line work-log bullet with this exact marker.
+    private static func latestBlockedReason(in blocks: [MarkdownBlock]) -> String? {
+        var inLog = false
+        var reason: String?
+        for block in blocks {
+            switch block {
+            case .heading(let level, let text):
+                inLog = level == 2 && text.caseInsensitiveCompare("Work log") == .orderedSame
+            case .markdown(let text) where inLog:
+                for line in text.split(whereSeparator: \.isNewline) {
+                    // MarkdownBlocks normalizes list markers to bullets.
+                    guard line.trimmingCharacters(in: .whitespaces).hasPrefix("• "),
+                          let marker = line.range(of: ": BLOCKED — ") else { continue }
+                    let value = line[marker.upperBound...].trimmingCharacters(in: .whitespaces)
+                    if !value.isEmpty { reason = value }
+                }
+            default: continue
+            }
+        }
+        return reason
+    }
+
+    private static func excerpt(_ text: String) -> String {
+        let limit = 200
+        guard text.count > limit else { return text }
+        let prefix = text.prefix(limit - 1)
+        let end = prefix.lastIndex(where: \.isWhitespace) ?? prefix.endIndex
+        return String(prefix[..<end]) + "…"
     }
 
     /// Parses a daemon RFC 3339 stamp (with or without fractional seconds).
@@ -152,16 +216,17 @@ public final class ProjectDigestModel {
         }
     }
 
-    /// Advances the shared seen mark to the shown digest's `as_of`.
-    public func acknowledge() async {
-        guard let project, let digest, digest.changed, acknowledged != digest.asOf else { return }
-        acknowledged = digest.asOf
+    /// Advances the shared seen mark only for the card that actually became visible.
+    public func acknowledge(project: String, asOf: String) async {
+        guard !Task.isCancelled, self.project == project, let digest, digest.changed,
+              !asOf.isEmpty, digest.asOf == asOf, acknowledged != asOf else { return }
+        acknowledged = asOf
         do {
-            try await source.markProjectDigestSeen(project: project, through: digest.asOf)
-        } catch YccError.unauthorized {
-            unauthorized = true
+            try await source.markProjectDigestSeen(project: project, through: asOf)
         } catch {
+            guard self.project == project, self.digest?.asOf == asOf, acknowledged == asOf else { return }
             acknowledged = nil
+            if case YccError.unauthorized = error { unauthorized = true }
         }
     }
 

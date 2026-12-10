@@ -142,9 +142,10 @@ the listed turn end. It settles the same turn, with the same eight-second Undo, 
 the conversation.
 
 A project scope's list opens with the "Since you last looked" card (spec §18.5) when anything
-changed since the last look: tasks completed, blocked, in review and new for you (up to four each,
-then "+N more" to the backlog or Your tasks), and the work loop's line. Rows open the task or the
-loop screen. Selecting the project loads the digest; returning to the app refreshes a card on
+changed since the last look. Tapping the card opens a project recap for that window, with new owner
+tasks and reviews first, blocked and completed work, and the latest work loop's run-wide totals.
+Task rows show the full title and recorded context when available. Explicit links open a task or
+the work loop; closing the recap leaves the card in place. Selecting the project loads the digest; returning to the app refreshes a card on
 screen from its own baseline, or looks for news when there is none. Loading never acknowledges:
 the shared seen mark advances to the digest's `as_of` only while the card is on screen (home list
 showing, app active), and the card stays until × dismisses it or another scope is chosen.

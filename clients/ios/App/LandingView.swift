@@ -79,6 +79,8 @@ struct LandingView: View {
     /// The scoped project's "Since you last looked" card; created with the
     /// list model for the same connection.
     @State private var projectDigest: ProjectDigestModel?
+    @State private var projectRecap: ProjectRecap?
+    @State private var recapDestination: HomeDestination?
     /// The project overflow's preset actions (onboarding, docs check), placed
     /// by the daemon; created with the list model for the same connection.
     @State private var presetActions: PresetActionsModel?
@@ -283,6 +285,19 @@ struct LandingView: View {
                     Task { await model?.refresh() }
                 }
                 .trackedFlow("add_project")
+            }
+        }
+        .sheet(item: $projectRecap, onDismiss: {
+            if let destination = recapDestination {
+                recapDestination = nil
+                show(destination)
+            }
+        }) { recap in
+            if let client = app.client {
+                ProjectRecapSheet(recap: recap, client: client) { destination in
+                    recapDestination = destination
+                    projectRecap = nil
+                }
             }
         }
         .sheet(isPresented: $showHealth) {
@@ -1929,12 +1944,16 @@ struct LandingView: View {
               let summary = digest.summary else { return nil }
         // The card counts as seen only when it renders on the visible home
         // list with the app active, not under a pushed screen.
-        let onScreen = homeListVisible && scenePhase == .active
+        let onScreen = homeListVisible && scenePhase == .active && projectRecap == nil && recapDestination == nil
+        let recap = ProjectRecap(project: project, summary: summary, since: digest.digest?.since ?? "",
+                                 asOf: digest.digest?.asOf ?? "")
         return ProjectDigestCard(
-            project: project, summary: summary, since: digest.digest?.since ?? "",
-            asOf: digest.digest?.asOf ?? "",
-            open: { show($0) }, dismiss: { withAnimation { digest.dismiss() } },
-            shown: { if onScreen { await digest.acknowledge() } })
+            recap: recap, onScreen: onScreen,
+            viewRecap: {
+                Analytics.action("project.digest_recap")
+                projectRecap = recap
+            }, dismiss: { withAnimation { digest.dismiss() } },
+            shown: { await digest.acknowledge(project: project, asOf: recap.asOf) })
     }
 
     /// Pull-to-refresh reloads the sessions and, alongside, the health checks.
