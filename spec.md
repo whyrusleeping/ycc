@@ -1659,8 +1659,8 @@ rebase/verify/fast-forward path. Unattended status never bypasses a required gat
 - session discovery, start/reopen, transcript/diff reads, event subscription, input, questions,
   interrupt/resume, and hard stop;
 - project registration, directory discovery, read-only project-confined file browsing
-  (`ListFiles`/`ReadFile`, resolved against a session's live worktree when given one), and
-  publishing those files to a share server (§14.3);
+  (`ListFiles`/`ReadFile`, resolved against a session's live worktree when given one),
+  publishing those files to a share server (§14.3), and chunked file upload into the project;
 - model, role, reasoning, work-strategy, and review-tier settings;
 - backlog, plans, memory, usage, allowance, budgets, notifications, and work loops;
 - client usage analytics (`RecordUiEvents`/`GetUiAnalytics`, §18.8);
@@ -1676,6 +1676,18 @@ Opening and in-session user input accept bounded JPEG, PNG, GIF, or WebP attachm
 the current model history and are retained in owner-only files beside the session log so clients
 can fetch transcript thumbnails; events contain only opaque references and metadata. Invalid
 opening attachments are rejected before the session/log is created.
+
+Clients send other files with the upload RPCs (`BeginUpload`, `UploadChunk`, `GetUpload`,
+`FinishUpload`, `CancelUpload`). A file arrives in chunks of at most 8 MiB, below the 32 MiB request
+cap, so one larger than a request body can be sent, and an interrupted upload resumes from its
+received length. Writes stay contiguous, and resending received bytes is allowed. Partial uploads
+live under `.ycc/uploads/.partial` in the project's primary checkout, so they survive a daemon
+restart; each `BeginUpload` removes those untouched for a day. `FinishUpload` checks an optional
+SHA-256 and hard-links the file to `.ycc/uploads/<name>`, with a numeric suffix rather than replacing
+an existing file. The daemon reduces a name to its base name without leading dots, opens every path
+through an `os.Root` on the project, caps one upload at 16 GiB and refuses, when it begins, one that
+would leave less than 1 GiB free. Uploads are not announced to sessions; clients pass the returned
+path on.
 
 ## 13. Models, credentials, and review tiers
 

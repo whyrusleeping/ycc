@@ -38,6 +38,7 @@ import (
 	"github.com/whyrusleeping/ycc/internal/sessionview"
 	"github.com/whyrusleeping/ycc/internal/subusage"
 	"github.com/whyrusleeping/ycc/internal/uianalytics"
+	"github.com/whyrusleeping/ycc/internal/upload"
 	"github.com/whyrusleeping/ycc/internal/usage"
 	v1 "github.com/whyrusleeping/ycc/proto/ycc/v1"
 	"github.com/whyrusleeping/ycc/proto/ycc/v1/yccv1connect"
@@ -61,6 +62,7 @@ type Server struct {
 	analytics       *uianalytics.Store // nil: usage events are validated and discarded
 	health          *health.Monitor    // nil: GetHealth reports no checks
 	hostPerformance *hostperf.History
+	uploads         *upload.Store
 }
 
 // sessionViewKeepalive bounds silence on SubscribeSessionView. Quiet sessions
@@ -81,7 +83,7 @@ func New(mgr *session.Manager) *Server {
 	if usage == nil {
 		usage = subusage.NewService(nil)
 	}
-	return &Server{mgr: mgr, subUsage: usage, viewStores: make(map[string]*sessionview.Store), viewKeepalive: sessionViewKeepalive}
+	return &Server{mgr: mgr, subUsage: usage, viewStores: make(map[string]*sessionview.Store), viewKeepalive: sessionViewKeepalive, uploads: upload.New()}
 }
 
 // ListModes returns the selectable session modes, the default one, and the

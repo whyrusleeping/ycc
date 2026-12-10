@@ -200,6 +200,23 @@ public protocol Ycc_V1_SessionServiceClientInterface: Sendable {
     @available(iOS 13, *)
     func `unpublishFile`(request: Ycc_V1_UnpublishFileRequest, headers: Connect.Headers) async -> ResponseMessage<Ycc_V1_UnpublishFileResponse>
 
+    /// BeginUpload / UploadChunk / GetUpload / FinishUpload / CancelUpload send a
+    /// client file into the project's .ycc/uploads directory in resumable chunks.
+    @available(iOS 13, *)
+    func `beginUpload`(request: Ycc_V1_BeginUploadRequest, headers: Connect.Headers) async -> ResponseMessage<Ycc_V1_BeginUploadResponse>
+
+    @available(iOS 13, *)
+    func `uploadChunk`(request: Ycc_V1_UploadChunkRequest, headers: Connect.Headers) async -> ResponseMessage<Ycc_V1_UploadChunkResponse>
+
+    @available(iOS 13, *)
+    func `getUpload`(request: Ycc_V1_GetUploadRequest, headers: Connect.Headers) async -> ResponseMessage<Ycc_V1_GetUploadResponse>
+
+    @available(iOS 13, *)
+    func `finishUpload`(request: Ycc_V1_FinishUploadRequest, headers: Connect.Headers) async -> ResponseMessage<Ycc_V1_FinishUploadResponse>
+
+    @available(iOS 13, *)
+    func `cancelUpload`(request: Ycc_V1_CancelUploadRequest, headers: Connect.Headers) async -> ResponseMessage<Ycc_V1_CancelUploadResponse>
+
     /// Settings overlay: enumerate models and change per-role model
     /// assignment mid-flight.
     @available(iOS 13, *)
@@ -692,6 +709,31 @@ public final class Ycc_V1_SessionServiceClient: Ycc_V1_SessionServiceClientInter
     }
 
     @available(iOS 13, *)
+    public func `beginUpload`(request: Ycc_V1_BeginUploadRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Ycc_V1_BeginUploadResponse> {
+        return await self.client.unary(path: "/ycc.v1.SessionService/BeginUpload", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `uploadChunk`(request: Ycc_V1_UploadChunkRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Ycc_V1_UploadChunkResponse> {
+        return await self.client.unary(path: "/ycc.v1.SessionService/UploadChunk", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `getUpload`(request: Ycc_V1_GetUploadRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Ycc_V1_GetUploadResponse> {
+        return await self.client.unary(path: "/ycc.v1.SessionService/GetUpload", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `finishUpload`(request: Ycc_V1_FinishUploadRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Ycc_V1_FinishUploadResponse> {
+        return await self.client.unary(path: "/ycc.v1.SessionService/FinishUpload", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `cancelUpload`(request: Ycc_V1_CancelUploadRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Ycc_V1_CancelUploadResponse> {
+        return await self.client.unary(path: "/ycc.v1.SessionService/CancelUpload", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
     public func `listModels`(request: Ycc_V1_ListModelsRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Ycc_V1_ListModelsResponse> {
         return await self.client.unary(path: "/ycc.v1.SessionService/ListModels", idempotencyLevel: .unknown, request: request, headers: headers)
     }
@@ -1060,6 +1102,11 @@ public final class Ycc_V1_SessionServiceClient: Ycc_V1_SessionServiceClientInter
             public static let getPublications = Connect.MethodSpec(name: "GetPublications", service: "ycc.v1.SessionService", type: .unary)
             public static let publishFile = Connect.MethodSpec(name: "PublishFile", service: "ycc.v1.SessionService", type: .unary)
             public static let unpublishFile = Connect.MethodSpec(name: "UnpublishFile", service: "ycc.v1.SessionService", type: .unary)
+            public static let beginUpload = Connect.MethodSpec(name: "BeginUpload", service: "ycc.v1.SessionService", type: .unary)
+            public static let uploadChunk = Connect.MethodSpec(name: "UploadChunk", service: "ycc.v1.SessionService", type: .unary)
+            public static let getUpload = Connect.MethodSpec(name: "GetUpload", service: "ycc.v1.SessionService", type: .unary)
+            public static let finishUpload = Connect.MethodSpec(name: "FinishUpload", service: "ycc.v1.SessionService", type: .unary)
+            public static let cancelUpload = Connect.MethodSpec(name: "CancelUpload", service: "ycc.v1.SessionService", type: .unary)
             public static let listModels = Connect.MethodSpec(name: "ListModels", service: "ycc.v1.SessionService", type: .unary)
             public static let setRoleConfig = Connect.MethodSpec(name: "SetRoleConfig", service: "ycc.v1.SessionService", type: .unary)
             public static let setThinking = Connect.MethodSpec(name: "SetThinking", service: "ycc.v1.SessionService", type: .unary)

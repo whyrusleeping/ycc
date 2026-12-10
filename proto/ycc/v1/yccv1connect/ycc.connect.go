@@ -171,6 +171,21 @@ const (
 	// SessionServiceUnpublishFileProcedure is the fully-qualified name of the SessionService's
 	// UnpublishFile RPC.
 	SessionServiceUnpublishFileProcedure = "/ycc.v1.SessionService/UnpublishFile"
+	// SessionServiceBeginUploadProcedure is the fully-qualified name of the SessionService's
+	// BeginUpload RPC.
+	SessionServiceBeginUploadProcedure = "/ycc.v1.SessionService/BeginUpload"
+	// SessionServiceUploadChunkProcedure is the fully-qualified name of the SessionService's
+	// UploadChunk RPC.
+	SessionServiceUploadChunkProcedure = "/ycc.v1.SessionService/UploadChunk"
+	// SessionServiceGetUploadProcedure is the fully-qualified name of the SessionService's GetUpload
+	// RPC.
+	SessionServiceGetUploadProcedure = "/ycc.v1.SessionService/GetUpload"
+	// SessionServiceFinishUploadProcedure is the fully-qualified name of the SessionService's
+	// FinishUpload RPC.
+	SessionServiceFinishUploadProcedure = "/ycc.v1.SessionService/FinishUpload"
+	// SessionServiceCancelUploadProcedure is the fully-qualified name of the SessionService's
+	// CancelUpload RPC.
+	SessionServiceCancelUploadProcedure = "/ycc.v1.SessionService/CancelUpload"
 	// SessionServiceListModelsProcedure is the fully-qualified name of the SessionService's ListModels
 	// RPC.
 	SessionServiceListModelsProcedure = "/ycc.v1.SessionService/ListModels"
@@ -457,6 +472,13 @@ type SessionServiceClient interface {
 	GetPublications(context.Context, *connect.Request[v1.GetPublicationsRequest]) (*connect.Response[v1.GetPublicationsResponse], error)
 	PublishFile(context.Context, *connect.Request[v1.PublishFileRequest]) (*connect.Response[v1.PublishFileResponse], error)
 	UnpublishFile(context.Context, *connect.Request[v1.UnpublishFileRequest]) (*connect.Response[v1.UnpublishFileResponse], error)
+	// BeginUpload / UploadChunk / GetUpload / FinishUpload / CancelUpload send a
+	// client file into the project's .ycc/uploads directory in resumable chunks.
+	BeginUpload(context.Context, *connect.Request[v1.BeginUploadRequest]) (*connect.Response[v1.BeginUploadResponse], error)
+	UploadChunk(context.Context, *connect.Request[v1.UploadChunkRequest]) (*connect.Response[v1.UploadChunkResponse], error)
+	GetUpload(context.Context, *connect.Request[v1.GetUploadRequest]) (*connect.Response[v1.GetUploadResponse], error)
+	FinishUpload(context.Context, *connect.Request[v1.FinishUploadRequest]) (*connect.Response[v1.FinishUploadResponse], error)
+	CancelUpload(context.Context, *connect.Request[v1.CancelUploadRequest]) (*connect.Response[v1.CancelUploadResponse], error)
 	// Settings overlay: enumerate models and change per-role model
 	// assignment mid-flight.
 	ListModels(context.Context, *connect.Request[v1.ListModelsRequest]) (*connect.Response[v1.ListModelsResponse], error)
@@ -869,6 +891,36 @@ func NewSessionServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			httpClient,
 			baseURL+SessionServiceUnpublishFileProcedure,
 			connect.WithSchema(sessionServiceMethods.ByName("UnpublishFile")),
+			connect.WithClientOptions(opts...),
+		),
+		beginUpload: connect.NewClient[v1.BeginUploadRequest, v1.BeginUploadResponse](
+			httpClient,
+			baseURL+SessionServiceBeginUploadProcedure,
+			connect.WithSchema(sessionServiceMethods.ByName("BeginUpload")),
+			connect.WithClientOptions(opts...),
+		),
+		uploadChunk: connect.NewClient[v1.UploadChunkRequest, v1.UploadChunkResponse](
+			httpClient,
+			baseURL+SessionServiceUploadChunkProcedure,
+			connect.WithSchema(sessionServiceMethods.ByName("UploadChunk")),
+			connect.WithClientOptions(opts...),
+		),
+		getUpload: connect.NewClient[v1.GetUploadRequest, v1.GetUploadResponse](
+			httpClient,
+			baseURL+SessionServiceGetUploadProcedure,
+			connect.WithSchema(sessionServiceMethods.ByName("GetUpload")),
+			connect.WithClientOptions(opts...),
+		),
+		finishUpload: connect.NewClient[v1.FinishUploadRequest, v1.FinishUploadResponse](
+			httpClient,
+			baseURL+SessionServiceFinishUploadProcedure,
+			connect.WithSchema(sessionServiceMethods.ByName("FinishUpload")),
+			connect.WithClientOptions(opts...),
+		),
+		cancelUpload: connect.NewClient[v1.CancelUploadRequest, v1.CancelUploadResponse](
+			httpClient,
+			baseURL+SessionServiceCancelUploadProcedure,
+			connect.WithSchema(sessionServiceMethods.ByName("CancelUpload")),
 			connect.WithClientOptions(opts...),
 		),
 		listModels: connect.NewClient[v1.ListModelsRequest, v1.ListModelsResponse](
@@ -1307,6 +1359,11 @@ type sessionServiceClient struct {
 	getPublications           *connect.Client[v1.GetPublicationsRequest, v1.GetPublicationsResponse]
 	publishFile               *connect.Client[v1.PublishFileRequest, v1.PublishFileResponse]
 	unpublishFile             *connect.Client[v1.UnpublishFileRequest, v1.UnpublishFileResponse]
+	beginUpload               *connect.Client[v1.BeginUploadRequest, v1.BeginUploadResponse]
+	uploadChunk               *connect.Client[v1.UploadChunkRequest, v1.UploadChunkResponse]
+	getUpload                 *connect.Client[v1.GetUploadRequest, v1.GetUploadResponse]
+	finishUpload              *connect.Client[v1.FinishUploadRequest, v1.FinishUploadResponse]
+	cancelUpload              *connect.Client[v1.CancelUploadRequest, v1.CancelUploadResponse]
 	listModels                *connect.Client[v1.ListModelsRequest, v1.ListModelsResponse]
 	setRoleConfig             *connect.Client[v1.SetRoleConfigRequest, v1.SetRoleConfigResponse]
 	setThinking               *connect.Client[v1.SetThinkingRequest, v1.SetThinkingResponse]
@@ -1606,6 +1663,31 @@ func (c *sessionServiceClient) PublishFile(ctx context.Context, req *connect.Req
 // UnpublishFile calls ycc.v1.SessionService.UnpublishFile.
 func (c *sessionServiceClient) UnpublishFile(ctx context.Context, req *connect.Request[v1.UnpublishFileRequest]) (*connect.Response[v1.UnpublishFileResponse], error) {
 	return c.unpublishFile.CallUnary(ctx, req)
+}
+
+// BeginUpload calls ycc.v1.SessionService.BeginUpload.
+func (c *sessionServiceClient) BeginUpload(ctx context.Context, req *connect.Request[v1.BeginUploadRequest]) (*connect.Response[v1.BeginUploadResponse], error) {
+	return c.beginUpload.CallUnary(ctx, req)
+}
+
+// UploadChunk calls ycc.v1.SessionService.UploadChunk.
+func (c *sessionServiceClient) UploadChunk(ctx context.Context, req *connect.Request[v1.UploadChunkRequest]) (*connect.Response[v1.UploadChunkResponse], error) {
+	return c.uploadChunk.CallUnary(ctx, req)
+}
+
+// GetUpload calls ycc.v1.SessionService.GetUpload.
+func (c *sessionServiceClient) GetUpload(ctx context.Context, req *connect.Request[v1.GetUploadRequest]) (*connect.Response[v1.GetUploadResponse], error) {
+	return c.getUpload.CallUnary(ctx, req)
+}
+
+// FinishUpload calls ycc.v1.SessionService.FinishUpload.
+func (c *sessionServiceClient) FinishUpload(ctx context.Context, req *connect.Request[v1.FinishUploadRequest]) (*connect.Response[v1.FinishUploadResponse], error) {
+	return c.finishUpload.CallUnary(ctx, req)
+}
+
+// CancelUpload calls ycc.v1.SessionService.CancelUpload.
+func (c *sessionServiceClient) CancelUpload(ctx context.Context, req *connect.Request[v1.CancelUploadRequest]) (*connect.Response[v1.CancelUploadResponse], error) {
+	return c.cancelUpload.CallUnary(ctx, req)
 }
 
 // ListModels calls ycc.v1.SessionService.ListModels.
@@ -2025,6 +2107,13 @@ type SessionServiceHandler interface {
 	GetPublications(context.Context, *connect.Request[v1.GetPublicationsRequest]) (*connect.Response[v1.GetPublicationsResponse], error)
 	PublishFile(context.Context, *connect.Request[v1.PublishFileRequest]) (*connect.Response[v1.PublishFileResponse], error)
 	UnpublishFile(context.Context, *connect.Request[v1.UnpublishFileRequest]) (*connect.Response[v1.UnpublishFileResponse], error)
+	// BeginUpload / UploadChunk / GetUpload / FinishUpload / CancelUpload send a
+	// client file into the project's .ycc/uploads directory in resumable chunks.
+	BeginUpload(context.Context, *connect.Request[v1.BeginUploadRequest]) (*connect.Response[v1.BeginUploadResponse], error)
+	UploadChunk(context.Context, *connect.Request[v1.UploadChunkRequest]) (*connect.Response[v1.UploadChunkResponse], error)
+	GetUpload(context.Context, *connect.Request[v1.GetUploadRequest]) (*connect.Response[v1.GetUploadResponse], error)
+	FinishUpload(context.Context, *connect.Request[v1.FinishUploadRequest]) (*connect.Response[v1.FinishUploadResponse], error)
+	CancelUpload(context.Context, *connect.Request[v1.CancelUploadRequest]) (*connect.Response[v1.CancelUploadResponse], error)
 	// Settings overlay: enumerate models and change per-role model
 	// assignment mid-flight.
 	ListModels(context.Context, *connect.Request[v1.ListModelsRequest]) (*connect.Response[v1.ListModelsResponse], error)
@@ -2433,6 +2522,36 @@ func NewSessionServiceHandler(svc SessionServiceHandler, opts ...connect.Handler
 		SessionServiceUnpublishFileProcedure,
 		svc.UnpublishFile,
 		connect.WithSchema(sessionServiceMethods.ByName("UnpublishFile")),
+		connect.WithHandlerOptions(opts...),
+	)
+	sessionServiceBeginUploadHandler := connect.NewUnaryHandler(
+		SessionServiceBeginUploadProcedure,
+		svc.BeginUpload,
+		connect.WithSchema(sessionServiceMethods.ByName("BeginUpload")),
+		connect.WithHandlerOptions(opts...),
+	)
+	sessionServiceUploadChunkHandler := connect.NewUnaryHandler(
+		SessionServiceUploadChunkProcedure,
+		svc.UploadChunk,
+		connect.WithSchema(sessionServiceMethods.ByName("UploadChunk")),
+		connect.WithHandlerOptions(opts...),
+	)
+	sessionServiceGetUploadHandler := connect.NewUnaryHandler(
+		SessionServiceGetUploadProcedure,
+		svc.GetUpload,
+		connect.WithSchema(sessionServiceMethods.ByName("GetUpload")),
+		connect.WithHandlerOptions(opts...),
+	)
+	sessionServiceFinishUploadHandler := connect.NewUnaryHandler(
+		SessionServiceFinishUploadProcedure,
+		svc.FinishUpload,
+		connect.WithSchema(sessionServiceMethods.ByName("FinishUpload")),
+		connect.WithHandlerOptions(opts...),
+	)
+	sessionServiceCancelUploadHandler := connect.NewUnaryHandler(
+		SessionServiceCancelUploadProcedure,
+		svc.CancelUpload,
+		connect.WithSchema(sessionServiceMethods.ByName("CancelUpload")),
 		connect.WithHandlerOptions(opts...),
 	)
 	sessionServiceListModelsHandler := connect.NewUnaryHandler(
@@ -2915,6 +3034,16 @@ func NewSessionServiceHandler(svc SessionServiceHandler, opts ...connect.Handler
 			sessionServicePublishFileHandler.ServeHTTP(w, r)
 		case SessionServiceUnpublishFileProcedure:
 			sessionServiceUnpublishFileHandler.ServeHTTP(w, r)
+		case SessionServiceBeginUploadProcedure:
+			sessionServiceBeginUploadHandler.ServeHTTP(w, r)
+		case SessionServiceUploadChunkProcedure:
+			sessionServiceUploadChunkHandler.ServeHTTP(w, r)
+		case SessionServiceGetUploadProcedure:
+			sessionServiceGetUploadHandler.ServeHTTP(w, r)
+		case SessionServiceFinishUploadProcedure:
+			sessionServiceFinishUploadHandler.ServeHTTP(w, r)
+		case SessionServiceCancelUploadProcedure:
+			sessionServiceCancelUploadHandler.ServeHTTP(w, r)
 		case SessionServiceListModelsProcedure:
 			sessionServiceListModelsHandler.ServeHTTP(w, r)
 		case SessionServiceSetRoleConfigProcedure:
@@ -3238,6 +3367,26 @@ func (UnimplementedSessionServiceHandler) PublishFile(context.Context, *connect.
 
 func (UnimplementedSessionServiceHandler) UnpublishFile(context.Context, *connect.Request[v1.UnpublishFileRequest]) (*connect.Response[v1.UnpublishFileResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ycc.v1.SessionService.UnpublishFile is not implemented"))
+}
+
+func (UnimplementedSessionServiceHandler) BeginUpload(context.Context, *connect.Request[v1.BeginUploadRequest]) (*connect.Response[v1.BeginUploadResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ycc.v1.SessionService.BeginUpload is not implemented"))
+}
+
+func (UnimplementedSessionServiceHandler) UploadChunk(context.Context, *connect.Request[v1.UploadChunkRequest]) (*connect.Response[v1.UploadChunkResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ycc.v1.SessionService.UploadChunk is not implemented"))
+}
+
+func (UnimplementedSessionServiceHandler) GetUpload(context.Context, *connect.Request[v1.GetUploadRequest]) (*connect.Response[v1.GetUploadResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ycc.v1.SessionService.GetUpload is not implemented"))
+}
+
+func (UnimplementedSessionServiceHandler) FinishUpload(context.Context, *connect.Request[v1.FinishUploadRequest]) (*connect.Response[v1.FinishUploadResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ycc.v1.SessionService.FinishUpload is not implemented"))
+}
+
+func (UnimplementedSessionServiceHandler) CancelUpload(context.Context, *connect.Request[v1.CancelUploadRequest]) (*connect.Response[v1.CancelUploadResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ycc.v1.SessionService.CancelUpload is not implemented"))
 }
 
 func (UnimplementedSessionServiceHandler) ListModels(context.Context, *connect.Request[v1.ListModelsRequest]) (*connect.Response[v1.ListModelsResponse], error) {

@@ -2194,6 +2194,51 @@ message GetHostPerformanceResponse {
   repeated HostPerformanceSample samples = 1; // oldest first
 }
 
+// File upload into a project's .ycc/uploads directory, sent in chunks so a file
+// larger than one request body can be resumed after a dropped connection.
+message BeginUploadRequest {
+  string project = 1;
+  string file_name = 2; // only its base name is used, without leading dots
+  int64 size = 3;       // total bytes
+  string sha256 = 4;    // optional hex digest; FinishUpload verifies it when set
+}
+message BeginUploadResponse {
+  string upload_id = 1;
+  int64 max_chunk_bytes = 2;
+}
+// UploadChunk stores data at offset, which may not exceed the bytes received so
+// far; resending already received bytes is allowed.
+message UploadChunkRequest {
+  string project = 1;
+  string upload_id = 2;
+  int64 offset = 3;
+  bytes data = 4;
+}
+message UploadChunkResponse { int64 received = 1; }
+message GetUploadRequest {
+  string project = 1;
+  string upload_id = 2;
+}
+message GetUploadResponse {
+  string file_name = 1;
+  int64 size = 2;
+  int64 received = 3; // resume from this offset
+}
+message FinishUploadRequest {
+  string project = 1;
+  string upload_id = 2;
+}
+message FinishUploadResponse {
+  string path = 1; // project-relative, e.g. .ycc/uploads/photos.zip
+  int64 size = 2;
+  string sha256 = 3;
+}
+message CancelUploadRequest {
+  string project = 1;
+  string upload_id = 2;
+}
+message CancelUploadResponse {}
+
 service SessionService {
   rpc ListModes(ListModesRequest) returns (ListModesResponse);
   rpc StartSession(StartSessionRequest) returns (StartSessionResponse);
@@ -2294,6 +2339,13 @@ service SessionService {
   rpc GetPublications(GetPublicationsRequest) returns (GetPublicationsResponse);
   rpc PublishFile(PublishFileRequest) returns (PublishFileResponse);
   rpc UnpublishFile(UnpublishFileRequest) returns (UnpublishFileResponse);
+  // BeginUpload / UploadChunk / GetUpload / FinishUpload / CancelUpload send a
+  // client file into the project's .ycc/uploads directory in resumable chunks.
+  rpc BeginUpload(BeginUploadRequest) returns (BeginUploadResponse);
+  rpc UploadChunk(UploadChunkRequest) returns (UploadChunkResponse);
+  rpc GetUpload(GetUploadRequest) returns (GetUploadResponse);
+  rpc FinishUpload(FinishUploadRequest) returns (FinishUploadResponse);
+  rpc CancelUpload(CancelUploadRequest) returns (CancelUploadResponse);
 
   // Settings overlay: enumerate models and change per-role model
   // assignment mid-flight.

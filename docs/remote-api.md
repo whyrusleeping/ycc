@@ -312,6 +312,7 @@ JSON="Content-Type: application/json"
 | [`ListProjectNotices` / `PostProjectNotice` / `ClearProjectNotice`](#listprojectnotices--postprojectnotice--clearprojectnotice) | read, post to and clear the experimental project notice board; list the project's live sessions |
 | [`ListFiles` / `ReadFile`](#listfiles--readfile) | read-only, project-confined file browsing |
 | [`GetPublications` / `PublishFile` / `UnpublishFile`](#getpublications--publishfile--unpublishfile) | share a project file as a secret public link |
+| [`BeginUpload` / `UploadChunk` / `GetUpload` / `FinishUpload` / `CancelUpload`](#beginupload--uploadchunk--getupload--finishupload--cancelupload) | send a file into the project's `.ycc/uploads` in resumable chunks |
 | [`DiscoverModels` / `TestModel`](#discovermodels--testmodel) | list provider models / run a small inference probe against an unsaved draft |
 | [`ListSessions`](#listsessions) | live sessions (optionally filtered by project) |
 | [`ListSessionHistory`](#listsessionhistory) | live + persisted sessions, most-recent first |
@@ -566,6 +567,43 @@ curl -sS -H "$AUTH" -H "$JSON" -d '{"project":"ycc","path":"docs/report.md"}' \
 {"publication":{"id":"q3V0c2lkZS1zZWNyZXQx","url":"https://paste.example.com/q3V0c2lkZS1zZWNyZXQx/report.md",
  "path":"docs/report.md","sha256":"9f2c…","size":"1834","publishedAt":"2026-11-18T20:40:00Z",
  "expiresAt":"2026-12-18T20:40:00Z","current":true}}
+```
+
+### BeginUpload / UploadChunk / GetUpload / FinishUpload / CancelUpload
+
+These RPCs send a client file into the project's primary checkout at `.ycc/uploads/<name>`, where
+agents can read it. Every request takes `project` (empty when exactly one is registered);
+an unknown project is `invalid_argument`.
+
+- `BeginUpload` takes `fileName`, the total `size`, and an optional hex `sha256`, and returns
+  `uploadId` and `maxChunkBytes` (8 MiB). Only the name's base name is kept, without leading dots
+  or control characters. A size over 16 GiB or a bad name is `invalid_argument`. If the upload would
+  leave less than 1 GiB free when it begins, the call fails with `resource_exhausted`, as does any
+  later write that runs out of space.
+- `UploadChunk` takes `uploadId`, `offset`, and `data`, and returns `received`, the length of the
+  contiguous prefix stored so far. `offset` may be at most `received`, and rewriting received bytes
+  is allowed, so a retried chunk is harmless. An offset past `received` is `failed_precondition`.
+  Data past the declared size is `invalid_argument`.
+- `GetUpload` returns `fileName`, `size`, and `received`; a client resumes after a dropped
+  connection or a daemon restart by sending from `received`.
+- `FinishUpload` requires every byte (`failed_precondition` otherwise) and returns the
+  project-relative `path`, `size`, and `sha256`. If the name is taken, the file gets `-2`, `-3`, …
+  before its extension; an existing file is never replaced. A `sha256` mismatch is `data_loss` and
+  discards the upload.
+- `CancelUpload` discards an upload. An unknown or finished `uploadId` is `not_found`
+  everywhere. Each `BeginUpload` first removes the project's partial uploads that have gone
+  untouched for a day.
+
+```
+curl -sS -H "$AUTH" -H "$JSON" -d '{"project":"robots","fileName":"scans.zip","size":"5"}' \
+  $B/ycc.v1.SessionService/BeginUpload
+# {"uploadId":"9f0c…","maxChunkBytes":"8388608"}
+curl -sS -H "$AUTH" -H "$JSON" -d '{"project":"robots","uploadId":"9f0c…","offset":"0","data":"aGVsbG8="}' \
+  $B/ycc.v1.SessionService/UploadChunk
+# {"received":"5"}
+curl -sS -H "$AUTH" -H "$JSON" -d '{"project":"robots","uploadId":"9f0c…"}' \
+  $B/ycc.v1.SessionService/FinishUpload
+# {"path":".ycc/uploads/scans.zip","size":"5","sha256":"2cf24dba…"}
 ```
 
 ### DiscoverModels / TestModel
