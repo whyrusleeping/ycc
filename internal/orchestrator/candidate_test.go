@@ -153,15 +153,16 @@ func TestCandidateTreeRemovalWaitsForRunningCommands(t *testing.T) {
 	ws := lineDocTree(t, map[string]string{"p.go": codeLinesFile})
 	dB, _ := bookkeepingSession(t, ws, workspacelease.NewService(), "s_b")
 	head := strings.TrimSpace(gitRun(t, ws, "rev-parse", "HEAD^{tree}"))
-	dir, release, err := dB.candidate.acquire(dB.Repo, ws, head)
+	use, err := dB.candidate.acquire(dB.Repo, ws, "", head)
 	if err != nil {
 		t.Fatal(err)
 	}
+	dir, release := use.dir, use.release
 	if _, err := os.Stat(filepath.Join(dir, "p.go")); err != nil {
 		t.Fatal(err)
 	}
 	empty := strings.TrimSpace(gitRun(t, ws, "mktree"))
-	if _, _, err := dB.candidate.acquire(dB.Repo, ws, empty); err == nil {
+	if _, err := dB.candidate.acquire(dB.Repo, ws, "", empty); err == nil {
 		t.Fatal("a different tree was checked out under a running command")
 	}
 	dB.candidate.remove()

@@ -1098,7 +1098,9 @@ func bash(ws *Workspace) *gollama.Tool {
 		desc += " candidate=true runs it (foreground only) in a scratch candidate tree of HEAD plus only this session's " +
 			"changes, the tree spawn_reviewers reviews (line versions of shared files included), so other sessions' " +
 			"in-progress work cannot break your build or tests; it is rebuilt as your changes change and removed after " +
-			"a commit or review. Edit files in the workspace, not there."
+			"a commit or review. Edit files in the workspace, not there. A command that starts alone in a clean checkout " +
+			"gets a daemon-verified receipt bound to the tree's hash; reviewers of exactly that tree receive it and need not " +
+			"re-run the same check, and any change to the tree voids it."
 		params["candidate"] = BoolProp("run in this session's candidate tree instead of the shared worktree (default false)")
 		params["candidate_paths"] = StrArrProp("with candidate: files to include whole although attribution leaves them out, " +
 			"as in spawn_reviewers paths; omitted uses the current review paths")
@@ -1603,6 +1605,7 @@ func bashCall(ws *Workspace, sandboxed bool) func(context.Context, any) (*gollam
 		cmd.Stderr = capture
 		began := time.Now()
 		err := cmd.Start()
+		startErr := err
 		executionRan := false
 		if err == nil {
 			err = cmd.Wait()
@@ -1633,6 +1636,11 @@ func bashCall(ws *Workspace, sandboxed bool) func(context.Context, any) (*gollam
 		}
 		if candidateRun != nil && candidateRun.Note != "" {
 			result.Content += "\n[" + candidateRun.Note + "]"
+		}
+		if candidateRun != nil && candidateRun.Record != nil && startErr == nil {
+			if note := candidateRun.Record(cmdStr, executionOutcome); note != "" {
+				result.Content += "\n[" + note + "]"
+			}
 		}
 		if sandboxed {
 			snapshot := reviewSnapshot

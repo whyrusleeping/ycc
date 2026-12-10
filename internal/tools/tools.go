@@ -398,15 +398,70 @@ type Workspace struct {
 	reviewMu        sync.Mutex
 	reviewReceipts  map[string]reviewExecutionReceipt
 	submittedReview string // latest submit_review report not yet taken
+	// coordinatorReceipts are the daemon-verified coordinator receipts a
+	// reviewer was given for its assigned tree (SetCoordinatorReceipts).
+	coordinatorReceipts []CoordinatorReceipt
 }
 
 // CandidateRun is a candidate tree checked out for one command: Dir is its
 // root, Note describes the tree for the command's result, and Release ends the
-// command's use of it.
+// command's use of it. Record, when set, is called once after a command that
+// started there exited, with the command and its outcome; it returns a note
+// for the result naming the receipt it recorded, or why none was recorded.
 type CandidateRun struct {
 	Dir     string
 	Note    string
 	Release func()
+	Record  func(command, result string) string
+}
+
+// CoordinatorReceipt is a daemon-trusted record of a coordinator verification
+// command (Bash with candidate=true): the daemon itself ran Command, starting
+// from a clean checkout of exactly the Git tree Tree in its directory Dir
+// (repository-relative with a trailing slash, "" at the root), and observed
+// Result.
+type CoordinatorReceipt struct {
+	ID      string
+	Tree    string
+	Dir     string
+	Command string
+	Result  string
+}
+
+// Where names the directory the receipt's command started in.
+func (r CoordinatorReceipt) Where() string {
+	if r.Dir == "" {
+		return "at the repository root"
+	}
+	return "in " + r.Dir
+}
+
+// SetCoordinatorReceipts replaces the daemon-verified coordinator receipts
+// given to a reviewer with those for its newly assigned tree.
+func (w *Workspace) SetCoordinatorReceipts(receipts []CoordinatorReceipt) {
+	w.reviewMu.Lock()
+	defer w.reviewMu.Unlock()
+	w.coordinatorReceipts = append([]CoordinatorReceipt(nil), receipts...)
+}
+
+// CoordinatorReceipts returns the coordinator receipts given to a reviewer.
+func (w *Workspace) CoordinatorReceipts() []CoordinatorReceipt {
+	w.reviewMu.Lock()
+	defer w.reviewMu.Unlock()
+	return append([]CoordinatorReceipt(nil), w.coordinatorReceipts...)
+}
+
+// coordinatorReceipt returns the coordinator receipt id given to this
+// reviewer, only when it is bound to tree.
+func (w *Workspace) coordinatorReceipt(id, tree string) (CoordinatorReceipt, bool) {
+	w.reviewMu.Lock()
+	defer w.reviewMu.Unlock()
+	for _, receipt := range w.coordinatorReceipts {
+		if id != "" && receipt.ID == id && tree != "" && receipt.Tree == tree {
+			return receipt, true
+		}
+	}
+	return CoordinatorReceipt{}, false
 }
 
 type reviewExecutionReceipt struct {

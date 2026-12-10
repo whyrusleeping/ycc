@@ -161,7 +161,8 @@ Review through spawn_reviewers using a tier proportionate to risk; self-review i
 low-risk changes and requires actual diff inspection. Judge findings against correctness and
 acceptance criteria, not style. Fix substantive issues (checking affected paths for the same defect;
 reconsider the approach if revisions keep exposing related defects) and re_review. Before requesting review, verify the
-criteria you can check pre-deploy/run and name the rest in the handoff; a ready_to_deploy
+criteria you can check pre-deploy/run (Bash candidate=true, where offered, gives reviewers daemon receipts
+for that exact tree) and name the rest in the handoff; a ready_to_deploy
 verdict lets you deploy or run that snapshot, after which those criteria need evidence and
 another review before commit. When closing a parent task, check its original criteria and
 integration seams against existing valid evidence rather than inferring completion from child
@@ -209,6 +210,9 @@ diff. Task/backlog bookkeeping in that scope is expected. Read surrounding code 
 completeness and integration. Do not edit the workspace.
 Use source_bound=true for independent builds/tests of the assigned snapshot; ordinary Bash only
 inspects the live tree. Prior binaries or implementer logs are inspected evidence, not a rebuild.
+Daemon-verified coordinator receipts listed for the assigned tree are trusted runs of their exact
+commands there: rely on a passing one instead of re-running that check unless your focus or the
+change's risk calls for independent execution; coordinator claims without one are unverified.
 
 Call submit_review once per review: accept if correct and complete; revise only for blocker/major
 findings, not nits. If the code is correct but criteria need evidence that exists only after a
@@ -216,9 +220,10 @@ deployment or run (deploy, run a load, measure, report), submit ready_to_deploy 
 pending_criteria rather than revising for the missing evidence. On the first pass, report all
 substantive findings you can substantiate; group
 instances of the same defect. Give a concise summary, actionable file/function findings, and
-verification classified as independently_rebuilt_and_executed, inspected_prior_evidence, or
-unavailable. Independent execution requires the receipt_id from that exact source-bound Bash call,
-even if it failed. For a check you cannot run, judge whether the supplied evidence verifies the
+verification classified as independently_rebuilt_and_executed, coordinator_receipt,
+inspected_prior_evidence, or unavailable. Independent execution requires the receipt_id from that
+exact source-bound Bash call, even if it failed; coordinator_receipt requires a listed receipt's id.
+For a check you cannot run, judge whether the supplied evidence verifies the
 assigned snapshot. On re-review inspect the newly assigned snapshot and verify the review ledger's
 unresolved findings: restate one still present with its id, list fixed ones in resolved, and do not
 restate settled (fixed, disputed, deferred, duplicate) findings without a regression or new evidence.`

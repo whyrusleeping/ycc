@@ -128,6 +128,16 @@ func TestCheckSubmissionBindsReadyToDeploy(t *testing.T) {
 			t.Errorf("%s: verdict = %q, want unknown", name, got.Verdict)
 		}
 	}
+	// A plain-text reply's receipt citations are unverified.
+	claimed := review{Verdict: "accept", SnapshotID: "s1", Verification: []reviewVerification{
+		{Classification: "coordinator_receipt", Evidence: "tests pass", ReceiptID: "cv_x"},
+		{Classification: "independently_rebuilt_and_executed", Evidence: "tests pass", ReceiptID: "rv_x"},
+	}}
+	for _, v := range checkSubmission(claimed, "s1", false).Verification {
+		if v.Classification != "unavailable" || v.ReceiptID != "" {
+			t.Errorf("plain-text receipt claim kept: %+v", v)
+		}
+	}
 }
 
 // Plain-text replies that copy valid-looking reports, alone or beside a real

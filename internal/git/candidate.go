@@ -26,9 +26,62 @@ func (r *Repo) CheckoutTree(tree, workTree, indexFile string) error {
 		return err
 	}
 	_, err := r.runEnv([]string{"GIT_INDEX_FILE=" + indexFile},
-		"-c", "core.sparseCheckout=false", "--work-tree="+workTree,
-		"read-tree", "--reset", "-u", tree)
+		exactCheckoutArgs(workTree, "read-tree", "--reset", "-u", tree)...)
 	return err
+}
+
+// exactCheckoutArgs runs a git command on the scratch work tree workTree so
+// that it holds the tree's executable bits, symlinks and every path whatever
+// the repository configures (with core.fileMode=false, Git would neither
+// restore nor notice a changed executable bit).
+func exactCheckoutArgs(workTree string, args ...string) []string {
+	return append([]string{"-c", "core.sparseCheckout=false", "-c", "core.fileMode=true", "-c", "core.symlinks=true",
+		"--work-tree=" + workTree}, args...)
+}
+
+// CleanUntracked removes the files and directories in workTree that are
+// neither tracked in the private index indexFile nor ignored, nested
+// repositories included, so a checkout made by CheckoutTree holds exactly its
+// tree plus ignored output such as build caches. Like CheckoutTree it never
+// touches the repository's own index, worktree or HEAD.
+func (r *Repo) CleanUntracked(workTree, indexFile string) error {
+	if !filepath.IsAbs(workTree) || !filepath.IsAbs(indexFile) {
+		return fmt.Errorf("clean checkout: work tree and index must be absolute paths")
+	}
+	_, err := r.runEnv([]string{"GIT_INDEX_FILE=" + indexFile},
+		exactCheckoutArgs(workTree, "clean", "-f", "-f", "-d", "-q")...)
+	return err
+}
+
+// CheckoutDifferences lists how workTree differs from the tree recorded in
+// the private index indexFile: tracked paths whose content, executable bit or
+// symlink differs, then untracked paths that are not ignored (an untracked
+// directory as one entry). An empty list means the checkout holds exactly
+// that tree plus ignored files.
+func (r *Repo) CheckoutDifferences(workTree, indexFile string) ([]string, error) {
+	if !filepath.IsAbs(workTree) || !filepath.IsAbs(indexFile) {
+		return nil, fmt.Errorf("compare checkout: work tree and index must be absolute paths")
+	}
+	env := []string{"GIT_INDEX_FILE=" + indexFile}
+	if _, err := r.runEnv(env, exactCheckoutArgs(workTree, "update-index", "-q", "--refresh")...); err != nil {
+		return nil, err
+	}
+	var paths []string
+	for _, args := range [][]string{
+		{"diff-files", "--name-only", "-z"},
+		{"ls-files", "--others", "--exclude-standard", "--directory", "-z"},
+	} {
+		out, err := r.runEnv(env, exactCheckoutArgs(workTree, args...)...)
+		if err != nil {
+			return nil, err
+		}
+		for _, path := range strings.Split(out, "\x00") {
+			if path != "" {
+				paths = append(paths, path)
+			}
+		}
+	}
+	return paths, nil
 }
 
 // TreeHasFile reports whether tree holds a file at the repository-relative

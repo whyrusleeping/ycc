@@ -265,7 +265,10 @@ type Deps struct {
 	// candidateFailed is the snapshot tree whose pre-review candidate check
 	// last failed; asking for its review again proceeds (candidate.go).
 	candidateFailed string
-	candidate       candidateTree // the session's candidate tree; own lock
+	// coordinatorReceipts are the daemon-verified receipts of candidate
+	// commands (candidate.go), newest last and bounded.
+	coordinatorReceipts []tools.CoordinatorReceipt
+	candidate           candidateTree // the session's candidate tree; own lock
 }
 
 type genericAgentHandle struct {
@@ -1739,6 +1742,10 @@ func spawnReviewers(d *Deps) *gollama.Tool {
 				if ledgerSection != "" {
 					implementationEvidence += "\n\n" + ledgerSection
 				}
+				receipts := d.coordinatorReceiptsFor(preloadedDiff.Tree)
+				if note := coordinatorReceiptsNote(receipts); note != "" {
+					implementationEvidence += "\n\n" + note
+				}
 				// Backends are built outside d.mu: resolving a subscription credential
 				// may take a network round trip.
 				var handles []*reviewerHandle
@@ -1752,6 +1759,7 @@ func spawnReviewers(d *Deps) *gollama.Tool {
 					ws := &tools.Workspace{Root: d.Workspace, Env: append([]string(nil), d.Env...),
 						ReviewSnapshot: preloadedDiff.SnapshotID, ReviewTree: preloadedDiff.Tree, OutputDir: d.OutputDir,
 						Ownership: d.Ownership, MutationToken: d.mutationToken(actor)}
+					ws.SetCoordinatorReceipts(receipts)
 					reg.Add(tools.Reviewer(ws)...)
 					loop := d.newLoop(spec, inspectSys(reviewerSystemFocused(spec.Focus), d.Workspace), reg, actor)
 					loop.ContextLengthHandled = true
@@ -1819,7 +1827,7 @@ func spawnReviewers(d *Deps) *gollama.Tool {
 					}
 					results, ledger := runReviewers(job.Context(), d, handles, t.ID, job.ID(), round)
 					d.candidate.remove()
-					if job.Finish(jobs.Done, aggregateReviews(results, ledger)+reviewedOtherChangesNote(handles)+namedReviewPathsNote(reviewPaths, reviewedEmptyDirs(handles))+candidateCheckResultNote(checkNote)) {
+					if job.Finish(jobs.Done, aggregateReviews(results, ledger)+reviewedOtherChangesNote(handles)+namedReviewPathsNote(reviewPaths, reviewedEmptyDirs(handles))+candidateCheckResultNote(checkNote)+reviewedReceiptsNote(handles)) {
 						emitAgentJobFinished(d.Emitter, job)
 					}
 				}()
@@ -1833,7 +1841,7 @@ func spawnReviewers(d *Deps) *gollama.Tool {
 			handles, _ := startReviewers(checkNote, nil)
 			results, ledger := runReviewers(ctx, d, handles, t.ID, "", round)
 			d.candidate.remove()
-			return tools.OkResultView(aggregateReviews(results, ledger)+reviewedOtherChangesNote(handles)+namedReviewPathsNote(reviewPaths, reviewedEmptyDirs(handles))+candidateCheckResultNote(checkNote), aggregateReviewsView(results)), nil
+			return tools.OkResultView(aggregateReviews(results, ledger)+reviewedOtherChangesNote(handles)+namedReviewPathsNote(reviewPaths, reviewedEmptyDirs(handles))+candidateCheckResultNote(checkNote)+reviewedReceiptsNote(handles), aggregateReviewsView(results)), nil
 		},
 	}
 }
@@ -1950,11 +1958,16 @@ func reReview(d *Deps) *gollama.Tool {
 					h.newContextTokens = h.loop.ContextTokensEstimate()
 					h.contextMode = "fresh"
 				} else {
+					receipts := d.coordinatorReceiptsFor(currentDiff.Tree)
 					if h.workspace != nil {
 						h.workspace.SetReviewIdentity(currentDiff.SnapshotID, currentDiff.Tree)
+						h.workspace.SetCoordinatorReceipts(receipts)
 					}
 					deltaEvidence := changedSinceReviewEvidence(d.Repo, h.evidence, currentDiff, retainedDeltaManifestBytes)
 					if note := d.deployFollowUpNote(t.ID, currentDiff); note != "" {
+						deltaEvidence += "\n\n" + note
+					}
+					if note := coordinatorReceiptsNote(receipts); note != "" {
 						deltaEvidence += "\n\n" + note
 					}
 					h.loop.Post(retainedPrompt + "\n\n" + deltaEvidence + "\n\n" + currentEvidence)
@@ -1965,7 +1978,7 @@ func reReview(d *Deps) *gollama.Tool {
 			}
 			results, ledgerNote := runReviewers(ctx, d, handles, t.ID, "", round)
 			d.candidate.remove()
-			return tools.OkResultView(aggregateReviews(results, ledgerNote)+reviewedOtherChangesNote(handles)+namedReviewPathsNote(reviewPaths, reviewedEmptyDirs(handles))+candidateCheckResultNote(checkNote), aggregateReviewsView(results)), nil
+			return tools.OkResultView(aggregateReviews(results, ledgerNote)+reviewedOtherChangesNote(handles)+namedReviewPathsNote(reviewPaths, reviewedEmptyDirs(handles))+candidateCheckResultNote(checkNote)+reviewedReceiptsNote(handles), aggregateReviewsView(results)), nil
 		},
 	}
 }
@@ -2052,6 +2065,8 @@ func freshReviewerLoop(d *Deps, spec AgentSpec, t *docs.Task, handoff string, pr
 	ws := &tools.Workspace{Root: d.Workspace, Env: append([]string(nil), d.Env...),
 		ReviewSnapshot: preloadedDiff.SnapshotID, ReviewTree: preloadedDiff.Tree, OutputDir: d.OutputDir,
 		Ownership: d.Ownership, MutationToken: d.mutationToken(actor)}
+	receipts := d.coordinatorReceiptsFor(preloadedDiff.Tree)
+	ws.SetCoordinatorReceipts(receipts)
 	reg.Add(tools.Reviewer(ws)...)
 	loop := d.newLoop(spec, inspectSys(reviewerSystemFocused(spec.Focus), d.Workspace), reg, actor)
 	loop.ContextLengthHandled = true
@@ -2061,6 +2076,9 @@ func freshReviewerLoop(d *Deps, spec AgentSpec, t *docs.Task, handoff string, pr
 	}
 	seed := freshReReviewPrompt(t, spec.Focus, freshReviewerHandoff(d, handoff), hasDiff) + "\n\n" + compactReviewDiffEvidence(preloadedDiff)
 	if note := d.deployFollowUpNote(t.ID, preloadedDiff); note != "" {
+		seed += "\n\n" + note
+	}
+	if note := coordinatorReceiptsNote(receipts); note != "" {
 		seed += "\n\n" + note
 	}
 	loop.Seed(seed)

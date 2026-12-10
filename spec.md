@@ -896,8 +896,35 @@ the given `candidate_paths` adopted whole). Bash with `candidate=true` runs a fo
 there, so a build or test failure caused only by another session's in-progress work does not appear
 in it. The tree has its own private Git index; checking it out never reads or moves the shared
 index, worktree or HEAD, which change only through the commit's compare-and-swap. Each command
-checks out the current changeset's tree again, rewriting only files that differ and keeping
-untracked build output, and is refused while a command for an earlier tree still runs there.
+checks out the current changeset's tree again, rewriting only files that differ (executable bits
+and symlinks included, whatever the repository's `core.fileMode` and `core.symlinks`), removing
+untracked files that are not ignored (nested repositories included) and keeping ignored build
+output, and is refused while a command for an earlier tree still runs there.
+A command that starts alone in a checkout Git then reports identical to the tree apart from ignored
+files, with no other candidate command starting before it ends, and whose text is at most 2048
+bytes, gets a coordinator verification receipt: a daemon-recorded id with the full Git tree hash,
+the repository-relative directory the command started in, the whole command and its outcome (exit
+status, timeout or execution error, failures included), shown in the command's result. The daemon
+keeps a session's latest 64 receipts in memory. `spawn_reviewers`
+and `re_review` (retained or fresh) attach the receipts whose tree is exactly the assigned
+snapshot's tree (newest 12) to the reviewers' evidence and give their ids to the reviewers' workspaces; any edit that
+changes the snapshot's tree hash leaves the earlier receipts unattached. Reviewers may cite one in
+`submit_review` as `coordinator_receipt` with its `receipt_id`; the daemon replaces the claimed
+evidence with the receipt's command, directory and outcome, and downgrades to `unavailable` an id it did not
+give that reviewer for its assigned tree (a forged id, a receipt for another tree, a reviewer's own
+`source_bound` receipt) and any such citation in a plain-text reply. `submit_review` reports keep
+only their canonical fields, so a key variant the coordinator's case-insensitive decoding would
+match cannot replace a checked classification, receipt or snapshot id. A receipt proves what the
+daemon ran on which tree and how it ended, not that the command covers the criteria; ignored
+output of earlier commands, such as build caches, persists in the candidate tree, unlike a
+reviewer's fresh `source_bound` scratch tree. Before each checkout the daemon replaces anything an
+earlier command left in place of the scratch or source directory (a symlink is removed, never
+followed) and removes Git metadata at the source root and in each directory down to the commands' starting
+directory, which `git clean` keeps. The receipt guards
+against such leftovers and against unverified claims, not against a coordinator that deliberately
+subverts it: coordinator commands run unsandboxed with the user's permissions and could change
+ignored files, the toolchain or anything else outside the tree. Verification the coordinator only describes in its
+handoff remains unverified prose.
 Candidate commands are not registered as worktree shells, so a long build there does not overlap
 other sessions' shells; a write one makes to the shared worktree anyway is left unattributed to
 this session (another shell running then may be taken for its writer). When
@@ -1604,6 +1631,11 @@ is selected and recorded on their first reopen.
 
 Review intensity is proportional to risk. The coordinator may self-review a tiny low-risk change,
 use one focused reviewer for ordinary work, or fan out independent reviewers for high-risk work.
+Reviewers classify their verification as independently rebuilt and executed (bound to a
+`source_bound` receipt for the assigned tree), a daemon-verified coordinator receipt for that tree
+(§7.3), inspected prior evidence, or unavailable. A passing coordinator receipt lets a reviewer skip
+re-running the same build or test; `source_bound` runs stay available for what the receipts do not
+cover and for focuses or risk that call for independent execution.
 Findings are judged against the task rather than accepted mechanically. On revision, the
 coordinator chooses context retention or replacement: retained context avoids rediscovery for a
 small changeset, while fresh context avoids obsolete-history cost and anchoring for broad or

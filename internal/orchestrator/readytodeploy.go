@@ -108,7 +108,7 @@ func checkSubmission(rv review, assigned string, fromTool bool) review {
 	rv.bound = fromTool && rv.SnapshotID != "" && rv.SnapshotID == assigned
 	if !fromTool {
 		for i, v := range rv.Verification {
-			if v.Classification == "independently_rebuilt_and_executed" {
+			if v.Classification == "independently_rebuilt_and_executed" || v.Classification == "coordinator_receipt" {
 				rv.Verification[i] = reviewVerification{Classification: "unavailable",
 					Evidence: "claimed in a reply that did not use submit_review, so no execution receipt binds it: " + v.Evidence}
 			}
