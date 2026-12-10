@@ -29,6 +29,7 @@ import (
 	"github.com/whyrusleeping/ycc/internal/engine"
 	"github.com/whyrusleeping/ycc/internal/event"
 	"github.com/whyrusleeping/ycc/internal/git"
+	"github.com/whyrusleeping/ycc/internal/harnessreport"
 	"github.com/whyrusleeping/ycc/internal/jobs"
 	"github.com/whyrusleeping/ycc/internal/jobshim"
 	"github.com/whyrusleeping/ycc/internal/notify"
@@ -3683,6 +3684,13 @@ func (m *Manager) newSession(absWS, id, mode string, unattended bool, prompt str
 		// working slot; a capped wait reminds it to end its turn (spec §9.1).
 		if s.origin == OriginWorkLoop {
 			deps.ShellWaitCap = loopShellWaitCap
+		}
+		// Unattended sessions and watch runs log harness friction with
+		// report_problem to the project's report file (spec §8).
+		if unattended || s.origin == OriginWatch {
+			deps.ReportProblem = func(r harnessreport.Report) (string, error) {
+				return m.recordProblemReport(absWS, id, s.origin, mode, r)
+			}
 		}
 		reg, sys := orchestrator.BuildMode(mode, deps, unattended)
 		s.mu.Lock()

@@ -1214,6 +1214,17 @@ They must contain enough context to answer without reading the transcript. Posit
 answers and single answers are distinct wire forms but reduce to the same durable question
 exchange.
 
+Unattended sessions (work-loop sessions, automatic grooms and integration recovery) and watch
+runs also get `report_problem`, for harness, tool, credential, task or environment friction the
+project owner should fix. It takes `category` (`environment`, `credentials`, `tool`, `harness` or
+`task`), a one-line `summary` (at most 300 characters), optional `details` (at most 4 KB) and
+optional `task_id` and `tool_name`. Each call appends one JSON line, with the time, session id,
+origin, mode and workspace, to `.ycc/harness-reports.jsonl` in the project's primary tree (mode
+0600, synced before the call returns); it never stops or blocks the session. Those sessions'
+system prompts carry a fixed note naming the tool, so harness and tool bugs go there rather than
+into `memory.md` or proposed tasks. The reports themselves never enter a prompt. `ycc problems`
+lists recent reports.
+
 Forge access through operator-installed official CLIs is intentionally outside the public tool
 surface; `docs/design/forge-integration.md` records that trust-boundary decision.
 
@@ -1354,7 +1365,8 @@ commits, commits made since the loop started that no loop session's `commit_made
 loop sessions' own hand-scoped commits, a watch's or the user's. The loop's summary line and
 completion notification count as completed every task that reached done during the loop,
 including tasks it created; created tasks still open are counted apart, and the summary counts
-finished sessions apart from live ones.
+finished sessions apart from live ones. The outcome and completion notification also count, by
+category, the `report_problem` reports (§8) the loop's sessions filed during the loop.
 
 A loop session that has ended its turn and for 30 seconds can be resumed only by its own
 background shell jobs, with no subagent run outstanding, counts as waiting rather than working.
@@ -1498,8 +1510,8 @@ Runs act only on low-risk or pre-authorized actions and ask rather than act on a
 attributable to another live session or an `in_progress` task. Users create, edit, pause, and
 delete watches through the clients or RPC; no agent mode offers watch-management tools (owner
 decision, 2026-11-26), so only watch runs see watch tools (`watch_report`). Watch runs keep
-`list_sessions`, `notice` (with session coordination on), generic subagents and the job tools, but
-not the lease tools (§7.3).
+`list_sessions`, `notice` (with session coordination on), generic subagents, the job tools and
+`report_problem` (§8), but not the lease tools (§7.3).
 The first run of a new
 watch is due immediately. Work needing follow-up in the creating
 session uses a tracked background job and `wait`, including a background completion monitor for

@@ -72,7 +72,8 @@ func Presets() []Preset {
 // list_sessions and, outside integrate and pm modes, the notice tool (a work
 // session without it gets the session-scoped notice alone when SetIntent is
 // set). Chat and work coordinators also get the lease tools; integrate, pm and
-// watch do not.
+// watch do not. Sessions with Deps.ReportProblem get report_problem and a
+// prompt note about it.
 func BuildMode(mode string, d *Deps, unattended bool) (*tools.Registry, string) {
 	reg, system := buildMode(mode, d, unattended)
 	reg.Add(coordinationTools(d)...)
@@ -84,6 +85,10 @@ func BuildMode(mode string, d *Deps, unattended bool) (*tools.Registry, string) 
 	}
 	if mode != "integrate" && mode != "pm" && mode != "watch" {
 		reg.Add(leaseTools(d)...)
+	}
+	if d.ReportProblem != nil {
+		reg.Add(reportProblem(d))
+		system += problemReportGuidance
 	}
 	return reg, system
 }

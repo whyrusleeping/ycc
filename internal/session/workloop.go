@@ -2032,6 +2032,10 @@ func (wl *workLoop) finish(outcome string, final []*docs.Task) {
 		}
 	}
 	final = wl.hydrateDigestBodies(store, final)
+	reports := wl.harnessReportLine()
+	if reports != "" {
+		outcome += "; " + reports
+	}
 	// Serialize the final write and keep state locked until its persistence attempt
 	// completes. Otherwise
 	// StartWorkLoop could observe "finished", install a new loop, and have that new
@@ -2070,6 +2074,9 @@ func (wl *workLoop) finish(outcome string, final []*docs.Task) {
 			line += "; 1 other commit"
 		case nManual > 1:
 			line += fmt.Sprintf("; %d other commits", nManual)
+		}
+		if reports != "" {
+			line += "; " + reports
 		}
 		wl.m.Notify(notify.KindDigest, label, "", line)
 	}

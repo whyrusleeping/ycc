@@ -20,6 +20,7 @@ import (
 	"github.com/whyrusleeping/ycc/internal/engine"
 	"github.com/whyrusleeping/ycc/internal/event"
 	"github.com/whyrusleeping/ycc/internal/git"
+	"github.com/whyrusleeping/ycc/internal/harnessreport"
 	"github.com/whyrusleeping/ycc/internal/jobs"
 	"github.com/whyrusleeping/ycc/internal/jobshim"
 	"github.com/whyrusleeping/ycc/internal/sandbox"
@@ -166,6 +167,11 @@ type Deps struct {
 	// WatchReport records a watch run's report (watch mode only) and returns a
 	// confirmation for the model.
 	WatchReport func(WatchReport) (string, error)
+	// ReportProblem, when set (unattended sessions and watch runs), gives the
+	// coordinator report_problem: it records a validated harness problem report
+	// and returns a confirmation for the model.
+	ReportProblem func(harnessreport.Report) (string, error)
+
 	Implementer AgentSpec
 	Reviewers   []AgentSpec
 	Asker       Asker

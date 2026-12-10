@@ -169,6 +169,20 @@ store directly; the header names the raw JSONL directory for deeper digging.
 | `--top N` | max rows per section (default 25, 0 = all) |
 | `--json` | print the raw `GetUiAnalytics` response |
 
+### `ycc problems` — harness problem reports
+
+Lists the reports that unattended sessions (work loop, automatic grooms) and
+watch runs filed with `report_problem` (spec §8): harness, tool, credential,
+task, or environment friction, newest first. Reads
+`<workspace>/.ycc/harness-reports.jsonl` directly; no daemon is needed.
+
+| Flag | Description |
+|------|-------------|
+| `--days N` | trailing window (default 14, 0 = all) |
+| `--category NAME` | only `environment`, `credentials`, `tool`, `harness` or `task` |
+| `--limit N` | max reports shown (default 50, 0 = all) |
+| `--json` | print the reports as JSON lines |
+
 ### `ycc task <add|list|show|compact>` — capture & browse the backlog from the shell
 
 Jot, list, and read backlog tasks without opening a client — from a terminal, a

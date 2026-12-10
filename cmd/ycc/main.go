@@ -135,6 +135,7 @@ func newRootCommand(a *app) *cli.Command {
 			a.wsCommand(),
 			a.costCommand(),
 			a.analyticsCommand(),
+			a.problemsCommand(),
 			a.taskCommand(),
 			a.noticesCommand(),
 			a.specCheckCommand(),
