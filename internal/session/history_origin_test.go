@@ -171,24 +171,27 @@ func TestSessionOriginLiveOverlayAndFallback(t *testing.T) {
 func TestSessionOriginPersistedHumanGate(t *testing.T) {
 	asked := event.Event{Type: event.QuestionAsked, Actor: "coordinator", Data: map[string]any{"question": "May I proceed?", "options": []string{"Yes", "No"}}}
 	autoAsked := event.Event{Type: event.QuestionAsked, Actor: "coordinator", Data: map[string]any{"question": "assumption", "auto": true}}
+	askCall := askUserTail()[3]
+	confirmCall := event.Event{Type: event.ToolCall, Actor: "coordinator", Data: map[string]any{"name": "switch_to_work", "id": "confirm"}}
 	for _, tc := range []struct {
 		name    string
 		events  []event.Event
 		waiting bool
 		human   bool
 	}{
-		{"confirmation after process loss", []event.Event{asked}, true, false},
-		{"auto ask before auto answer", []event.Event{autoAsked}, false, false},
-		{"auto answered", []event.Event{autoAsked, {Type: event.QuestionAnswered, Data: map[string]any{"auto": true}}}, false, false},
-		{"human answered", []event.Event{asked, {Type: event.QuestionAnswered, Data: map[string]any{"answer": "No"}}}, false, true},
-		{"batch answered", []event.Event{asked, {Type: event.QuestionAnswered, Data: map[string]any{"answers": []string{"Yes"}}}}, false, true},
-		{"later human gate after auto answer", []event.Event{autoAsked, {Type: event.QuestionAnswered, Data: map[string]any{"auto": true}}, asked}, true, false},
-		{"cancelled confirmation declined by tool", []event.Event{asked, {Type: event.ToolResult, Actor: "coordinator"}, {Type: event.SessionStopped}}, false, false},
-		{"later model turn", []event.Event{asked, {Type: event.ModelTurn, Actor: "coordinator"}}, false, false},
-		{"later tool call", []event.Event{asked, {Type: event.ToolCall, Actor: "coordinator"}}, false, false},
-		{"later context replacement", []event.Event{asked, {Type: event.ContextViewChanged, Actor: "coordinator"}}, false, false},
-		{"later user input", []event.Event{asked, {Type: event.UserInput, Actor: "user"}}, false, true},
-		{"subagent plumbing does not clear gate", []event.Event{asked, {Type: event.ModelTurn, Actor: "implementer"}, {Type: event.ToolResult, Actor: "implementer"}, {Type: event.SubagentFinished, Actor: "implementer"}}, true, false},
+		{"confirmation after process loss", []event.Event{confirmCall, asked}, false, false},
+		{"ask_user after process loss", []event.Event{askCall, asked}, true, false},
+		{"auto ask before auto answer", []event.Event{askCall, autoAsked}, false, false},
+		{"auto answered", []event.Event{askCall, autoAsked, {Type: event.QuestionAnswered, Actor: "coordinator", Data: map[string]any{"auto": true}}}, false, false},
+		{"human answered", []event.Event{askCall, asked, {Type: event.QuestionAnswered, Actor: "coordinator", Data: map[string]any{"answer": "No"}}}, false, true},
+		{"batch answered", []event.Event{askCall, asked, {Type: event.QuestionAnswered, Actor: "coordinator", Data: map[string]any{"answers": []string{"Yes"}}}}, false, true},
+		{"later human gate after auto answer", []event.Event{autoAsked, {Type: event.QuestionAnswered, Data: map[string]any{"auto": true}}, askCall, asked}, true, false},
+		{"cancelled confirmation declined by tool", []event.Event{confirmCall, asked, {Type: event.ToolResult, Actor: "coordinator"}, {Type: event.SessionStopped}}, false, false},
+		{"later model turn", []event.Event{askCall, asked, {Type: event.ModelTurn, Actor: "coordinator"}}, false, false},
+		{"later tool call", []event.Event{askCall, asked, {Type: event.ToolCall, Actor: "coordinator"}}, false, false},
+		{"later context replacement", []event.Event{askCall, asked, {Type: event.ContextViewChanged, Actor: "coordinator"}}, false, false},
+		{"later user input", []event.Event{askCall, asked, {Type: event.UserInput, Actor: "user"}}, false, true},
+		{"subagent plumbing does not clear gate", []event.Event{askCall, asked, {Type: event.ModelTurn, Actor: "implementer"}, {Type: event.ToolResult, Actor: "implementer"}, {Type: event.SubagentFinished, Actor: "implementer"}}, true, false},
 		{"restorable ask stopped and reopened", append(askUserTail()[2:], event.Event{Type: event.SessionStopped}, event.Event{Type: event.SessionReopened}), true, false},
 		{"restorable ask ended with error", append(askUserTail()[2:], event.Event{Type: event.SessionError}), true, false},
 	} {
@@ -251,6 +254,7 @@ func TestSessionOriginPendingLiveGateOverridesPersisted(t *testing.T) {
 	t.Cleanup(func() { lg.Close() })
 	lg.Record("coordinator", event.SessionStarted, map[string]any{"origin": OriginWorkLoop, "mode": "work"})
 	lg.Record("user", event.UserInput, map[string]any{"text": "automatic opening", "opening": true})
+	lg.Record("coordinator", event.ToolCall, map[string]any{"name": "ask_user", "id": "ask"})
 	lg.Record("coordinator", event.QuestionAsked, map[string]any{"question": "May I proceed?"})
 	m := NewManager(config.NewRegistry(nil), ws)
 	s := &Session{ID: "s_gate", Workspace: ws, Mode: "work", origin: OriginWorkLoop, log: lg, status: event.StatusRunning, inter: &interaction{}}

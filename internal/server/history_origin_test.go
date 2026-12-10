@@ -38,7 +38,7 @@ func TestSessionOriginHistoryRPC(t *testing.T) {
 		lg.Record("coordinator", event.SessionStarted, map[string]any{"origin": tc.origin, "mode": "pm", "preset": "memory-groom"})
 		lg.Record("user", event.UserInput, map[string]any{"text": "canned opening", "opening": true})
 		if tc.id == "s_automatic_human_gate" {
-			lg.Record("coordinator", event.ToolCall, map[string]any{"name": "start_work", "id": "confirm"})
+			lg.Record("coordinator", event.ToolCall, map[string]any{"name": "ask_user", "id": "ask"})
 			lg.Record("coordinator", event.QuestionAsked, map[string]any{"question": "Start work?", "options": []string{"Yes", "No"}})
 		} else {
 			lg.Record("coordinator", event.QuestionAsked, map[string]any{"question": "Assume?", "auto": true})

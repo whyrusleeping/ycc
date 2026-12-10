@@ -48,9 +48,8 @@ type SessionSummary struct {
 	Turns         int
 	ToolCalls     int
 	Live          bool
-	// Waiting is true for an unanswered human question. Persisted-only rows
-	// retain unresolved gates across process loss; live rows use the current
-	// in-memory gate instead of potentially stale log state.
+	// Waiting is true for a live human gate or a persisted ask_user gate
+	// that can be reopened. Confirmations need their original live caller.
 	Waiting bool
 	// AwaitingJobs is true when a live idle session will still be resumed by
 	// delegated work (Session.AwaitingJobs). Only ever set on live rows: jobs do
@@ -206,35 +205,8 @@ func sessionCommits(evs []event.Event) []SessionCommit {
 	return out
 }
 
-// sessionWaitingInput tracks human gates without loading question payloads.
-// Automatic asks are assumptions, never pending human input (even if the process
-// dies before their immediate auto answer is recorded). Later coordinator
-// activity abandons an unresolved gate, just as findResumableQuestion does for
-// ask_user. In particular a cancelled Confirm is declined by its tool result,
-// not left waiting forever. Lifecycle markers do not answer a question: a
-// trailing ask_user remains restorable across stop/error/reopen.
 func sessionWaitingInput(evs []event.Event) bool {
-	waiting := false
-	for _, ev := range evs {
-		switch ev.Type {
-		case event.UserInput, event.UserInputDelivered, event.JobNotified, event.BudgetExceeded, event.CoordinationNotice, event.RestartContext, event.TimeNote, event.SessionForked:
-			waiting = false
-		default:
-			// Subagents may keep working while the coordinator waits for a human.
-			// Empty actors are accepted for older logs.
-			if ev.Actor != "" && ev.Actor != "coordinator" {
-				continue
-			}
-			switch ev.Type {
-			case event.QuestionAsked:
-				auto, _ := ev.Data["auto"].(bool)
-				waiting = !auto
-			case event.QuestionAnswered, event.ToolCall, event.ToolResult, event.ModelTurn, event.ContextViewChanged:
-				waiting = false
-			}
-		}
-	}
-	return waiting
+	return pendingAskUser(evs) != nil
 }
 
 // sessionParticipation uses explicit launch/echo metadata, not prompt contents.

@@ -50,15 +50,36 @@ type resumableQuestion struct {
 // message. Confirm gates (question_asked raised by another tool) are not
 // restored — their tool re-validates on its own terms.
 func findResumableQuestion(events []event.Event) *resumableQuestion {
+	gate := pendingAskUser(events)
+	if gate == nil {
+		return nil
+	}
+	q := parseAskedQuestion(gate.asked.Data)
+	if q != nil {
+		q.callID, q.index, q.askSeq = gate.callID, gate.index, int64(gate.asked.Seq)
+	}
+	return q
+}
+
+type askUserGate struct {
+	asked  *event.Event
+	callID string
+	index  int
+}
+
+// pendingAskUser identifies an outstanding ask_user by its event envelope and
+// call metadata alone, so history can use the same rule without loading prompts.
+func pendingAskUser(events []event.Event) *askUserGate {
 	var (
-		q            *resumableQuestion
+		q            *askUserGate
 		lastCallID   string
 		lastCallName string
 		lastResolved bool
 		lastIndex    int
 		turnCalls    int
 	)
-	for _, ev := range events {
+	for i := range events {
+		ev := &events[i]
 		switch ev.Type {
 		case event.ToolCall:
 			if ev.Actor != "coordinator" {
@@ -84,12 +105,7 @@ func findResumableQuestion(events []event.Event) *resumableQuestion {
 			if b, _ := ev.Data["auto"].(bool); b || lastCallName != "ask_user" || lastResolved || lastCallID == "" {
 				continue
 			}
-			q = parseAskedQuestion(ev.Data)
-			if q != nil {
-				q.callID = lastCallID
-				q.index = lastIndex
-				q.askSeq = int64(ev.Seq)
-			}
+			q = &askUserGate{asked: ev, callID: lastCallID, index: lastIndex}
 		case event.QuestionAnswered, event.ModelTurn, event.ContextViewChanged:
 			if ev.Actor == "coordinator" {
 				q = nil

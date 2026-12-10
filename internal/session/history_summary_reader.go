@@ -102,6 +102,10 @@ func (d *summaryEventData) wants(key string) bool {
 		return key == "to"
 	case event.UserInput:
 		return key == "text" || key == "opening"
+	case event.ToolCall:
+		return key == "name" || key == "id"
+	case event.ToolResult:
+		return key == "id"
 	case event.QuestionAsked, event.QuestionAnswered:
 		return key == "auto"
 	case event.TaskFocus:
