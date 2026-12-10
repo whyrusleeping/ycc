@@ -218,7 +218,7 @@ function Sidebar() {
   const navigate = useNavigate();
   const overflow = PROJECT_SECTIONS.filter((s) => OVERFLOW_SECTIONS.has(s.key));
   // The More button reads as active while one of its sections is open.
-  const overflowActive = overflow.some((s) => new RegExp(`^(/p/[^/]+)?/${s.key}(/|$)`).test(location.pathname));
+  const overflowActive = location.pathname.replace(/\/$/, "") === paths.hostPerformance() || overflow.some((s) => new RegExp(`^(/p/[^/]+)?/${s.key}(/|$)`).test(location.pathname));
   return (
     <nav className="sidebar" aria-label="Sidebar">
       <div className="sidebar-top">
@@ -322,7 +322,7 @@ function Sidebar() {
         <MenuButton
           label={<Icon name="more" size={17} />}
           ariaLabel="More"
-          title="More: watches, history, keyboard shortcuts"
+          title="More: watches, history, host performance, keyboard shortcuts"
           className={`btn ghost nav-item nav-more${overflowActive ? " active" : ""}`}
           items={[
             ...overflow.map((s) => {
@@ -337,6 +337,7 @@ function Sidebar() {
                 },
               };
             }),
+            { id: "hostPerformance.open", label: "Host performance", onSelect: () => navigate(paths.hostPerformance()) },
             { id: "help.open", label: "Keyboard shortcuts", shortcut: "?", onSelect: () => openHelp() },
             !!getToken() && {
               id: "auth.signOut",
@@ -684,6 +685,7 @@ function useNavigationActions() {
           if (!inspector.toggle()) toast("Nothing to show in the inspector yet.", "info");
         },
       },
+      { id: "hostPerformance.open", title: "Open host performance", group: "Navigation", keywords: "cpu gpu memory utilization", run: () => navigate(paths.hostPerformance()) },
       { id: "sessions.refresh", title: "Refresh the session list", group: "Sessions", keywords: "reload", run: refresh },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps

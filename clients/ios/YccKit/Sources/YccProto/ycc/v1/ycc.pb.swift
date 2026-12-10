@@ -6978,6 +6978,91 @@ public nonisolated struct Ycc_V1_SubagentModelAllowlist: Sendable {
   public init() {}
 }
 
+public nonisolated struct Ycc_V1_GetHostPerformanceRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// Absent readings mean unavailable, not zero. Utilization is on a 0–100 scale.
+public nonisolated struct Ycc_V1_HostPerformanceSample: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var timestamp: SwiftProtobuf.Google_Protobuf_Timestamp {
+    get {_timestamp ?? SwiftProtobuf.Google_Protobuf_Timestamp()}
+    set {_timestamp = newValue}
+  }
+  /// Returns true if `timestamp` has been explicitly set.
+  public var hasTimestamp: Bool {self._timestamp != nil}
+  /// Clears the value of `timestamp`. Subsequent reads from it will return its default value.
+  public mutating func clearTimestamp() {self._timestamp = nil}
+
+  public var cpuPercent: Double {
+    get {_cpuPercent ?? 0}
+    set {_cpuPercent = newValue}
+  }
+  /// Returns true if `cpuPercent` has been explicitly set.
+  public var hasCpuPercent: Bool {self._cpuPercent != nil}
+  /// Clears the value of `cpuPercent`. Subsequent reads from it will return its default value.
+  public mutating func clearCpuPercent() {self._cpuPercent = nil}
+
+  public var memoryUsedBytes: UInt64 {
+    get {_memoryUsedBytes ?? 0}
+    set {_memoryUsedBytes = newValue}
+  }
+  /// Returns true if `memoryUsedBytes` has been explicitly set.
+  public var hasMemoryUsedBytes: Bool {self._memoryUsedBytes != nil}
+  /// Clears the value of `memoryUsedBytes`. Subsequent reads from it will return its default value.
+  public mutating func clearMemoryUsedBytes() {self._memoryUsedBytes = nil}
+
+  public var memoryTotalBytes: UInt64 {
+    get {_memoryTotalBytes ?? 0}
+    set {_memoryTotalBytes = newValue}
+  }
+  /// Returns true if `memoryTotalBytes` has been explicitly set.
+  public var hasMemoryTotalBytes: Bool {self._memoryTotalBytes != nil}
+  /// Clears the value of `memoryTotalBytes`. Subsequent reads from it will return its default value.
+  public mutating func clearMemoryTotalBytes() {self._memoryTotalBytes = nil}
+
+  public var gpuPercent: Double {
+    get {_gpuPercent ?? 0}
+    set {_gpuPercent = newValue}
+  }
+  /// Returns true if `gpuPercent` has been explicitly set.
+  public var hasGpuPercent: Bool {self._gpuPercent != nil}
+  /// Clears the value of `gpuPercent`. Subsequent reads from it will return its default value.
+  public mutating func clearGpuPercent() {self._gpuPercent = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _timestamp: SwiftProtobuf.Google_Protobuf_Timestamp? = nil
+  fileprivate var _cpuPercent: Double? = nil
+  fileprivate var _memoryUsedBytes: UInt64? = nil
+  fileprivate var _memoryTotalBytes: UInt64? = nil
+  fileprivate var _gpuPercent: Double? = nil
+}
+
+public nonisolated struct Ycc_V1_GetHostPerformanceResponse: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// oldest first
+  public var samples: [Ycc_V1_HostPerformanceSample] = []
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
 // MARK: - Code below here is support for the SwiftProtobuf runtime.
 
 fileprivate nonisolated let _protobuf_package = "ycc.v1"
@@ -19800,6 +19885,109 @@ nonisolated extension Ycc_V1_SubagentModelAllowlist: SwiftProtobuf.Message, Swif
 
   public static func ==(lhs: Ycc_V1_SubagentModelAllowlist, rhs: Ycc_V1_SubagentModelAllowlist) -> Bool {
     if lhs.names != rhs.names {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Ycc_V1_GetHostPerformanceRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".GetHostPerformanceRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap()
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    // Load everything into unknown fields
+    while try decoder.nextFieldNumber() != nil {}
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Ycc_V1_GetHostPerformanceRequest, rhs: Ycc_V1_GetHostPerformanceRequest) -> Bool {
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Ycc_V1_HostPerformanceSample: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".HostPerformanceSample"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}timestamp\0\u{3}cpu_percent\0\u{3}memory_used_bytes\0\u{3}memory_total_bytes\0\u{3}gpu_percent\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularMessageField(value: &self._timestamp) }()
+      case 2: try { try decoder.decodeSingularDoubleField(value: &self._cpuPercent) }()
+      case 3: try { try decoder.decodeSingularUInt64Field(value: &self._memoryUsedBytes) }()
+      case 4: try { try decoder.decodeSingularUInt64Field(value: &self._memoryTotalBytes) }()
+      case 5: try { try decoder.decodeSingularDoubleField(value: &self._gpuPercent) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    try { if let v = self._timestamp {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 1)
+    } }()
+    try { if let v = self._cpuPercent {
+      try visitor.visitSingularDoubleField(value: v, fieldNumber: 2)
+    } }()
+    try { if let v = self._memoryUsedBytes {
+      try visitor.visitSingularUInt64Field(value: v, fieldNumber: 3)
+    } }()
+    try { if let v = self._memoryTotalBytes {
+      try visitor.visitSingularUInt64Field(value: v, fieldNumber: 4)
+    } }()
+    try { if let v = self._gpuPercent {
+      try visitor.visitSingularDoubleField(value: v, fieldNumber: 5)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Ycc_V1_HostPerformanceSample, rhs: Ycc_V1_HostPerformanceSample) -> Bool {
+    if lhs._timestamp != rhs._timestamp {return false}
+    if lhs._cpuPercent != rhs._cpuPercent {return false}
+    if lhs._memoryUsedBytes != rhs._memoryUsedBytes {return false}
+    if lhs._memoryTotalBytes != rhs._memoryTotalBytes {return false}
+    if lhs._gpuPercent != rhs._gpuPercent {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Ycc_V1_GetHostPerformanceResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".GetHostPerformanceResponse"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}samples\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeRepeatedMessageField(value: &self.samples) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.samples.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.samples, fieldNumber: 1)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Ycc_V1_GetHostPerformanceResponse, rhs: Ycc_V1_GetHostPerformanceResponse) -> Bool {
+    if lhs.samples != rhs.samples {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

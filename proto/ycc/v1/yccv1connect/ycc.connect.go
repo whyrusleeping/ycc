@@ -296,6 +296,9 @@ const (
 	// SessionServiceGetHealthProcedure is the fully-qualified name of the SessionService's GetHealth
 	// RPC.
 	SessionServiceGetHealthProcedure = "/ycc.v1.SessionService/GetHealth"
+	// SessionServiceGetHostPerformanceProcedure is the fully-qualified name of the SessionService's
+	// GetHostPerformance RPC.
+	SessionServiceGetHostPerformanceProcedure = "/ycc.v1.SessionService/GetHostPerformance"
 	// SessionServiceRecordUiEventsProcedure is the fully-qualified name of the SessionService's
 	// RecordUiEvents RPC.
 	SessionServiceRecordUiEventsProcedure = "/ycc.v1.SessionService/RecordUiEvents"
@@ -537,6 +540,8 @@ type SessionServiceClient interface {
 	Notify(context.Context, *connect.Request[v1.NotifyRequest]) (*connect.Response[v1.NotifyResponse], error)
 	// Periodic daemon dependency checks (models, Exa, disk) for client alerts.
 	GetHealth(context.Context, *connect.Request[v1.GetHealthRequest]) (*connect.Response[v1.GetHealthResponse], error)
+	// Recent CPU, memory, and GPU readings from the persistent daemon host.
+	GetHostPerformance(context.Context, *connect.Request[v1.GetHostPerformanceRequest]) (*connect.Response[v1.GetHostPerformanceResponse], error)
 	// Client usage analytics: clients report UI events (best-effort, batched);
 	// GetUiAnalytics returns the stored summary. See docs/design/usage-analytics.md.
 	RecordUiEvents(context.Context, *connect.Request[v1.RecordUiEventsRequest]) (*connect.Response[v1.RecordUiEventsResponse], error)
@@ -1124,6 +1129,12 @@ func NewSessionServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(sessionServiceMethods.ByName("GetHealth")),
 			connect.WithClientOptions(opts...),
 		),
+		getHostPerformance: connect.NewClient[v1.GetHostPerformanceRequest, v1.GetHostPerformanceResponse](
+			httpClient,
+			baseURL+SessionServiceGetHostPerformanceProcedure,
+			connect.WithSchema(sessionServiceMethods.ByName("GetHostPerformance")),
+			connect.WithClientOptions(opts...),
+		),
 		recordUiEvents: connect.NewClient[v1.RecordUiEventsRequest, v1.RecordUiEventsResponse](
 			httpClient,
 			baseURL+SessionServiceRecordUiEventsProcedure,
@@ -1339,6 +1350,7 @@ type sessionServiceClient struct {
 	getBudget                 *connect.Client[v1.GetBudgetRequest, v1.GetBudgetResponse]
 	notify                    *connect.Client[v1.NotifyRequest, v1.NotifyResponse]
 	getHealth                 *connect.Client[v1.GetHealthRequest, v1.GetHealthResponse]
+	getHostPerformance        *connect.Client[v1.GetHostPerformanceRequest, v1.GetHostPerformanceResponse]
 	recordUiEvents            *connect.Client[v1.RecordUiEventsRequest, v1.RecordUiEventsResponse]
 	getUiAnalytics            *connect.Client[v1.GetUiAnalyticsRequest, v1.GetUiAnalyticsResponse]
 	startWorkLoop             *connect.Client[v1.StartWorkLoopRequest, v1.StartWorkLoopResponse]
@@ -1811,6 +1823,11 @@ func (c *sessionServiceClient) GetHealth(ctx context.Context, req *connect.Reque
 	return c.getHealth.CallUnary(ctx, req)
 }
 
+// GetHostPerformance calls ycc.v1.SessionService.GetHostPerformance.
+func (c *sessionServiceClient) GetHostPerformance(ctx context.Context, req *connect.Request[v1.GetHostPerformanceRequest]) (*connect.Response[v1.GetHostPerformanceResponse], error) {
+	return c.getHostPerformance.CallUnary(ctx, req)
+}
+
 // RecordUiEvents calls ycc.v1.SessionService.RecordUiEvents.
 func (c *sessionServiceClient) RecordUiEvents(ctx context.Context, req *connect.Request[v1.RecordUiEventsRequest]) (*connect.Response[v1.RecordUiEventsResponse], error) {
 	return c.recordUiEvents.CallUnary(ctx, req)
@@ -2091,6 +2108,8 @@ type SessionServiceHandler interface {
 	Notify(context.Context, *connect.Request[v1.NotifyRequest]) (*connect.Response[v1.NotifyResponse], error)
 	// Periodic daemon dependency checks (models, Exa, disk) for client alerts.
 	GetHealth(context.Context, *connect.Request[v1.GetHealthRequest]) (*connect.Response[v1.GetHealthResponse], error)
+	// Recent CPU, memory, and GPU readings from the persistent daemon host.
+	GetHostPerformance(context.Context, *connect.Request[v1.GetHostPerformanceRequest]) (*connect.Response[v1.GetHostPerformanceResponse], error)
 	// Client usage analytics: clients report UI events (best-effort, batched);
 	// GetUiAnalytics returns the stored summary. See docs/design/usage-analytics.md.
 	RecordUiEvents(context.Context, *connect.Request[v1.RecordUiEventsRequest]) (*connect.Response[v1.RecordUiEventsResponse], error)
@@ -2674,6 +2693,12 @@ func NewSessionServiceHandler(svc SessionServiceHandler, opts ...connect.Handler
 		connect.WithSchema(sessionServiceMethods.ByName("GetHealth")),
 		connect.WithHandlerOptions(opts...),
 	)
+	sessionServiceGetHostPerformanceHandler := connect.NewUnaryHandler(
+		SessionServiceGetHostPerformanceProcedure,
+		svc.GetHostPerformance,
+		connect.WithSchema(sessionServiceMethods.ByName("GetHostPerformance")),
+		connect.WithHandlerOptions(opts...),
+	)
 	sessionServiceRecordUiEventsHandler := connect.NewUnaryHandler(
 		SessionServiceRecordUiEventsProcedure,
 		svc.RecordUiEvents,
@@ -2976,6 +3001,8 @@ func NewSessionServiceHandler(svc SessionServiceHandler, opts ...connect.Handler
 			sessionServiceNotifyHandler.ServeHTTP(w, r)
 		case SessionServiceGetHealthProcedure:
 			sessionServiceGetHealthHandler.ServeHTTP(w, r)
+		case SessionServiceGetHostPerformanceProcedure:
+			sessionServiceGetHostPerformanceHandler.ServeHTTP(w, r)
 		case SessionServiceRecordUiEventsProcedure:
 			sessionServiceRecordUiEventsHandler.ServeHTTP(w, r)
 		case SessionServiceGetUiAnalyticsProcedure:
@@ -3383,6 +3410,10 @@ func (UnimplementedSessionServiceHandler) Notify(context.Context, *connect.Reque
 
 func (UnimplementedSessionServiceHandler) GetHealth(context.Context, *connect.Request[v1.GetHealthRequest]) (*connect.Response[v1.GetHealthResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ycc.v1.SessionService.GetHealth is not implemented"))
+}
+
+func (UnimplementedSessionServiceHandler) GetHostPerformance(context.Context, *connect.Request[v1.GetHostPerformanceRequest]) (*connect.Response[v1.GetHostPerformanceResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ycc.v1.SessionService.GetHostPerformance is not implemented"))
 }
 
 func (UnimplementedSessionServiceHandler) RecordUiEvents(context.Context, *connect.Request[v1.RecordUiEventsRequest]) (*connect.Response[v1.RecordUiEventsResponse], error) {

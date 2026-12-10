@@ -30,6 +30,7 @@ import (
 	"github.com/whyrusleeping/ycc/internal/engine"
 	"github.com/whyrusleeping/ycc/internal/event"
 	"github.com/whyrusleeping/ycc/internal/health"
+	"github.com/whyrusleeping/ycc/internal/hostperf"
 	"github.com/whyrusleeping/ycc/internal/imagefit"
 	"github.com/whyrusleeping/ycc/internal/jobs"
 	"github.com/whyrusleeping/ycc/internal/orchestrator"
@@ -53,12 +54,13 @@ type Server struct {
 	searches   map[string]*projectSearch // by root workspace
 	// viewKeepalive is how long a SubscribeSessionView stream may stay silent
 	// before an empty SessionViewUpdate is sent (see sessionViewKeepalive).
-	viewKeepalive  time.Duration
-	anthropicLogin anthropicLoginState
-	openaiLogin    openaiLoginState
-	googleLogin    googleLoginState
-	analytics      *uianalytics.Store // nil: usage events are validated and discarded
-	health         *health.Monitor    // nil: GetHealth reports no checks
+	viewKeepalive   time.Duration
+	anthropicLogin  anthropicLoginState
+	openaiLogin     openaiLoginState
+	googleLogin     googleLoginState
+	analytics       *uianalytics.Store // nil: usage events are validated and discarded
+	health          *health.Monitor    // nil: GetHealth reports no checks
+	hostPerformance *hostperf.History
 }
 
 // sessionViewKeepalive bounds silence on SubscribeSessionView. Quiet sessions

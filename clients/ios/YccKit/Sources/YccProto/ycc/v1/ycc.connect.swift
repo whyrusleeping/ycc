@@ -369,6 +369,10 @@ public protocol Ycc_V1_SessionServiceClientInterface: Sendable {
     @available(iOS 13, *)
     func `getHealth`(request: Ycc_V1_GetHealthRequest, headers: Connect.Headers) async -> ResponseMessage<Ycc_V1_GetHealthResponse>
 
+    /// Recent CPU, memory, and GPU readings from the persistent daemon host.
+    @available(iOS 13, *)
+    func `getHostPerformance`(request: Ycc_V1_GetHostPerformanceRequest, headers: Connect.Headers) async -> ResponseMessage<Ycc_V1_GetHostPerformanceResponse>
+
     /// Client usage analytics: clients report UI events (best-effort, batched);
     /// GetUiAnalytics returns the stored summary. See docs/design/usage-analytics.md.
     @available(iOS 13, *)
@@ -903,6 +907,11 @@ public final class Ycc_V1_SessionServiceClient: Ycc_V1_SessionServiceClientInter
     }
 
     @available(iOS 13, *)
+    public func `getHostPerformance`(request: Ycc_V1_GetHostPerformanceRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Ycc_V1_GetHostPerformanceResponse> {
+        return await self.client.unary(path: "/ycc.v1.SessionService/GetHostPerformance", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
     public func `recordUiEvents`(request: Ycc_V1_RecordUiEventsRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Ycc_V1_RecordUiEventsResponse> {
         return await self.client.unary(path: "/ycc.v1.SessionService/RecordUiEvents", idempotencyLevel: .unknown, request: request, headers: headers)
     }
@@ -1094,6 +1103,7 @@ public final class Ycc_V1_SessionServiceClient: Ycc_V1_SessionServiceClientInter
             public static let getBudget = Connect.MethodSpec(name: "GetBudget", service: "ycc.v1.SessionService", type: .unary)
             public static let notify = Connect.MethodSpec(name: "Notify", service: "ycc.v1.SessionService", type: .unary)
             public static let getHealth = Connect.MethodSpec(name: "GetHealth", service: "ycc.v1.SessionService", type: .unary)
+            public static let getHostPerformance = Connect.MethodSpec(name: "GetHostPerformance", service: "ycc.v1.SessionService", type: .unary)
             public static let recordUiEvents = Connect.MethodSpec(name: "RecordUiEvents", service: "ycc.v1.SessionService", type: .unary)
             public static let getUiAnalytics = Connect.MethodSpec(name: "GetUiAnalytics", service: "ycc.v1.SessionService", type: .unary)
             public static let startWorkLoop = Connect.MethodSpec(name: "StartWorkLoop", service: "ycc.v1.SessionService", type: .unary)

@@ -9,6 +9,7 @@ package yccv1
 import (
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
+	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 	reflect "reflect"
 	sync "sync"
 	unsafe "unsafe"
@@ -19163,11 +19164,168 @@ func (x *SubagentModelAllowlist) GetNames() []string {
 	return nil
 }
 
+type GetHostPerformanceRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetHostPerformanceRequest) Reset() {
+	*x = GetHostPerformanceRequest{}
+	mi := &file_ycc_v1_ycc_proto_msgTypes[288]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetHostPerformanceRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetHostPerformanceRequest) ProtoMessage() {}
+
+func (x *GetHostPerformanceRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_ycc_v1_ycc_proto_msgTypes[288]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetHostPerformanceRequest.ProtoReflect.Descriptor instead.
+func (*GetHostPerformanceRequest) Descriptor() ([]byte, []int) {
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{288}
+}
+
+// Absent readings mean unavailable, not zero. Utilization is on a 0–100 scale.
+type HostPerformanceSample struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	Timestamp        *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=timestamp,proto3" json:"timestamp,omitempty"`
+	CpuPercent       *float64               `protobuf:"fixed64,2,opt,name=cpu_percent,json=cpuPercent,proto3,oneof" json:"cpu_percent,omitempty"`
+	MemoryUsedBytes  *uint64                `protobuf:"varint,3,opt,name=memory_used_bytes,json=memoryUsedBytes,proto3,oneof" json:"memory_used_bytes,omitempty"`
+	MemoryTotalBytes *uint64                `protobuf:"varint,4,opt,name=memory_total_bytes,json=memoryTotalBytes,proto3,oneof" json:"memory_total_bytes,omitempty"`
+	GpuPercent       *float64               `protobuf:"fixed64,5,opt,name=gpu_percent,json=gpuPercent,proto3,oneof" json:"gpu_percent,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *HostPerformanceSample) Reset() {
+	*x = HostPerformanceSample{}
+	mi := &file_ycc_v1_ycc_proto_msgTypes[289]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *HostPerformanceSample) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*HostPerformanceSample) ProtoMessage() {}
+
+func (x *HostPerformanceSample) ProtoReflect() protoreflect.Message {
+	mi := &file_ycc_v1_ycc_proto_msgTypes[289]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use HostPerformanceSample.ProtoReflect.Descriptor instead.
+func (*HostPerformanceSample) Descriptor() ([]byte, []int) {
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{289}
+}
+
+func (x *HostPerformanceSample) GetTimestamp() *timestamppb.Timestamp {
+	if x != nil {
+		return x.Timestamp
+	}
+	return nil
+}
+
+func (x *HostPerformanceSample) GetCpuPercent() float64 {
+	if x != nil && x.CpuPercent != nil {
+		return *x.CpuPercent
+	}
+	return 0
+}
+
+func (x *HostPerformanceSample) GetMemoryUsedBytes() uint64 {
+	if x != nil && x.MemoryUsedBytes != nil {
+		return *x.MemoryUsedBytes
+	}
+	return 0
+}
+
+func (x *HostPerformanceSample) GetMemoryTotalBytes() uint64 {
+	if x != nil && x.MemoryTotalBytes != nil {
+		return *x.MemoryTotalBytes
+	}
+	return 0
+}
+
+func (x *HostPerformanceSample) GetGpuPercent() float64 {
+	if x != nil && x.GpuPercent != nil {
+		return *x.GpuPercent
+	}
+	return 0
+}
+
+type GetHostPerformanceResponse struct {
+	state         protoimpl.MessageState   `protogen:"open.v1"`
+	Samples       []*HostPerformanceSample `protobuf:"bytes,1,rep,name=samples,proto3" json:"samples,omitempty"` // oldest first
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetHostPerformanceResponse) Reset() {
+	*x = GetHostPerformanceResponse{}
+	mi := &file_ycc_v1_ycc_proto_msgTypes[290]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetHostPerformanceResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetHostPerformanceResponse) ProtoMessage() {}
+
+func (x *GetHostPerformanceResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_ycc_v1_ycc_proto_msgTypes[290]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetHostPerformanceResponse.ProtoReflect.Descriptor instead.
+func (*GetHostPerformanceResponse) Descriptor() ([]byte, []int) {
+	return file_ycc_v1_ycc_proto_rawDescGZIP(), []int{290}
+}
+
+func (x *GetHostPerformanceResponse) GetSamples() []*HostPerformanceSample {
+	if x != nil {
+		return x.Samples
+	}
+	return nil
+}
+
 var File_ycc_v1_ycc_proto protoreflect.FileDescriptor
 
 const file_ycc_v1_ycc_proto_rawDesc = "" +
 	"\n" +
-	"\x10ycc/v1/ycc.proto\x12\x06ycc.v1\"\x8e\x01\n" +
+	"\x10ycc/v1/ycc.proto\x12\x06ycc.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x8e\x01\n" +
 	"\x05Event\x12\x10\n" +
 	"\x03seq\x18\x01 \x01(\x03R\x03seq\x12\x0e\n" +
 	"\x02ts\x18\x02 \x01(\tR\x02ts\x12\x14\n" +
@@ -20706,7 +20864,22 @@ const file_ycc_v1_ycc_proto_rawDesc = "" +
 	"\x04name\x18\x02 \x01(\tR\x04name\"\x15\n" +
 	"\x13RunWatchNowResponse\".\n" +
 	"\x16SubagentModelAllowlist\x12\x14\n" +
-	"\x05names\x18\x01 \x03(\tR\x05names2\xa0E\n" +
+	"\x05names\x18\x01 \x03(\tR\x05names\"\x1b\n" +
+	"\x19GetHostPerformanceRequest\"\xce\x02\n" +
+	"\x15HostPerformanceSample\x128\n" +
+	"\ttimestamp\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\ttimestamp\x12$\n" +
+	"\vcpu_percent\x18\x02 \x01(\x01H\x00R\n" +
+	"cpuPercent\x88\x01\x01\x12/\n" +
+	"\x11memory_used_bytes\x18\x03 \x01(\x04H\x01R\x0fmemoryUsedBytes\x88\x01\x01\x121\n" +
+	"\x12memory_total_bytes\x18\x04 \x01(\x04H\x02R\x10memoryTotalBytes\x88\x01\x01\x12$\n" +
+	"\vgpu_percent\x18\x05 \x01(\x01H\x03R\n" +
+	"gpuPercent\x88\x01\x01B\x0e\n" +
+	"\f_cpu_percentB\x14\n" +
+	"\x12_memory_used_bytesB\x15\n" +
+	"\x13_memory_total_bytesB\x0e\n" +
+	"\f_gpu_percent\"U\n" +
+	"\x1aGetHostPerformanceResponse\x127\n" +
+	"\asamples\x18\x01 \x03(\v2\x1d.ycc.v1.HostPerformanceSampleR\asamples2\xfdE\n" +
 	"\x0eSessionService\x12@\n" +
 	"\tListModes\x12\x18.ycc.v1.ListModesRequest\x1a\x19.ycc.v1.ListModesResponse\x12I\n" +
 	"\fStartSession\x12\x1b.ycc.v1.StartSessionRequest\x1a\x1c.ycc.v1.StartSessionResponse\x12I\n" +
@@ -20802,7 +20975,8 @@ const file_ycc_v1_ycc_proto_rawDesc = "" +
 	"\x19RemoveSubscriptionAccount\x12(.ycc.v1.RemoveSubscriptionAccountRequest\x1a).ycc.v1.RemoveSubscriptionAccountResponse\x12@\n" +
 	"\tGetBudget\x12\x18.ycc.v1.GetBudgetRequest\x1a\x19.ycc.v1.GetBudgetResponse\x127\n" +
 	"\x06Notify\x12\x15.ycc.v1.NotifyRequest\x1a\x16.ycc.v1.NotifyResponse\x12@\n" +
-	"\tGetHealth\x12\x18.ycc.v1.GetHealthRequest\x1a\x19.ycc.v1.GetHealthResponse\x12O\n" +
+	"\tGetHealth\x12\x18.ycc.v1.GetHealthRequest\x1a\x19.ycc.v1.GetHealthResponse\x12[\n" +
+	"\x12GetHostPerformance\x12!.ycc.v1.GetHostPerformanceRequest\x1a\".ycc.v1.GetHostPerformanceResponse\x12O\n" +
 	"\x0eRecordUiEvents\x12\x1d.ycc.v1.RecordUiEventsRequest\x1a\x1e.ycc.v1.RecordUiEventsResponse\x12O\n" +
 	"\x0eGetUiAnalytics\x12\x1d.ycc.v1.GetUiAnalyticsRequest\x1a\x1e.ycc.v1.GetUiAnalyticsResponse\x12L\n" +
 	"\rStartWorkLoop\x12\x1c.ycc.v1.StartWorkLoopRequest\x1a\x1d.ycc.v1.StartWorkLoopResponse\x12O\n" +
@@ -20836,7 +21010,7 @@ func file_ycc_v1_ycc_proto_rawDescGZIP() []byte {
 	return file_ycc_v1_ycc_proto_rawDescData
 }
 
-var file_ycc_v1_ycc_proto_msgTypes = make([]protoimpl.MessageInfo, 292)
+var file_ycc_v1_ycc_proto_msgTypes = make([]protoimpl.MessageInfo, 295)
 var file_ycc_v1_ycc_proto_goTypes = []any{
 	(*Event)(nil),                             // 0: ycc.v1.Event
 	(*StartSessionRequest)(nil),               // 1: ycc.v1.StartSessionRequest
@@ -21126,10 +21300,14 @@ var file_ycc_v1_ycc_proto_goTypes = []any{
 	(*RunWatchNowRequest)(nil),                // 285: ycc.v1.RunWatchNowRequest
 	(*RunWatchNowResponse)(nil),               // 286: ycc.v1.RunWatchNowResponse
 	(*SubagentModelAllowlist)(nil),            // 287: ycc.v1.SubagentModelAllowlist
-	nil,                                       // 288: ycc.v1.UiEvent.AttrsEntry
-	nil,                                       // 289: ycc.v1.UiClientSummary.VisitAttrsEntry
-	nil,                                       // 290: ycc.v1.UiAnalyticsRow.BreakdownEntry
-	nil,                                       // 291: ycc.v1.UiAnalyticsRow.ContextsEntry
+	(*GetHostPerformanceRequest)(nil),         // 288: ycc.v1.GetHostPerformanceRequest
+	(*HostPerformanceSample)(nil),             // 289: ycc.v1.HostPerformanceSample
+	(*GetHostPerformanceResponse)(nil),        // 290: ycc.v1.GetHostPerformanceResponse
+	nil,                                       // 291: ycc.v1.UiEvent.AttrsEntry
+	nil,                                       // 292: ycc.v1.UiClientSummary.VisitAttrsEntry
+	nil,                                       // 293: ycc.v1.UiAnalyticsRow.BreakdownEntry
+	nil,                                       // 294: ycc.v1.UiAnalyticsRow.ContextsEntry
+	(*timestamppb.Timestamp)(nil),             // 295: google.protobuf.Timestamp
 }
 var file_ycc_v1_ycc_proto_depIdxs = []int32{
 	43,  // 0: ycc.v1.StartSessionRequest.images:type_name -> ycc.v1.ImageAttachment
@@ -21212,12 +21390,12 @@ var file_ycc_v1_ycc_proto_depIdxs = []int32{
 	207, // 77: ycc.v1.ListSubscriptionAccountsResponse.accounts:type_name -> ycc.v1.SubscriptionAccount
 	207, // 78: ycc.v1.UpdateSubscriptionAccountResponse.account:type_name -> ycc.v1.SubscriptionAccount
 	220, // 79: ycc.v1.GetHealthResponse.checks:type_name -> ycc.v1.HealthCheck
-	288, // 80: ycc.v1.UiEvent.attrs:type_name -> ycc.v1.UiEvent.AttrsEntry
+	291, // 80: ycc.v1.UiEvent.attrs:type_name -> ycc.v1.UiEvent.AttrsEntry
 	221, // 81: ycc.v1.RecordUiEventsRequest.events:type_name -> ycc.v1.UiEvent
 	222, // 82: ycc.v1.RecordUiEventsRequest.catalog:type_name -> ycc.v1.UiCatalogEntry
-	289, // 83: ycc.v1.UiClientSummary.visit_attrs:type_name -> ycc.v1.UiClientSummary.VisitAttrsEntry
-	290, // 84: ycc.v1.UiAnalyticsRow.breakdown:type_name -> ycc.v1.UiAnalyticsRow.BreakdownEntry
-	291, // 85: ycc.v1.UiAnalyticsRow.contexts:type_name -> ycc.v1.UiAnalyticsRow.ContextsEntry
+	292, // 83: ycc.v1.UiClientSummary.visit_attrs:type_name -> ycc.v1.UiClientSummary.VisitAttrsEntry
+	293, // 84: ycc.v1.UiAnalyticsRow.breakdown:type_name -> ycc.v1.UiAnalyticsRow.BreakdownEntry
+	294, // 85: ycc.v1.UiAnalyticsRow.contexts:type_name -> ycc.v1.UiAnalyticsRow.ContextsEntry
 	226, // 86: ycc.v1.GetUiAnalyticsResponse.clients:type_name -> ycc.v1.UiClientSummary
 	227, // 87: ycc.v1.GetUiAnalyticsResponse.rows:type_name -> ycc.v1.UiAnalyticsRow
 	228, // 88: ycc.v1.GetUiAnalyticsResponse.flows:type_name -> ycc.v1.UiFlow
@@ -21256,231 +21434,235 @@ var file_ycc_v1_ycc_proto_depIdxs = []int32{
 	268, // 121: ycc.v1.UpdateWatchRequest.definition:type_name -> ycc.v1.WatchDefinition
 	272, // 122: ycc.v1.UpdateWatchResponse.watch:type_name -> ycc.v1.Watch
 	272, // 123: ycc.v1.SetWatchPausedResponse.watch:type_name -> ycc.v1.Watch
-	63,  // 124: ycc.v1.SessionService.ListModes:input_type -> ycc.v1.ListModesRequest
-	1,   // 125: ycc.v1.SessionService.StartSession:input_type -> ycc.v1.StartSessionRequest
-	67,  // 126: ycc.v1.SessionService.ListSessions:input_type -> ycc.v1.ListSessionsRequest
-	70,  // 127: ycc.v1.SessionService.ListSessionHistory:input_type -> ycc.v1.ListSessionHistoryRequest
-	73,  // 128: ycc.v1.SessionService.SearchSessions:input_type -> ycc.v1.SearchSessionsRequest
-	77,  // 129: ycc.v1.SessionService.ListHomeSessions:input_type -> ycc.v1.ListHomeSessionsRequest
-	80,  // 130: ycc.v1.SessionService.SetSessionFollowUp:input_type -> ycc.v1.SetSessionFollowUpRequest
-	83,  // 131: ycc.v1.SessionService.MarkSessionsRead:input_type -> ycc.v1.MarkSessionsReadRequest
-	85,  // 132: ycc.v1.SessionService.MarkSessionDone:input_type -> ycc.v1.MarkSessionDoneRequest
-	88,  // 133: ycc.v1.SessionService.GetQuickReplies:input_type -> ycc.v1.GetQuickRepliesRequest
-	90,  // 134: ycc.v1.SessionService.SetQuickReplies:input_type -> ycc.v1.SetQuickRepliesRequest
-	92,  // 135: ycc.v1.SessionService.GetSessionTranscript:input_type -> ycc.v1.GetSessionTranscriptRequest
-	97,  // 136: ycc.v1.SessionService.GetSessionView:input_type -> ycc.v1.GetSessionViewRequest
-	99,  // 137: ycc.v1.SessionService.GetSessionViewPage:input_type -> ycc.v1.GetSessionViewPageRequest
-	101, // 138: ycc.v1.SessionService.GetSessionViewDetail:input_type -> ycc.v1.GetSessionViewDetailRequest
-	103, // 139: ycc.v1.SessionService.SubscribeSessionView:input_type -> ycc.v1.SubscribeSessionViewRequest
-	107, // 140: ycc.v1.SessionService.GetSessionActivity:input_type -> ycc.v1.GetSessionActivityRequest
-	109, // 141: ycc.v1.SessionService.GetJobOutput:input_type -> ycc.v1.GetJobOutputRequest
-	266, // 142: ycc.v1.SessionService.GetActivitySteps:input_type -> ycc.v1.GetActivityStepsRequest
-	111, // 143: ycc.v1.SessionService.GetSessionAttachment:input_type -> ycc.v1.GetSessionAttachmentRequest
-	113, // 144: ycc.v1.SessionService.GetCommitDiff:input_type -> ycc.v1.GetCommitDiffRequest
-	115, // 145: ycc.v1.SessionService.ListCommits:input_type -> ycc.v1.ListCommitsRequest
-	262, // 146: ycc.v1.SessionService.GetWorkingChanges:input_type -> ycc.v1.GetWorkingChangesRequest
-	42,  // 147: ycc.v1.SessionService.Subscribe:input_type -> ycc.v1.SubscribeRequest
-	44,  // 148: ycc.v1.SessionService.SendInput:input_type -> ycc.v1.SendInputRequest
-	46,  // 149: ycc.v1.SessionService.AnswerQuestion:input_type -> ycc.v1.AnswerQuestionRequest
-	49,  // 150: ycc.v1.SessionService.AnswerQuestions:input_type -> ycc.v1.AnswerQuestionsRequest
-	51,  // 151: ycc.v1.SessionService.Interrupt:input_type -> ycc.v1.InterruptRequest
-	55,  // 152: ycc.v1.SessionService.Resume:input_type -> ycc.v1.ResumeRequest
-	53,  // 153: ycc.v1.SessionService.SetPlanOnly:input_type -> ycc.v1.SetPlanOnlyRequest
-	57,  // 154: ycc.v1.SessionService.StopSession:input_type -> ycc.v1.StopSessionRequest
-	59,  // 155: ycc.v1.SessionService.ResumeSession:input_type -> ycc.v1.ResumeSessionRequest
-	61,  // 156: ycc.v1.SessionService.ForkSession:input_type -> ycc.v1.ForkSessionRequest
-	5,   // 157: ycc.v1.SessionService.ListProjects:input_type -> ycc.v1.ListProjectsRequest
-	7,   // 158: ycc.v1.SessionService.AddProject:input_type -> ycc.v1.AddProjectRequest
-	9,   // 159: ycc.v1.SessionService.RemoveProject:input_type -> ycc.v1.RemoveProjectRequest
-	11,  // 160: ycc.v1.SessionService.RenameProject:input_type -> ycc.v1.RenameProjectRequest
-	13,  // 161: ycc.v1.SessionService.SetProjectSettings:input_type -> ycc.v1.SetProjectSettingsRequest
-	20,  // 162: ycc.v1.SessionService.ListProjectNotices:input_type -> ycc.v1.ListProjectNoticesRequest
-	22,  // 163: ycc.v1.SessionService.PostProjectNotice:input_type -> ycc.v1.PostProjectNoticeRequest
-	24,  // 164: ycc.v1.SessionService.ClearProjectNotice:input_type -> ycc.v1.ClearProjectNoticeRequest
-	27,  // 165: ycc.v1.SessionService.ListDir:input_type -> ycc.v1.ListDirRequest
-	30,  // 166: ycc.v1.SessionService.ListFiles:input_type -> ycc.v1.ListFilesRequest
-	32,  // 167: ycc.v1.SessionService.ReadFile:input_type -> ycc.v1.ReadFileRequest
-	36,  // 168: ycc.v1.SessionService.GetPublications:input_type -> ycc.v1.GetPublicationsRequest
-	38,  // 169: ycc.v1.SessionService.PublishFile:input_type -> ycc.v1.PublishFileRequest
-	40,  // 170: ycc.v1.SessionService.UnpublishFile:input_type -> ycc.v1.UnpublishFileRequest
-	119, // 171: ycc.v1.SessionService.ListModels:input_type -> ycc.v1.ListModelsRequest
-	132, // 172: ycc.v1.SessionService.SetRoleConfig:input_type -> ycc.v1.SetRoleConfigRequest
-	134, // 173: ycc.v1.SessionService.SetThinking:input_type -> ycc.v1.SetThinkingRequest
-	136, // 174: ycc.v1.SessionService.SetWorkImplementation:input_type -> ycc.v1.SetWorkImplementationRequest
-	124, // 175: ycc.v1.SessionService.UpsertModel:input_type -> ycc.v1.UpsertModelRequest
-	126, // 176: ycc.v1.SessionService.RemoveModel:input_type -> ycc.v1.RemoveModelRequest
-	128, // 177: ycc.v1.SessionService.GetModelConfig:input_type -> ycc.v1.GetModelConfigRequest
-	130, // 178: ycc.v1.SessionService.DiscoverModels:input_type -> ycc.v1.DiscoverModelsRequest
-	260, // 179: ycc.v1.SessionService.TestModel:input_type -> ycc.v1.TestModelRequest
-	140, // 180: ycc.v1.SessionService.ListReviewTiers:input_type -> ycc.v1.ListReviewTiersRequest
-	142, // 181: ycc.v1.SessionService.UpsertReviewTier:input_type -> ycc.v1.UpsertReviewTierRequest
-	144, // 182: ycc.v1.SessionService.RemoveReviewTier:input_type -> ycc.v1.RemoveReviewTierRequest
-	146, // 183: ycc.v1.SessionService.SetReviewDefault:input_type -> ycc.v1.SetReviewDefaultRequest
-	148, // 184: ycc.v1.SessionService.ListBacklog:input_type -> ycc.v1.ListBacklogRequest
-	152, // 185: ycc.v1.SessionService.GetTask:input_type -> ycc.v1.GetTaskRequest
-	155, // 186: ycc.v1.SessionService.UpdateTask:input_type -> ycc.v1.UpdateTaskRequest
-	157, // 187: ycc.v1.SessionService.CreateTask:input_type -> ycc.v1.CreateTaskRequest
-	165, // 188: ycc.v1.SessionService.DeleteTask:input_type -> ycc.v1.DeleteTaskRequest
-	159, // 189: ycc.v1.SessionService.ListOwnerTasks:input_type -> ycc.v1.ListOwnerTasksRequest
-	163, // 190: ycc.v1.SessionService.CompleteOwnerTask:input_type -> ycc.v1.CompleteOwnerTaskRequest
-	167, // 191: ycc.v1.SessionService.GetBacklogGroom:input_type -> ycc.v1.GetBacklogGroomRequest
-	170, // 192: ycc.v1.SessionService.ListPlans:input_type -> ycc.v1.ListPlansRequest
-	173, // 193: ycc.v1.SessionService.GetPlan:input_type -> ycc.v1.GetPlanRequest
-	175, // 194: ycc.v1.SessionService.GetMemory:input_type -> ycc.v1.GetMemoryRequest
-	178, // 195: ycc.v1.SessionService.CaptureBacklogItem:input_type -> ycc.v1.CaptureBacklogItemRequest
-	179, // 196: ycc.v1.SessionService.GetUsage:input_type -> ycc.v1.GetUsageRequest
-	182, // 197: ycc.v1.SessionService.GetUsageHours:input_type -> ycc.v1.GetUsageHoursRequest
-	185, // 198: ycc.v1.SessionService.BeginAnthropicLogin:input_type -> ycc.v1.BeginAnthropicLoginRequest
-	187, // 199: ycc.v1.SessionService.CompleteAnthropicLogin:input_type -> ycc.v1.CompleteAnthropicLoginRequest
-	189, // 200: ycc.v1.SessionService.CancelAnthropicLogin:input_type -> ycc.v1.CancelAnthropicLoginRequest
-	191, // 201: ycc.v1.SessionService.BeginOpenAILogin:input_type -> ycc.v1.BeginOpenAILoginRequest
-	193, // 202: ycc.v1.SessionService.CompleteOpenAILogin:input_type -> ycc.v1.CompleteOpenAILoginRequest
-	195, // 203: ycc.v1.SessionService.CancelOpenAILogin:input_type -> ycc.v1.CancelOpenAILoginRequest
-	197, // 204: ycc.v1.SessionService.BeginGoogleLogin:input_type -> ycc.v1.BeginGoogleLoginRequest
-	199, // 205: ycc.v1.SessionService.CompleteGoogleLogin:input_type -> ycc.v1.CompleteGoogleLoginRequest
-	201, // 206: ycc.v1.SessionService.CancelGoogleLogin:input_type -> ycc.v1.CancelGoogleLoginRequest
-	203, // 207: ycc.v1.SessionService.GetSubscriptionUsage:input_type -> ycc.v1.GetSubscriptionUsageRequest
-	208, // 208: ycc.v1.SessionService.ListSubscriptionAccounts:input_type -> ycc.v1.ListSubscriptionAccountsRequest
-	210, // 209: ycc.v1.SessionService.UpdateSubscriptionAccount:input_type -> ycc.v1.UpdateSubscriptionAccountRequest
-	212, // 210: ycc.v1.SessionService.RemoveSubscriptionAccount:input_type -> ycc.v1.RemoveSubscriptionAccountRequest
-	214, // 211: ycc.v1.SessionService.GetBudget:input_type -> ycc.v1.GetBudgetRequest
-	216, // 212: ycc.v1.SessionService.Notify:input_type -> ycc.v1.NotifyRequest
-	218, // 213: ycc.v1.SessionService.GetHealth:input_type -> ycc.v1.GetHealthRequest
-	223, // 214: ycc.v1.SessionService.RecordUiEvents:input_type -> ycc.v1.RecordUiEventsRequest
-	225, // 215: ycc.v1.SessionService.GetUiAnalytics:input_type -> ycc.v1.GetUiAnalyticsRequest
-	236, // 216: ycc.v1.SessionService.StartWorkLoop:input_type -> ycc.v1.StartWorkLoopRequest
-	238, // 217: ycc.v1.SessionService.ResizeWorkLoop:input_type -> ycc.v1.ResizeWorkLoopRequest
-	240, // 218: ycc.v1.SessionService.StopWorkLoop:input_type -> ycc.v1.StopWorkLoopRequest
-	242, // 219: ycc.v1.SessionService.GetWorkLoop:input_type -> ycc.v1.GetWorkLoopRequest
-	244, // 220: ycc.v1.SessionService.GetWorkLoopPreflight:input_type -> ycc.v1.GetWorkLoopPreflightRequest
-	247, // 221: ycc.v1.SessionService.SpawnWorkstream:input_type -> ycc.v1.SpawnWorkstreamRequest
-	249, // 222: ycc.v1.SessionService.ListWorkstreams:input_type -> ycc.v1.ListWorkstreamsRequest
-	251, // 223: ycc.v1.SessionService.PreviewMerge:input_type -> ycc.v1.PreviewMergeRequest
-	253, // 224: ycc.v1.SessionService.MergeWorkstream:input_type -> ycc.v1.MergeWorkstreamRequest
-	255, // 225: ycc.v1.SessionService.DiscardWorkstream:input_type -> ycc.v1.DiscardWorkstreamRequest
-	257, // 226: ycc.v1.SessionService.RetryIntegration:input_type -> ycc.v1.RetryIntegrationRequest
-	273, // 227: ycc.v1.SessionService.ListWatches:input_type -> ycc.v1.ListWatchesRequest
-	275, // 228: ycc.v1.SessionService.GetWatch:input_type -> ycc.v1.GetWatchRequest
-	277, // 229: ycc.v1.SessionService.CreateWatch:input_type -> ycc.v1.CreateWatchRequest
-	279, // 230: ycc.v1.SessionService.UpdateWatch:input_type -> ycc.v1.UpdateWatchRequest
-	281, // 231: ycc.v1.SessionService.DeleteWatch:input_type -> ycc.v1.DeleteWatchRequest
-	283, // 232: ycc.v1.SessionService.SetWatchPaused:input_type -> ycc.v1.SetWatchPausedRequest
-	285, // 233: ycc.v1.SessionService.RunWatchNow:input_type -> ycc.v1.RunWatchNowRequest
-	66,  // 234: ycc.v1.SessionService.ListModes:output_type -> ycc.v1.ListModesResponse
-	2,   // 235: ycc.v1.SessionService.StartSession:output_type -> ycc.v1.StartSessionResponse
-	69,  // 236: ycc.v1.SessionService.ListSessions:output_type -> ycc.v1.ListSessionsResponse
-	72,  // 237: ycc.v1.SessionService.ListSessionHistory:output_type -> ycc.v1.ListSessionHistoryResponse
-	76,  // 238: ycc.v1.SessionService.SearchSessions:output_type -> ycc.v1.SearchSessionsResponse
-	79,  // 239: ycc.v1.SessionService.ListHomeSessions:output_type -> ycc.v1.ListHomeSessionsResponse
-	81,  // 240: ycc.v1.SessionService.SetSessionFollowUp:output_type -> ycc.v1.SetSessionFollowUpResponse
-	84,  // 241: ycc.v1.SessionService.MarkSessionsRead:output_type -> ycc.v1.MarkSessionsReadResponse
-	86,  // 242: ycc.v1.SessionService.MarkSessionDone:output_type -> ycc.v1.MarkSessionDoneResponse
-	89,  // 243: ycc.v1.SessionService.GetQuickReplies:output_type -> ycc.v1.GetQuickRepliesResponse
-	91,  // 244: ycc.v1.SessionService.SetQuickReplies:output_type -> ycc.v1.SetQuickRepliesResponse
-	93,  // 245: ycc.v1.SessionService.GetSessionTranscript:output_type -> ycc.v1.GetSessionTranscriptResponse
-	98,  // 246: ycc.v1.SessionService.GetSessionView:output_type -> ycc.v1.GetSessionViewResponse
-	100, // 247: ycc.v1.SessionService.GetSessionViewPage:output_type -> ycc.v1.GetSessionViewPageResponse
-	102, // 248: ycc.v1.SessionService.GetSessionViewDetail:output_type -> ycc.v1.GetSessionViewDetailResponse
-	104, // 249: ycc.v1.SessionService.SubscribeSessionView:output_type -> ycc.v1.SessionViewUpdate
-	108, // 250: ycc.v1.SessionService.GetSessionActivity:output_type -> ycc.v1.GetSessionActivityResponse
-	110, // 251: ycc.v1.SessionService.GetJobOutput:output_type -> ycc.v1.GetJobOutputResponse
-	267, // 252: ycc.v1.SessionService.GetActivitySteps:output_type -> ycc.v1.GetActivityStepsResponse
-	112, // 253: ycc.v1.SessionService.GetSessionAttachment:output_type -> ycc.v1.GetSessionAttachmentResponse
-	114, // 254: ycc.v1.SessionService.GetCommitDiff:output_type -> ycc.v1.GetCommitDiffResponse
-	118, // 255: ycc.v1.SessionService.ListCommits:output_type -> ycc.v1.ListCommitsResponse
-	263, // 256: ycc.v1.SessionService.GetWorkingChanges:output_type -> ycc.v1.GetWorkingChangesResponse
-	0,   // 257: ycc.v1.SessionService.Subscribe:output_type -> ycc.v1.Event
-	45,  // 258: ycc.v1.SessionService.SendInput:output_type -> ycc.v1.SendInputResponse
-	47,  // 259: ycc.v1.SessionService.AnswerQuestion:output_type -> ycc.v1.AnswerQuestionResponse
-	50,  // 260: ycc.v1.SessionService.AnswerQuestions:output_type -> ycc.v1.AnswerQuestionsResponse
-	52,  // 261: ycc.v1.SessionService.Interrupt:output_type -> ycc.v1.InterruptResponse
-	56,  // 262: ycc.v1.SessionService.Resume:output_type -> ycc.v1.ResumeResponse
-	54,  // 263: ycc.v1.SessionService.SetPlanOnly:output_type -> ycc.v1.SetPlanOnlyResponse
-	58,  // 264: ycc.v1.SessionService.StopSession:output_type -> ycc.v1.StopSessionResponse
-	60,  // 265: ycc.v1.SessionService.ResumeSession:output_type -> ycc.v1.ResumeSessionResponse
-	62,  // 266: ycc.v1.SessionService.ForkSession:output_type -> ycc.v1.ForkSessionResponse
-	6,   // 267: ycc.v1.SessionService.ListProjects:output_type -> ycc.v1.ListProjectsResponse
-	8,   // 268: ycc.v1.SessionService.AddProject:output_type -> ycc.v1.AddProjectResponse
-	10,  // 269: ycc.v1.SessionService.RemoveProject:output_type -> ycc.v1.RemoveProjectResponse
-	12,  // 270: ycc.v1.SessionService.RenameProject:output_type -> ycc.v1.RenameProjectResponse
-	14,  // 271: ycc.v1.SessionService.SetProjectSettings:output_type -> ycc.v1.SetProjectSettingsResponse
-	21,  // 272: ycc.v1.SessionService.ListProjectNotices:output_type -> ycc.v1.ListProjectNoticesResponse
-	23,  // 273: ycc.v1.SessionService.PostProjectNotice:output_type -> ycc.v1.PostProjectNoticeResponse
-	25,  // 274: ycc.v1.SessionService.ClearProjectNotice:output_type -> ycc.v1.ClearProjectNoticeResponse
-	28,  // 275: ycc.v1.SessionService.ListDir:output_type -> ycc.v1.ListDirResponse
-	31,  // 276: ycc.v1.SessionService.ListFiles:output_type -> ycc.v1.ListFilesResponse
-	33,  // 277: ycc.v1.SessionService.ReadFile:output_type -> ycc.v1.ReadFileResponse
-	37,  // 278: ycc.v1.SessionService.GetPublications:output_type -> ycc.v1.GetPublicationsResponse
-	39,  // 279: ycc.v1.SessionService.PublishFile:output_type -> ycc.v1.PublishFileResponse
-	41,  // 280: ycc.v1.SessionService.UnpublishFile:output_type -> ycc.v1.UnpublishFileResponse
-	121, // 281: ycc.v1.SessionService.ListModels:output_type -> ycc.v1.ListModelsResponse
-	133, // 282: ycc.v1.SessionService.SetRoleConfig:output_type -> ycc.v1.SetRoleConfigResponse
-	135, // 283: ycc.v1.SessionService.SetThinking:output_type -> ycc.v1.SetThinkingResponse
-	137, // 284: ycc.v1.SessionService.SetWorkImplementation:output_type -> ycc.v1.SetWorkImplementationResponse
-	125, // 285: ycc.v1.SessionService.UpsertModel:output_type -> ycc.v1.UpsertModelResponse
-	127, // 286: ycc.v1.SessionService.RemoveModel:output_type -> ycc.v1.RemoveModelResponse
-	129, // 287: ycc.v1.SessionService.GetModelConfig:output_type -> ycc.v1.GetModelConfigResponse
-	131, // 288: ycc.v1.SessionService.DiscoverModels:output_type -> ycc.v1.DiscoverModelsResponse
-	261, // 289: ycc.v1.SessionService.TestModel:output_type -> ycc.v1.TestModelResponse
-	141, // 290: ycc.v1.SessionService.ListReviewTiers:output_type -> ycc.v1.ListReviewTiersResponse
-	143, // 291: ycc.v1.SessionService.UpsertReviewTier:output_type -> ycc.v1.UpsertReviewTierResponse
-	145, // 292: ycc.v1.SessionService.RemoveReviewTier:output_type -> ycc.v1.RemoveReviewTierResponse
-	147, // 293: ycc.v1.SessionService.SetReviewDefault:output_type -> ycc.v1.SetReviewDefaultResponse
-	151, // 294: ycc.v1.SessionService.ListBacklog:output_type -> ycc.v1.ListBacklogResponse
-	154, // 295: ycc.v1.SessionService.GetTask:output_type -> ycc.v1.GetTaskResponse
-	156, // 296: ycc.v1.SessionService.UpdateTask:output_type -> ycc.v1.UpdateTaskResponse
-	158, // 297: ycc.v1.SessionService.CreateTask:output_type -> ycc.v1.CreateTaskResponse
-	166, // 298: ycc.v1.SessionService.DeleteTask:output_type -> ycc.v1.DeleteTaskResponse
-	162, // 299: ycc.v1.SessionService.ListOwnerTasks:output_type -> ycc.v1.ListOwnerTasksResponse
-	164, // 300: ycc.v1.SessionService.CompleteOwnerTask:output_type -> ycc.v1.CompleteOwnerTaskResponse
-	168, // 301: ycc.v1.SessionService.GetBacklogGroom:output_type -> ycc.v1.GetBacklogGroomResponse
-	172, // 302: ycc.v1.SessionService.ListPlans:output_type -> ycc.v1.ListPlansResponse
-	174, // 303: ycc.v1.SessionService.GetPlan:output_type -> ycc.v1.GetPlanResponse
-	176, // 304: ycc.v1.SessionService.GetMemory:output_type -> ycc.v1.GetMemoryResponse
-	0,   // 305: ycc.v1.SessionService.CaptureBacklogItem:output_type -> ycc.v1.Event
-	181, // 306: ycc.v1.SessionService.GetUsage:output_type -> ycc.v1.GetUsageResponse
-	184, // 307: ycc.v1.SessionService.GetUsageHours:output_type -> ycc.v1.GetUsageHoursResponse
-	186, // 308: ycc.v1.SessionService.BeginAnthropicLogin:output_type -> ycc.v1.BeginAnthropicLoginResponse
-	188, // 309: ycc.v1.SessionService.CompleteAnthropicLogin:output_type -> ycc.v1.CompleteAnthropicLoginResponse
-	190, // 310: ycc.v1.SessionService.CancelAnthropicLogin:output_type -> ycc.v1.CancelAnthropicLoginResponse
-	192, // 311: ycc.v1.SessionService.BeginOpenAILogin:output_type -> ycc.v1.BeginOpenAILoginResponse
-	194, // 312: ycc.v1.SessionService.CompleteOpenAILogin:output_type -> ycc.v1.CompleteOpenAILoginResponse
-	196, // 313: ycc.v1.SessionService.CancelOpenAILogin:output_type -> ycc.v1.CancelOpenAILoginResponse
-	198, // 314: ycc.v1.SessionService.BeginGoogleLogin:output_type -> ycc.v1.BeginGoogleLoginResponse
-	200, // 315: ycc.v1.SessionService.CompleteGoogleLogin:output_type -> ycc.v1.CompleteGoogleLoginResponse
-	202, // 316: ycc.v1.SessionService.CancelGoogleLogin:output_type -> ycc.v1.CancelGoogleLoginResponse
-	206, // 317: ycc.v1.SessionService.GetSubscriptionUsage:output_type -> ycc.v1.GetSubscriptionUsageResponse
-	209, // 318: ycc.v1.SessionService.ListSubscriptionAccounts:output_type -> ycc.v1.ListSubscriptionAccountsResponse
-	211, // 319: ycc.v1.SessionService.UpdateSubscriptionAccount:output_type -> ycc.v1.UpdateSubscriptionAccountResponse
-	213, // 320: ycc.v1.SessionService.RemoveSubscriptionAccount:output_type -> ycc.v1.RemoveSubscriptionAccountResponse
-	215, // 321: ycc.v1.SessionService.GetBudget:output_type -> ycc.v1.GetBudgetResponse
-	217, // 322: ycc.v1.SessionService.Notify:output_type -> ycc.v1.NotifyResponse
-	219, // 323: ycc.v1.SessionService.GetHealth:output_type -> ycc.v1.GetHealthResponse
-	224, // 324: ycc.v1.SessionService.RecordUiEvents:output_type -> ycc.v1.RecordUiEventsResponse
-	230, // 325: ycc.v1.SessionService.GetUiAnalytics:output_type -> ycc.v1.GetUiAnalyticsResponse
-	237, // 326: ycc.v1.SessionService.StartWorkLoop:output_type -> ycc.v1.StartWorkLoopResponse
-	239, // 327: ycc.v1.SessionService.ResizeWorkLoop:output_type -> ycc.v1.ResizeWorkLoopResponse
-	241, // 328: ycc.v1.SessionService.StopWorkLoop:output_type -> ycc.v1.StopWorkLoopResponse
-	243, // 329: ycc.v1.SessionService.GetWorkLoop:output_type -> ycc.v1.GetWorkLoopResponse
-	245, // 330: ycc.v1.SessionService.GetWorkLoopPreflight:output_type -> ycc.v1.GetWorkLoopPreflightResponse
-	248, // 331: ycc.v1.SessionService.SpawnWorkstream:output_type -> ycc.v1.SpawnWorkstreamResponse
-	250, // 332: ycc.v1.SessionService.ListWorkstreams:output_type -> ycc.v1.ListWorkstreamsResponse
-	252, // 333: ycc.v1.SessionService.PreviewMerge:output_type -> ycc.v1.PreviewMergeResponse
-	254, // 334: ycc.v1.SessionService.MergeWorkstream:output_type -> ycc.v1.MergeWorkstreamResponse
-	256, // 335: ycc.v1.SessionService.DiscardWorkstream:output_type -> ycc.v1.DiscardWorkstreamResponse
-	258, // 336: ycc.v1.SessionService.RetryIntegration:output_type -> ycc.v1.RetryIntegrationResponse
-	274, // 337: ycc.v1.SessionService.ListWatches:output_type -> ycc.v1.ListWatchesResponse
-	276, // 338: ycc.v1.SessionService.GetWatch:output_type -> ycc.v1.GetWatchResponse
-	278, // 339: ycc.v1.SessionService.CreateWatch:output_type -> ycc.v1.CreateWatchResponse
-	280, // 340: ycc.v1.SessionService.UpdateWatch:output_type -> ycc.v1.UpdateWatchResponse
-	282, // 341: ycc.v1.SessionService.DeleteWatch:output_type -> ycc.v1.DeleteWatchResponse
-	284, // 342: ycc.v1.SessionService.SetWatchPaused:output_type -> ycc.v1.SetWatchPausedResponse
-	286, // 343: ycc.v1.SessionService.RunWatchNow:output_type -> ycc.v1.RunWatchNowResponse
-	234, // [234:344] is the sub-list for method output_type
-	124, // [124:234] is the sub-list for method input_type
-	124, // [124:124] is the sub-list for extension type_name
-	124, // [124:124] is the sub-list for extension extendee
-	0,   // [0:124] is the sub-list for field type_name
+	295, // 124: ycc.v1.HostPerformanceSample.timestamp:type_name -> google.protobuf.Timestamp
+	289, // 125: ycc.v1.GetHostPerformanceResponse.samples:type_name -> ycc.v1.HostPerformanceSample
+	63,  // 126: ycc.v1.SessionService.ListModes:input_type -> ycc.v1.ListModesRequest
+	1,   // 127: ycc.v1.SessionService.StartSession:input_type -> ycc.v1.StartSessionRequest
+	67,  // 128: ycc.v1.SessionService.ListSessions:input_type -> ycc.v1.ListSessionsRequest
+	70,  // 129: ycc.v1.SessionService.ListSessionHistory:input_type -> ycc.v1.ListSessionHistoryRequest
+	73,  // 130: ycc.v1.SessionService.SearchSessions:input_type -> ycc.v1.SearchSessionsRequest
+	77,  // 131: ycc.v1.SessionService.ListHomeSessions:input_type -> ycc.v1.ListHomeSessionsRequest
+	80,  // 132: ycc.v1.SessionService.SetSessionFollowUp:input_type -> ycc.v1.SetSessionFollowUpRequest
+	83,  // 133: ycc.v1.SessionService.MarkSessionsRead:input_type -> ycc.v1.MarkSessionsReadRequest
+	85,  // 134: ycc.v1.SessionService.MarkSessionDone:input_type -> ycc.v1.MarkSessionDoneRequest
+	88,  // 135: ycc.v1.SessionService.GetQuickReplies:input_type -> ycc.v1.GetQuickRepliesRequest
+	90,  // 136: ycc.v1.SessionService.SetQuickReplies:input_type -> ycc.v1.SetQuickRepliesRequest
+	92,  // 137: ycc.v1.SessionService.GetSessionTranscript:input_type -> ycc.v1.GetSessionTranscriptRequest
+	97,  // 138: ycc.v1.SessionService.GetSessionView:input_type -> ycc.v1.GetSessionViewRequest
+	99,  // 139: ycc.v1.SessionService.GetSessionViewPage:input_type -> ycc.v1.GetSessionViewPageRequest
+	101, // 140: ycc.v1.SessionService.GetSessionViewDetail:input_type -> ycc.v1.GetSessionViewDetailRequest
+	103, // 141: ycc.v1.SessionService.SubscribeSessionView:input_type -> ycc.v1.SubscribeSessionViewRequest
+	107, // 142: ycc.v1.SessionService.GetSessionActivity:input_type -> ycc.v1.GetSessionActivityRequest
+	109, // 143: ycc.v1.SessionService.GetJobOutput:input_type -> ycc.v1.GetJobOutputRequest
+	266, // 144: ycc.v1.SessionService.GetActivitySteps:input_type -> ycc.v1.GetActivityStepsRequest
+	111, // 145: ycc.v1.SessionService.GetSessionAttachment:input_type -> ycc.v1.GetSessionAttachmentRequest
+	113, // 146: ycc.v1.SessionService.GetCommitDiff:input_type -> ycc.v1.GetCommitDiffRequest
+	115, // 147: ycc.v1.SessionService.ListCommits:input_type -> ycc.v1.ListCommitsRequest
+	262, // 148: ycc.v1.SessionService.GetWorkingChanges:input_type -> ycc.v1.GetWorkingChangesRequest
+	42,  // 149: ycc.v1.SessionService.Subscribe:input_type -> ycc.v1.SubscribeRequest
+	44,  // 150: ycc.v1.SessionService.SendInput:input_type -> ycc.v1.SendInputRequest
+	46,  // 151: ycc.v1.SessionService.AnswerQuestion:input_type -> ycc.v1.AnswerQuestionRequest
+	49,  // 152: ycc.v1.SessionService.AnswerQuestions:input_type -> ycc.v1.AnswerQuestionsRequest
+	51,  // 153: ycc.v1.SessionService.Interrupt:input_type -> ycc.v1.InterruptRequest
+	55,  // 154: ycc.v1.SessionService.Resume:input_type -> ycc.v1.ResumeRequest
+	53,  // 155: ycc.v1.SessionService.SetPlanOnly:input_type -> ycc.v1.SetPlanOnlyRequest
+	57,  // 156: ycc.v1.SessionService.StopSession:input_type -> ycc.v1.StopSessionRequest
+	59,  // 157: ycc.v1.SessionService.ResumeSession:input_type -> ycc.v1.ResumeSessionRequest
+	61,  // 158: ycc.v1.SessionService.ForkSession:input_type -> ycc.v1.ForkSessionRequest
+	5,   // 159: ycc.v1.SessionService.ListProjects:input_type -> ycc.v1.ListProjectsRequest
+	7,   // 160: ycc.v1.SessionService.AddProject:input_type -> ycc.v1.AddProjectRequest
+	9,   // 161: ycc.v1.SessionService.RemoveProject:input_type -> ycc.v1.RemoveProjectRequest
+	11,  // 162: ycc.v1.SessionService.RenameProject:input_type -> ycc.v1.RenameProjectRequest
+	13,  // 163: ycc.v1.SessionService.SetProjectSettings:input_type -> ycc.v1.SetProjectSettingsRequest
+	20,  // 164: ycc.v1.SessionService.ListProjectNotices:input_type -> ycc.v1.ListProjectNoticesRequest
+	22,  // 165: ycc.v1.SessionService.PostProjectNotice:input_type -> ycc.v1.PostProjectNoticeRequest
+	24,  // 166: ycc.v1.SessionService.ClearProjectNotice:input_type -> ycc.v1.ClearProjectNoticeRequest
+	27,  // 167: ycc.v1.SessionService.ListDir:input_type -> ycc.v1.ListDirRequest
+	30,  // 168: ycc.v1.SessionService.ListFiles:input_type -> ycc.v1.ListFilesRequest
+	32,  // 169: ycc.v1.SessionService.ReadFile:input_type -> ycc.v1.ReadFileRequest
+	36,  // 170: ycc.v1.SessionService.GetPublications:input_type -> ycc.v1.GetPublicationsRequest
+	38,  // 171: ycc.v1.SessionService.PublishFile:input_type -> ycc.v1.PublishFileRequest
+	40,  // 172: ycc.v1.SessionService.UnpublishFile:input_type -> ycc.v1.UnpublishFileRequest
+	119, // 173: ycc.v1.SessionService.ListModels:input_type -> ycc.v1.ListModelsRequest
+	132, // 174: ycc.v1.SessionService.SetRoleConfig:input_type -> ycc.v1.SetRoleConfigRequest
+	134, // 175: ycc.v1.SessionService.SetThinking:input_type -> ycc.v1.SetThinkingRequest
+	136, // 176: ycc.v1.SessionService.SetWorkImplementation:input_type -> ycc.v1.SetWorkImplementationRequest
+	124, // 177: ycc.v1.SessionService.UpsertModel:input_type -> ycc.v1.UpsertModelRequest
+	126, // 178: ycc.v1.SessionService.RemoveModel:input_type -> ycc.v1.RemoveModelRequest
+	128, // 179: ycc.v1.SessionService.GetModelConfig:input_type -> ycc.v1.GetModelConfigRequest
+	130, // 180: ycc.v1.SessionService.DiscoverModels:input_type -> ycc.v1.DiscoverModelsRequest
+	260, // 181: ycc.v1.SessionService.TestModel:input_type -> ycc.v1.TestModelRequest
+	140, // 182: ycc.v1.SessionService.ListReviewTiers:input_type -> ycc.v1.ListReviewTiersRequest
+	142, // 183: ycc.v1.SessionService.UpsertReviewTier:input_type -> ycc.v1.UpsertReviewTierRequest
+	144, // 184: ycc.v1.SessionService.RemoveReviewTier:input_type -> ycc.v1.RemoveReviewTierRequest
+	146, // 185: ycc.v1.SessionService.SetReviewDefault:input_type -> ycc.v1.SetReviewDefaultRequest
+	148, // 186: ycc.v1.SessionService.ListBacklog:input_type -> ycc.v1.ListBacklogRequest
+	152, // 187: ycc.v1.SessionService.GetTask:input_type -> ycc.v1.GetTaskRequest
+	155, // 188: ycc.v1.SessionService.UpdateTask:input_type -> ycc.v1.UpdateTaskRequest
+	157, // 189: ycc.v1.SessionService.CreateTask:input_type -> ycc.v1.CreateTaskRequest
+	165, // 190: ycc.v1.SessionService.DeleteTask:input_type -> ycc.v1.DeleteTaskRequest
+	159, // 191: ycc.v1.SessionService.ListOwnerTasks:input_type -> ycc.v1.ListOwnerTasksRequest
+	163, // 192: ycc.v1.SessionService.CompleteOwnerTask:input_type -> ycc.v1.CompleteOwnerTaskRequest
+	167, // 193: ycc.v1.SessionService.GetBacklogGroom:input_type -> ycc.v1.GetBacklogGroomRequest
+	170, // 194: ycc.v1.SessionService.ListPlans:input_type -> ycc.v1.ListPlansRequest
+	173, // 195: ycc.v1.SessionService.GetPlan:input_type -> ycc.v1.GetPlanRequest
+	175, // 196: ycc.v1.SessionService.GetMemory:input_type -> ycc.v1.GetMemoryRequest
+	178, // 197: ycc.v1.SessionService.CaptureBacklogItem:input_type -> ycc.v1.CaptureBacklogItemRequest
+	179, // 198: ycc.v1.SessionService.GetUsage:input_type -> ycc.v1.GetUsageRequest
+	182, // 199: ycc.v1.SessionService.GetUsageHours:input_type -> ycc.v1.GetUsageHoursRequest
+	185, // 200: ycc.v1.SessionService.BeginAnthropicLogin:input_type -> ycc.v1.BeginAnthropicLoginRequest
+	187, // 201: ycc.v1.SessionService.CompleteAnthropicLogin:input_type -> ycc.v1.CompleteAnthropicLoginRequest
+	189, // 202: ycc.v1.SessionService.CancelAnthropicLogin:input_type -> ycc.v1.CancelAnthropicLoginRequest
+	191, // 203: ycc.v1.SessionService.BeginOpenAILogin:input_type -> ycc.v1.BeginOpenAILoginRequest
+	193, // 204: ycc.v1.SessionService.CompleteOpenAILogin:input_type -> ycc.v1.CompleteOpenAILoginRequest
+	195, // 205: ycc.v1.SessionService.CancelOpenAILogin:input_type -> ycc.v1.CancelOpenAILoginRequest
+	197, // 206: ycc.v1.SessionService.BeginGoogleLogin:input_type -> ycc.v1.BeginGoogleLoginRequest
+	199, // 207: ycc.v1.SessionService.CompleteGoogleLogin:input_type -> ycc.v1.CompleteGoogleLoginRequest
+	201, // 208: ycc.v1.SessionService.CancelGoogleLogin:input_type -> ycc.v1.CancelGoogleLoginRequest
+	203, // 209: ycc.v1.SessionService.GetSubscriptionUsage:input_type -> ycc.v1.GetSubscriptionUsageRequest
+	208, // 210: ycc.v1.SessionService.ListSubscriptionAccounts:input_type -> ycc.v1.ListSubscriptionAccountsRequest
+	210, // 211: ycc.v1.SessionService.UpdateSubscriptionAccount:input_type -> ycc.v1.UpdateSubscriptionAccountRequest
+	212, // 212: ycc.v1.SessionService.RemoveSubscriptionAccount:input_type -> ycc.v1.RemoveSubscriptionAccountRequest
+	214, // 213: ycc.v1.SessionService.GetBudget:input_type -> ycc.v1.GetBudgetRequest
+	216, // 214: ycc.v1.SessionService.Notify:input_type -> ycc.v1.NotifyRequest
+	218, // 215: ycc.v1.SessionService.GetHealth:input_type -> ycc.v1.GetHealthRequest
+	288, // 216: ycc.v1.SessionService.GetHostPerformance:input_type -> ycc.v1.GetHostPerformanceRequest
+	223, // 217: ycc.v1.SessionService.RecordUiEvents:input_type -> ycc.v1.RecordUiEventsRequest
+	225, // 218: ycc.v1.SessionService.GetUiAnalytics:input_type -> ycc.v1.GetUiAnalyticsRequest
+	236, // 219: ycc.v1.SessionService.StartWorkLoop:input_type -> ycc.v1.StartWorkLoopRequest
+	238, // 220: ycc.v1.SessionService.ResizeWorkLoop:input_type -> ycc.v1.ResizeWorkLoopRequest
+	240, // 221: ycc.v1.SessionService.StopWorkLoop:input_type -> ycc.v1.StopWorkLoopRequest
+	242, // 222: ycc.v1.SessionService.GetWorkLoop:input_type -> ycc.v1.GetWorkLoopRequest
+	244, // 223: ycc.v1.SessionService.GetWorkLoopPreflight:input_type -> ycc.v1.GetWorkLoopPreflightRequest
+	247, // 224: ycc.v1.SessionService.SpawnWorkstream:input_type -> ycc.v1.SpawnWorkstreamRequest
+	249, // 225: ycc.v1.SessionService.ListWorkstreams:input_type -> ycc.v1.ListWorkstreamsRequest
+	251, // 226: ycc.v1.SessionService.PreviewMerge:input_type -> ycc.v1.PreviewMergeRequest
+	253, // 227: ycc.v1.SessionService.MergeWorkstream:input_type -> ycc.v1.MergeWorkstreamRequest
+	255, // 228: ycc.v1.SessionService.DiscardWorkstream:input_type -> ycc.v1.DiscardWorkstreamRequest
+	257, // 229: ycc.v1.SessionService.RetryIntegration:input_type -> ycc.v1.RetryIntegrationRequest
+	273, // 230: ycc.v1.SessionService.ListWatches:input_type -> ycc.v1.ListWatchesRequest
+	275, // 231: ycc.v1.SessionService.GetWatch:input_type -> ycc.v1.GetWatchRequest
+	277, // 232: ycc.v1.SessionService.CreateWatch:input_type -> ycc.v1.CreateWatchRequest
+	279, // 233: ycc.v1.SessionService.UpdateWatch:input_type -> ycc.v1.UpdateWatchRequest
+	281, // 234: ycc.v1.SessionService.DeleteWatch:input_type -> ycc.v1.DeleteWatchRequest
+	283, // 235: ycc.v1.SessionService.SetWatchPaused:input_type -> ycc.v1.SetWatchPausedRequest
+	285, // 236: ycc.v1.SessionService.RunWatchNow:input_type -> ycc.v1.RunWatchNowRequest
+	66,  // 237: ycc.v1.SessionService.ListModes:output_type -> ycc.v1.ListModesResponse
+	2,   // 238: ycc.v1.SessionService.StartSession:output_type -> ycc.v1.StartSessionResponse
+	69,  // 239: ycc.v1.SessionService.ListSessions:output_type -> ycc.v1.ListSessionsResponse
+	72,  // 240: ycc.v1.SessionService.ListSessionHistory:output_type -> ycc.v1.ListSessionHistoryResponse
+	76,  // 241: ycc.v1.SessionService.SearchSessions:output_type -> ycc.v1.SearchSessionsResponse
+	79,  // 242: ycc.v1.SessionService.ListHomeSessions:output_type -> ycc.v1.ListHomeSessionsResponse
+	81,  // 243: ycc.v1.SessionService.SetSessionFollowUp:output_type -> ycc.v1.SetSessionFollowUpResponse
+	84,  // 244: ycc.v1.SessionService.MarkSessionsRead:output_type -> ycc.v1.MarkSessionsReadResponse
+	86,  // 245: ycc.v1.SessionService.MarkSessionDone:output_type -> ycc.v1.MarkSessionDoneResponse
+	89,  // 246: ycc.v1.SessionService.GetQuickReplies:output_type -> ycc.v1.GetQuickRepliesResponse
+	91,  // 247: ycc.v1.SessionService.SetQuickReplies:output_type -> ycc.v1.SetQuickRepliesResponse
+	93,  // 248: ycc.v1.SessionService.GetSessionTranscript:output_type -> ycc.v1.GetSessionTranscriptResponse
+	98,  // 249: ycc.v1.SessionService.GetSessionView:output_type -> ycc.v1.GetSessionViewResponse
+	100, // 250: ycc.v1.SessionService.GetSessionViewPage:output_type -> ycc.v1.GetSessionViewPageResponse
+	102, // 251: ycc.v1.SessionService.GetSessionViewDetail:output_type -> ycc.v1.GetSessionViewDetailResponse
+	104, // 252: ycc.v1.SessionService.SubscribeSessionView:output_type -> ycc.v1.SessionViewUpdate
+	108, // 253: ycc.v1.SessionService.GetSessionActivity:output_type -> ycc.v1.GetSessionActivityResponse
+	110, // 254: ycc.v1.SessionService.GetJobOutput:output_type -> ycc.v1.GetJobOutputResponse
+	267, // 255: ycc.v1.SessionService.GetActivitySteps:output_type -> ycc.v1.GetActivityStepsResponse
+	112, // 256: ycc.v1.SessionService.GetSessionAttachment:output_type -> ycc.v1.GetSessionAttachmentResponse
+	114, // 257: ycc.v1.SessionService.GetCommitDiff:output_type -> ycc.v1.GetCommitDiffResponse
+	118, // 258: ycc.v1.SessionService.ListCommits:output_type -> ycc.v1.ListCommitsResponse
+	263, // 259: ycc.v1.SessionService.GetWorkingChanges:output_type -> ycc.v1.GetWorkingChangesResponse
+	0,   // 260: ycc.v1.SessionService.Subscribe:output_type -> ycc.v1.Event
+	45,  // 261: ycc.v1.SessionService.SendInput:output_type -> ycc.v1.SendInputResponse
+	47,  // 262: ycc.v1.SessionService.AnswerQuestion:output_type -> ycc.v1.AnswerQuestionResponse
+	50,  // 263: ycc.v1.SessionService.AnswerQuestions:output_type -> ycc.v1.AnswerQuestionsResponse
+	52,  // 264: ycc.v1.SessionService.Interrupt:output_type -> ycc.v1.InterruptResponse
+	56,  // 265: ycc.v1.SessionService.Resume:output_type -> ycc.v1.ResumeResponse
+	54,  // 266: ycc.v1.SessionService.SetPlanOnly:output_type -> ycc.v1.SetPlanOnlyResponse
+	58,  // 267: ycc.v1.SessionService.StopSession:output_type -> ycc.v1.StopSessionResponse
+	60,  // 268: ycc.v1.SessionService.ResumeSession:output_type -> ycc.v1.ResumeSessionResponse
+	62,  // 269: ycc.v1.SessionService.ForkSession:output_type -> ycc.v1.ForkSessionResponse
+	6,   // 270: ycc.v1.SessionService.ListProjects:output_type -> ycc.v1.ListProjectsResponse
+	8,   // 271: ycc.v1.SessionService.AddProject:output_type -> ycc.v1.AddProjectResponse
+	10,  // 272: ycc.v1.SessionService.RemoveProject:output_type -> ycc.v1.RemoveProjectResponse
+	12,  // 273: ycc.v1.SessionService.RenameProject:output_type -> ycc.v1.RenameProjectResponse
+	14,  // 274: ycc.v1.SessionService.SetProjectSettings:output_type -> ycc.v1.SetProjectSettingsResponse
+	21,  // 275: ycc.v1.SessionService.ListProjectNotices:output_type -> ycc.v1.ListProjectNoticesResponse
+	23,  // 276: ycc.v1.SessionService.PostProjectNotice:output_type -> ycc.v1.PostProjectNoticeResponse
+	25,  // 277: ycc.v1.SessionService.ClearProjectNotice:output_type -> ycc.v1.ClearProjectNoticeResponse
+	28,  // 278: ycc.v1.SessionService.ListDir:output_type -> ycc.v1.ListDirResponse
+	31,  // 279: ycc.v1.SessionService.ListFiles:output_type -> ycc.v1.ListFilesResponse
+	33,  // 280: ycc.v1.SessionService.ReadFile:output_type -> ycc.v1.ReadFileResponse
+	37,  // 281: ycc.v1.SessionService.GetPublications:output_type -> ycc.v1.GetPublicationsResponse
+	39,  // 282: ycc.v1.SessionService.PublishFile:output_type -> ycc.v1.PublishFileResponse
+	41,  // 283: ycc.v1.SessionService.UnpublishFile:output_type -> ycc.v1.UnpublishFileResponse
+	121, // 284: ycc.v1.SessionService.ListModels:output_type -> ycc.v1.ListModelsResponse
+	133, // 285: ycc.v1.SessionService.SetRoleConfig:output_type -> ycc.v1.SetRoleConfigResponse
+	135, // 286: ycc.v1.SessionService.SetThinking:output_type -> ycc.v1.SetThinkingResponse
+	137, // 287: ycc.v1.SessionService.SetWorkImplementation:output_type -> ycc.v1.SetWorkImplementationResponse
+	125, // 288: ycc.v1.SessionService.UpsertModel:output_type -> ycc.v1.UpsertModelResponse
+	127, // 289: ycc.v1.SessionService.RemoveModel:output_type -> ycc.v1.RemoveModelResponse
+	129, // 290: ycc.v1.SessionService.GetModelConfig:output_type -> ycc.v1.GetModelConfigResponse
+	131, // 291: ycc.v1.SessionService.DiscoverModels:output_type -> ycc.v1.DiscoverModelsResponse
+	261, // 292: ycc.v1.SessionService.TestModel:output_type -> ycc.v1.TestModelResponse
+	141, // 293: ycc.v1.SessionService.ListReviewTiers:output_type -> ycc.v1.ListReviewTiersResponse
+	143, // 294: ycc.v1.SessionService.UpsertReviewTier:output_type -> ycc.v1.UpsertReviewTierResponse
+	145, // 295: ycc.v1.SessionService.RemoveReviewTier:output_type -> ycc.v1.RemoveReviewTierResponse
+	147, // 296: ycc.v1.SessionService.SetReviewDefault:output_type -> ycc.v1.SetReviewDefaultResponse
+	151, // 297: ycc.v1.SessionService.ListBacklog:output_type -> ycc.v1.ListBacklogResponse
+	154, // 298: ycc.v1.SessionService.GetTask:output_type -> ycc.v1.GetTaskResponse
+	156, // 299: ycc.v1.SessionService.UpdateTask:output_type -> ycc.v1.UpdateTaskResponse
+	158, // 300: ycc.v1.SessionService.CreateTask:output_type -> ycc.v1.CreateTaskResponse
+	166, // 301: ycc.v1.SessionService.DeleteTask:output_type -> ycc.v1.DeleteTaskResponse
+	162, // 302: ycc.v1.SessionService.ListOwnerTasks:output_type -> ycc.v1.ListOwnerTasksResponse
+	164, // 303: ycc.v1.SessionService.CompleteOwnerTask:output_type -> ycc.v1.CompleteOwnerTaskResponse
+	168, // 304: ycc.v1.SessionService.GetBacklogGroom:output_type -> ycc.v1.GetBacklogGroomResponse
+	172, // 305: ycc.v1.SessionService.ListPlans:output_type -> ycc.v1.ListPlansResponse
+	174, // 306: ycc.v1.SessionService.GetPlan:output_type -> ycc.v1.GetPlanResponse
+	176, // 307: ycc.v1.SessionService.GetMemory:output_type -> ycc.v1.GetMemoryResponse
+	0,   // 308: ycc.v1.SessionService.CaptureBacklogItem:output_type -> ycc.v1.Event
+	181, // 309: ycc.v1.SessionService.GetUsage:output_type -> ycc.v1.GetUsageResponse
+	184, // 310: ycc.v1.SessionService.GetUsageHours:output_type -> ycc.v1.GetUsageHoursResponse
+	186, // 311: ycc.v1.SessionService.BeginAnthropicLogin:output_type -> ycc.v1.BeginAnthropicLoginResponse
+	188, // 312: ycc.v1.SessionService.CompleteAnthropicLogin:output_type -> ycc.v1.CompleteAnthropicLoginResponse
+	190, // 313: ycc.v1.SessionService.CancelAnthropicLogin:output_type -> ycc.v1.CancelAnthropicLoginResponse
+	192, // 314: ycc.v1.SessionService.BeginOpenAILogin:output_type -> ycc.v1.BeginOpenAILoginResponse
+	194, // 315: ycc.v1.SessionService.CompleteOpenAILogin:output_type -> ycc.v1.CompleteOpenAILoginResponse
+	196, // 316: ycc.v1.SessionService.CancelOpenAILogin:output_type -> ycc.v1.CancelOpenAILoginResponse
+	198, // 317: ycc.v1.SessionService.BeginGoogleLogin:output_type -> ycc.v1.BeginGoogleLoginResponse
+	200, // 318: ycc.v1.SessionService.CompleteGoogleLogin:output_type -> ycc.v1.CompleteGoogleLoginResponse
+	202, // 319: ycc.v1.SessionService.CancelGoogleLogin:output_type -> ycc.v1.CancelGoogleLoginResponse
+	206, // 320: ycc.v1.SessionService.GetSubscriptionUsage:output_type -> ycc.v1.GetSubscriptionUsageResponse
+	209, // 321: ycc.v1.SessionService.ListSubscriptionAccounts:output_type -> ycc.v1.ListSubscriptionAccountsResponse
+	211, // 322: ycc.v1.SessionService.UpdateSubscriptionAccount:output_type -> ycc.v1.UpdateSubscriptionAccountResponse
+	213, // 323: ycc.v1.SessionService.RemoveSubscriptionAccount:output_type -> ycc.v1.RemoveSubscriptionAccountResponse
+	215, // 324: ycc.v1.SessionService.GetBudget:output_type -> ycc.v1.GetBudgetResponse
+	217, // 325: ycc.v1.SessionService.Notify:output_type -> ycc.v1.NotifyResponse
+	219, // 326: ycc.v1.SessionService.GetHealth:output_type -> ycc.v1.GetHealthResponse
+	290, // 327: ycc.v1.SessionService.GetHostPerformance:output_type -> ycc.v1.GetHostPerformanceResponse
+	224, // 328: ycc.v1.SessionService.RecordUiEvents:output_type -> ycc.v1.RecordUiEventsResponse
+	230, // 329: ycc.v1.SessionService.GetUiAnalytics:output_type -> ycc.v1.GetUiAnalyticsResponse
+	237, // 330: ycc.v1.SessionService.StartWorkLoop:output_type -> ycc.v1.StartWorkLoopResponse
+	239, // 331: ycc.v1.SessionService.ResizeWorkLoop:output_type -> ycc.v1.ResizeWorkLoopResponse
+	241, // 332: ycc.v1.SessionService.StopWorkLoop:output_type -> ycc.v1.StopWorkLoopResponse
+	243, // 333: ycc.v1.SessionService.GetWorkLoop:output_type -> ycc.v1.GetWorkLoopResponse
+	245, // 334: ycc.v1.SessionService.GetWorkLoopPreflight:output_type -> ycc.v1.GetWorkLoopPreflightResponse
+	248, // 335: ycc.v1.SessionService.SpawnWorkstream:output_type -> ycc.v1.SpawnWorkstreamResponse
+	250, // 336: ycc.v1.SessionService.ListWorkstreams:output_type -> ycc.v1.ListWorkstreamsResponse
+	252, // 337: ycc.v1.SessionService.PreviewMerge:output_type -> ycc.v1.PreviewMergeResponse
+	254, // 338: ycc.v1.SessionService.MergeWorkstream:output_type -> ycc.v1.MergeWorkstreamResponse
+	256, // 339: ycc.v1.SessionService.DiscardWorkstream:output_type -> ycc.v1.DiscardWorkstreamResponse
+	258, // 340: ycc.v1.SessionService.RetryIntegration:output_type -> ycc.v1.RetryIntegrationResponse
+	274, // 341: ycc.v1.SessionService.ListWatches:output_type -> ycc.v1.ListWatchesResponse
+	276, // 342: ycc.v1.SessionService.GetWatch:output_type -> ycc.v1.GetWatchResponse
+	278, // 343: ycc.v1.SessionService.CreateWatch:output_type -> ycc.v1.CreateWatchResponse
+	280, // 344: ycc.v1.SessionService.UpdateWatch:output_type -> ycc.v1.UpdateWatchResponse
+	282, // 345: ycc.v1.SessionService.DeleteWatch:output_type -> ycc.v1.DeleteWatchResponse
+	284, // 346: ycc.v1.SessionService.SetWatchPaused:output_type -> ycc.v1.SetWatchPausedResponse
+	286, // 347: ycc.v1.SessionService.RunWatchNow:output_type -> ycc.v1.RunWatchNowResponse
+	237, // [237:348] is the sub-list for method output_type
+	126, // [126:237] is the sub-list for method input_type
+	126, // [126:126] is the sub-list for extension type_name
+	126, // [126:126] is the sub-list for extension extendee
+	0,   // [0:126] is the sub-list for field type_name
 }
 
 func init() { file_ycc_v1_ycc_proto_init() }
@@ -21496,13 +21678,14 @@ func file_ycc_v1_ycc_proto_init() {
 	file_ycc_v1_ycc_proto_msgTypes[155].OneofWrappers = []any{}
 	file_ycc_v1_ycc_proto_msgTypes[168].OneofWrappers = []any{}
 	file_ycc_v1_ycc_proto_msgTypes[210].OneofWrappers = []any{}
+	file_ycc_v1_ycc_proto_msgTypes[289].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_ycc_v1_ycc_proto_rawDesc), len(file_ycc_v1_ycc_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   292,
+			NumMessages:   295,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

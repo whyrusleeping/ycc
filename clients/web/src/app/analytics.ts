@@ -41,6 +41,7 @@ export const VIEW_NAMES = [
   "new_session",
   "session",
   "settings",
+  "host_performance",
   "project",
   "projects",
   "your_tasks",
@@ -158,6 +159,8 @@ export function routeView(pathname: string): string {
       return leaf("new_session");
     case "s":
       return rest.length === 1 ? "session" : "not_found";
+    case "host-performance":
+      return scoped ? "not_found" : leaf("host_performance");
     case "settings":
       return scoped ? "not_found" : leaf("settings");
     case "backlog":

@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package ycc.v1;
 
+import "google/protobuf/timestamp.proto";
+
 option go_package = "github.com/whyrusleeping/ycc/proto/ycc/v1;yccv1";
 
 // Event mirrors internal/event.Event. Data is carried as a JSON string so the
@@ -2162,6 +2164,21 @@ message RunWatchNowResponse {}
 // models; present with no names allows none.
 message SubagentModelAllowlist { repeated string names = 1; }
 
+message GetHostPerformanceRequest {}
+
+// Absent readings mean unavailable, not zero. Utilization is on a 0–100 scale.
+message HostPerformanceSample {
+  google.protobuf.Timestamp timestamp = 1;
+  optional double cpu_percent = 2;
+  optional uint64 memory_used_bytes = 3;
+  optional uint64 memory_total_bytes = 4;
+  optional double gpu_percent = 5;
+}
+
+message GetHostPerformanceResponse {
+  repeated HostPerformanceSample samples = 1; // oldest first
+}
+
 service SessionService {
   rpc ListModes(ListModesRequest) returns (ListModesResponse);
   rpc StartSession(StartSessionRequest) returns (StartSessionResponse);
@@ -2355,6 +2372,8 @@ service SessionService {
 
   // Periodic daemon dependency checks (models, Exa, disk) for client alerts.
   rpc GetHealth(GetHealthRequest) returns (GetHealthResponse);
+  // Recent CPU, memory, and GPU readings from the persistent daemon host.
+  rpc GetHostPerformance(GetHostPerformanceRequest) returns (GetHostPerformanceResponse);
 
   // Client usage analytics: clients report UI events (best-effort, batched);
   // GetUiAnalytics returns the stored summary. See docs/design/usage-analytics.md.

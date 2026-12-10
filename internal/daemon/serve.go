@@ -23,6 +23,7 @@ import (
 	"github.com/whyrusleeping/ycc/internal/config"
 	"github.com/whyrusleeping/ycc/internal/docs"
 	"github.com/whyrusleeping/ycc/internal/health"
+	"github.com/whyrusleeping/ycc/internal/hostperf"
 	"github.com/whyrusleeping/ycc/internal/jobshim"
 	"github.com/whyrusleeping/ycc/internal/notify"
 	"github.com/whyrusleeping/ycc/internal/project"
@@ -86,10 +87,11 @@ func (o Options) usesBuiltinFallback() bool {
 // manager, plus the persistent daemon's background services, which Serve starts
 // only in its last startup phase.
 type daemonParts struct {
-	handler http.Handler
-	mgr     *session.Manager
-	reg     *config.Registry
-	health  *health.Monitor // nil unless persistent
+	handler         http.Handler
+	mgr             *session.Manager
+	reg             *config.Registry
+	health          *health.Monitor   // nil unless persistent
+	hostPerformance *hostperf.History // nil unless persistent
 }
 
 // buildHandler constructs the session manager and Connect HTTP handler from
@@ -205,6 +207,8 @@ func buildHandler(o Options, adm *server.Admission) (*daemonParts, error) {
 		health.Install(mon)
 		srv.SetHealth(mon)
 		parts.health = mon
+		parts.hostPerformance = new(hostperf.History)
+		srv.SetHostPerformance(parts.hostPerformance)
 	}
 
 	mux := http.NewServeMux()
@@ -289,6 +293,9 @@ func startPersistent(p *daemonParts, stopping func() bool) (stop func()) {
 		// Dependency health checks make (small) provider requests, so only the
 		// long-lived daemon runs them.
 		go p.health.Run(ctx)
+	}
+	if p.hostPerformance != nil {
+		go p.hostPerformance.Run(ctx)
 	}
 	stopPoller := func() {}
 	if usage := p.reg.SubscriptionUsage(); usage != nil {

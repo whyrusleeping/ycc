@@ -17,6 +17,7 @@ import { WorkstreamsPage } from "../features/workstreams/WorkstreamsPage";
 import { WatchesPage } from "../features/watches/WatchesPage";
 import { workstreamIndicator } from "../features/workstreams/model";
 import { FilesPage } from "../features/files/FilesPage";
+import { HostPerformancePage } from "../features/hostPerformance/HostPerformancePage";
 import { HistoryPage } from "../features/history/HistoryPage";
 import { GetStarted } from "../features/onboarding/GetStarted";
 import { MemoryPage, PlansPage } from "../features/memory/MemoryPage";
@@ -402,6 +403,11 @@ export function CoordinationRoutePage() {
 export function ProjectsRoutePage() {
   useDocumentTitle("Projects");
   return <ProjectsPage />;
+}
+
+export function HostPerformanceRoutePage() {
+  useDocumentTitle("Host performance");
+  return <HostPerformancePage />;
 }
 
 export function YourTasksRoutePage() {

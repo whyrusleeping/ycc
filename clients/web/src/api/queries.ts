@@ -11,6 +11,7 @@ import { upsertSummary } from "../features/backlog/model";
 import { pollInterval as loopPollInterval } from "../features/workloop/model";
 import { pollInterval as workstreamPollInterval } from "../features/workstreams/model";
 import { pollInterval as watchPollInterval } from "../features/watches/model";
+import { SAMPLE_MS } from "../features/hostPerformance/model";
 import { toast } from "../ui/toast";
 import { useNotifyState } from "../features/notify/notifier";
 
@@ -88,6 +89,7 @@ export const queryKeys = {
   commitsAll: ["commits"] as const,
   /** GetHealth: the daemon's latest health-check results. */
   health: ["health"] as const,
+  hostPerformance: ["hostPerformance"] as const,
   /** ListWatches for a project. */
   watches: (project: string) => ["watches", "list", project] as const,
   /** GetWatch: one watch with its newest `limit` reports. */
@@ -530,6 +532,14 @@ export function usePlans(project: string, enabled = true) {
     queryKey: queryKeys.plans(project),
     enabled,
     queryFn: async ({ signal }) => (await client.listPlans({ project }, { signal })).plans,
+  });
+}
+
+export function useHostPerformance() {
+  return useQuery({
+    queryKey: queryKeys.hostPerformance,
+    refetchInterval: SAMPLE_MS,
+    queryFn: async ({ signal }) => (await client.getHostPerformance({}, { signal })).samples,
   });
 }
 

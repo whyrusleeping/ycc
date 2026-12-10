@@ -7079,6 +7079,33 @@ th[aria-sort="descending"] .sort-btn {
   border: none;
 }
 
+/* Host performance: identical time axes across all three readings. */
+.host-performance { max-width: 1100px; }
+.host-performance > p { margin: 0 0 12px; }
+.host-metrics { display: grid; gap: 12px; }
+.host-current { font: 500 var(--fs-xl) var(--mono); }
+.host-chart {
+  display: grid;
+  grid-template-columns: 9ch minmax(0, 1fr);
+  gap: 3px 8px;
+  margin-top: 12px;
+  color: var(--fg-muted);
+  font: var(--fs-xs) var(--mono);
+}
+.host-chart svg {
+  width: 100%;
+  height: 80px;
+  color: var(--accent);
+  border-block: 1px solid var(--border);
+  background: var(--bg);
+}
+.host-y-axis, .host-x-axis { display: flex; justify-content: space-between; }
+.host-y-axis { flex-direction: column; text-align: right; }
+.host-x-axis { grid-column: 2; }
+.host-samples { margin-top: 18px; }
+.host-samples summary { cursor: pointer; }
+.host-samples .usage-table-wrap { margin-top: 8px; }
+
 /* Usage dashboard (0416) */
 .usage-page {
   max-width: 1240px;

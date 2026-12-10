@@ -74,6 +74,7 @@ export const paths = {
    * one), else one project. `search` is a query string from usageSearch().
    */
   usage: (project?: string | null, search = "") => `${project ? `/p/${enc(project)}/usage` : "/usage"}${search}`,
+  hostPerformance: () => "/host-performance",
   /** Daemon-wide settings; `section` scrolls to one (e.g. "models"). */
   settings: (section?: string) => (section ? `/settings#${section}` : "/settings"),
 };
