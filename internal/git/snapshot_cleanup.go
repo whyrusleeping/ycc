@@ -263,7 +263,11 @@ func (r *Repo) PruneSnapshots(dryRun bool) (SnapshotCleanup, error) {
 				return result, fmt.Errorf("invalid baseline evidence %s: retained %s ref is missing", evidence.path, name)
 			}
 			if present || retainedBaselines[evidence.record.ID] {
-				if err := r.requireObject(want.object, want.typeOf); err != nil {
+				check := r.requireObject
+				if name == "head" {
+					check = func(object, _ string) error { return r.requireHead(object) }
+				}
+				if err := check(want.object, want.typeOf); err != nil {
 					return result, fmt.Errorf("invalid baseline evidence %s: %w", evidence.path, err)
 				}
 			}

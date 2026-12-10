@@ -3554,7 +3554,7 @@ func (m *Manager) newSession(absWS, id, mode string, unattended bool, prompt str
 			if cause == nil {
 				cause = fmt.Errorf("initial baseline was not captured")
 			}
-			baselineErr = fmt.Errorf("git baseline for session %s is unavailable: %w; review and commit are disabled because change ownership cannot be reconstructed safely (create an initial commit without absorbing unrelated files, then start a new session)", id, cause)
+			baselineErr = fmt.Errorf("git baseline for session %s is unavailable: %w; review and commit are disabled because change ownership cannot be reconstructed safely (fix the repository, then start a new session)", id, cause)
 		} else if err := repo.PersistBaseline(id, baseline); err != nil {
 			return nil, fmt.Errorf("persist session git baseline: %w", err)
 		}

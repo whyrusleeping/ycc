@@ -5,8 +5,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	pathpkg "path"
@@ -194,10 +196,90 @@ const (
 	CommitDiverged
 )
 
+// head resolves HEAD for snapshots. On an unborn branch (a repository with no
+// commit yet) it returns the empty tree instead: baselines and changesets then
+// compare against nothing, and the first commit made from one is a root commit
+// (see unbornBase).
+func (r *Repo) head() (string, error) {
+	// An attached HEAD resolves through an exact lookup of its branch, so no
+	// worktree file or other ref (a tag named HEAD or like the branch) can
+	// stand in for an unborn branch.
+	ref, _, err := r.runAllow("", "symbolic-ref", "--quiet", "HEAD")
+	if err != nil {
+		if !exitCode(err, 1) {
+			return "", fmt.Errorf("resolve HEAD: %w", err)
+		}
+		// Detached: .git/HEAD itself names the commit.
+		out, err := r.run("rev-parse", "--verify", "HEAD^{commit}")
+		return strings.TrimSpace(out), err
+	}
+	ref = strings.TrimSpace(ref)
+	out, err := r.run("for-each-ref", "--format=%(refname) %(objectname)", ref)
+	if err != nil {
+		return "", fmt.Errorf("resolve HEAD (%s): %w", ref, err)
+	}
+	for _, line := range strings.Split(out, "\n") {
+		if name, commit, _ := strings.Cut(line, " "); name == ref {
+			return commit, nil
+		}
+	}
+	// Unborn: HEAD names a branch that does not exist yet.
+	return r.emptyTree()
+}
+
+// exitCode reports whether err is a command's exit with status code.
+func exitCode(err error, code int) bool {
+	var exit *exec.ExitError
+	return errors.As(err, &exit) && exit.ExitCode() == code
+}
+
+// emptyTree returns the empty tree's id in this repository's object format,
+// writing the object so refs and validation can name it.
+func (r *Repo) emptyTree() (string, error) {
+	out, err := r.runInput(nil, []byte{}, "hash-object", "-t", "tree", "-w", "--stdin")
+	if err != nil {
+		return "", fmt.Errorf("write empty tree: %w", err)
+	}
+	return strings.TrimSpace(out), nil
+}
+
+// Empty tree ids in the SHA-1 and SHA-256 object formats.
+const (
+	emptyTreeSHA1   = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+	emptyTreeSHA256 = "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321"
+)
+
+// unbornBase reports whether base, a baseline HEAD or a changeset's
+// BaseCommit, is the empty tree head returns on an unborn branch.
+func unbornBase(base string) bool {
+	return base == emptyTreeSHA1 || base == emptyTreeSHA256
+}
+
+// expectedHead is the old value for an update-ref of HEAD from base: base
+// itself, or for an unborn branch the null id, which requires that the branch
+// still not exist.
+func expectedHead(base string) string {
+	if unbornBase(base) {
+		return strings.Repeat("0", len(base))
+	}
+	return base
+}
+
+// requireHead validates a recorded baseline HEAD: a commit, or the empty tree
+// of an unborn branch.
+func (r *Repo) requireHead(object string) error {
+	if unbornBase(object) {
+		return r.requireObject(object, "tree")
+	}
+	return r.requireObject(object, "commit")
+}
+
 // CaptureBaseline records HEAD, staged state, unstaged state, and untracked
-// files without changing the real index or worktree.
+// files without changing the real index or worktree. On an unborn branch the
+// baseline is anchored at the empty tree, so every file present then counts as
+// pre-existing dirty state.
 func (r *Repo) CaptureBaseline() (*Baseline, error) {
-	head, err := r.RevParse("HEAD")
+	head, err := r.head()
 	if err != nil {
 		return nil, fmt.Errorf("capture baseline HEAD: %w", err)
 	}
@@ -322,7 +404,7 @@ func (r *Repo) loadBaseline(sessionID string, retain bool) (*Baseline, error) {
 			return nil, fmt.Errorf("persisted baseline belongs to workspace %q, not %q", record.Workspace, workspace)
 		}
 	}
-	if err := r.requireObject(record.Head, "commit"); err != nil {
+	if err := r.requireHead(record.Head); err != nil {
 		return nil, fmt.Errorf("validate baseline HEAD: %w", err)
 	}
 	if err := r.requireObject(record.IndexTree, "tree"); err != nil {
@@ -487,7 +569,7 @@ func (r *Repo) inspectIncluding(b *Baseline, adopted []string, attr *Attribution
 	if b == nil {
 		return nil, fmt.Errorf("changeset baseline is required; capture it before task mutation")
 	}
-	head, err := r.RevParse("HEAD")
+	head, err := r.head()
 	if err != nil {
 		return nil, fmt.Errorf("inspect changeset HEAD: %w", err)
 	}
@@ -498,9 +580,14 @@ func (r *Repo) inspectIncluding(b *Baseline, adopted []string, attr *Attribution
 		// outside the baseline's history (reset, rebase, checkout) re-anchors the
 		// baseline the same way: the work is still in the worktree, so it stays
 		// committable, and MovedFrom tells the caller ownership is approximate.
-		forward, err := r.IsAncestor(b.head, head)
-		if err != nil {
-			return nil, fmt.Errorf("inspect changeset HEAD history: %w", err)
+		// A baseline captured on an unborn branch has no history, so the first
+		// commit is always forward; a HEAD unborn again (an orphan checkout)
+		// never is.
+		forward := unbornBase(b.head)
+		if !forward && !unbornBase(head) {
+			if forward, err = r.IsAncestor(b.head, head); err != nil {
+				return nil, fmt.Errorf("inspect changeset HEAD history: %w", err)
+			}
 		}
 		if !forward {
 			movedFrom = b.head
@@ -880,7 +967,7 @@ func (r *Repo) Commit(c *Changeset, message string) (string, error) {
 		return "", fmt.Errorf("explicit changeset is required; whole-tree commits are unsafe")
 	}
 	recovery := c.Recovery()
-	head, err := r.RevParse("HEAD")
+	head, err := r.head()
 	if err != nil {
 		return "", err
 	}
@@ -922,7 +1009,10 @@ func (r *Repo) Commit(c *Changeset, message string) (string, error) {
 			return "", err
 		}
 		defer os.Remove(messagePath)
-		commitArgs := []string{"commit-tree", c.Tree, "-p", c.BaseCommit}
+		commitArgs := []string{"commit-tree", c.Tree}
+		if !unbornBase(c.BaseCommit) {
+			commitArgs = append(commitArgs, "-p", c.BaseCommit)
+		}
 		sign, err := r.commitSigningEnabled()
 		if err != nil {
 			return "", fmt.Errorf("read commit signing policy: %w", err)
@@ -946,8 +1036,8 @@ func (r *Repo) Commit(c *Changeset, message string) (string, error) {
 	// Updating HEAD with the reviewed parent as the expected old value is the
 	// compare-and-swap boundary. A concurrent unrelated HEAD move leaves both HEAD
 	// and the user's index unchanged; an interrupted retry recognizes identity.Commit.
-	if _, err := r.run("update-ref", "HEAD", identity.Commit, c.BaseCommit); err != nil {
-		if now, parseErr := r.RevParse("HEAD"); parseErr != nil || now != identity.Commit {
+	if _, err := r.run("update-ref", "HEAD", identity.Commit, expectedHead(c.BaseCommit)); err != nil {
+		if now, parseErr := r.head(); parseErr != nil || now != identity.Commit {
 			return "", fmt.Errorf("advance HEAD for changeset %s: %w", c.ID, err)
 		}
 	}
@@ -965,7 +1055,7 @@ func (r *Repo) CommitStatus(recovery *CommitRecovery, message string) (CommitSta
 	if err != nil {
 		return CommitUncreated, "", err
 	}
-	head, err := r.RevParse("HEAD")
+	head, err := r.head()
 	if err != nil {
 		return CommitUncreated, "", err
 	}
@@ -985,6 +1075,9 @@ func (r *Repo) CommitStatus(recovery *CommitRecovery, message string) (CommitSta
 	case identity.Commit:
 		return CommitInstalled, sha, nil
 	default:
+		if unbornBase(head) {
+			return CommitDiverged, sha, nil
+		}
 		installedInHistory, ancestorErr := r.IsAncestor(identity.Commit, head)
 		if ancestorErr != nil {
 			return CommitCreated, sha, fmt.Errorf("inspect whether retained commit %s is installed in HEAD history: %w", sha, ancestorErr)
@@ -1010,7 +1103,7 @@ func (r *Repo) RecoverCommit(recovery *CommitRecovery, message string) (string, 
 	if !found {
 		return "", fmt.Errorf("no created commit identity for changeset %s", recoveryID(recovery))
 	}
-	head, err := r.RevParse("HEAD")
+	head, err := r.head()
 	if err != nil {
 		return "", err
 	}
@@ -1026,9 +1119,11 @@ func (r *Repo) RecoverCommit(recovery *CommitRecovery, message string) (string, 
 		recovery = &keep
 	}
 	if head != recovery.BaseCommit && head != identity.Commit {
-		installedInHistory, err := r.IsAncestor(identity.Commit, head)
-		if err != nil {
-			return "", fmt.Errorf("inspect whether commit %s is in HEAD history: %w", shortSHA(identity.Commit), err)
+		installedInHistory := false
+		if !unbornBase(head) {
+			if installedInHistory, err = r.IsAncestor(identity.Commit, head); err != nil {
+				return "", fmt.Errorf("inspect whether commit %s is in HEAD history: %w", shortSHA(identity.Commit), err)
+			}
 		}
 		if !installedInHistory {
 			return "", fmt.Errorf("changeset %s was not installed at current HEAD %s; expected reviewed parent %s or recovered commit %s", recovery.ChangesetID, shortSHA(head), shortSHA(recovery.BaseCommit), shortSHA(identity.Commit))
@@ -1039,8 +1134,8 @@ func (r *Repo) RecoverCommit(recovery *CommitRecovery, message string) (string, 
 		return shortSHA(identity.Commit), nil
 	}
 	if head == recovery.BaseCommit {
-		if _, err := r.run("update-ref", "HEAD", identity.Commit, recovery.BaseCommit); err != nil {
-			now, inspectErr := r.RevParse("HEAD")
+		if _, err := r.run("update-ref", "HEAD", identity.Commit, expectedHead(recovery.BaseCommit)); err != nil {
+			now, inspectErr := r.head()
 			if inspectErr != nil || now != identity.Commit {
 				return "", fmt.Errorf("advance HEAD for recovered changeset %s: %w", recovery.ChangesetID, err)
 			}
@@ -1100,7 +1195,13 @@ func (r *Repo) publishIndex(recovery *CommitRecovery, source, onlyUnchangedSince
 	if err := lock.Close(); err != nil {
 		return fmt.Errorf("lock index: %w", err)
 	}
-	if err := copyFile(indexPath, lockPath); err != nil {
+	if err := copyFile(indexPath, lockPath); errors.Is(err, fs.ErrNotExist) {
+		// A repository with no commit may have no index yet: start from an
+		// empty one.
+		if _, err := r.runEnv([]string{"GIT_INDEX_FILE=" + lockPath}, "read-tree", "--empty"); err != nil {
+			return fmt.Errorf("create index: %w", err)
+		}
+	} else if err != nil {
 		return fmt.Errorf("preserve index: %w", err)
 	}
 	// Build the new index in a private file seeded from the locked snapshot; git
@@ -1304,8 +1405,13 @@ func (r *Repo) validateCommitIdentity(identity *commitIdentity, recovery *Commit
 	if err != nil || tree != recovery.Tree {
 		return fmt.Errorf("recovered commit %s tree does not match reviewed tree %s", shortSHA(identity.Commit), shortSHA(recovery.Tree))
 	}
-	parent, err := r.RevParse(identity.Commit + "^")
-	if err != nil || parent != recovery.BaseCommit {
+	// A first commit on an unborn branch (unbornBase) is a root commit.
+	want := recovery.BaseCommit
+	if unbornBase(want) {
+		want = ""
+	}
+	parents, err := r.run("rev-parse", identity.Commit+"^@")
+	if err != nil || strings.TrimSpace(parents) != want {
 		return fmt.Errorf("recovered commit %s parent does not match reviewed base %s", shortSHA(identity.Commit), shortSHA(recovery.BaseCommit))
 	}
 	return nil
@@ -1482,7 +1588,8 @@ func (r *Repo) writeIndexTree() (string, error) {
 	}
 	defer os.RemoveAll(dir)
 	copyPath := filepath.Join(dir, "index")
-	if err := copyFile(indexPath, copyPath); err != nil {
+	// A missing index (no commit and nothing staged yet) writes the empty tree.
+	if err := copyFile(indexPath, copyPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return "", err
 	}
 	out, err := r.runEnv([]string{"GIT_INDEX_FILE=" + copyPath}, "write-tree")

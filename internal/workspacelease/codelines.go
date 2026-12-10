@@ -544,7 +544,11 @@ func (s *Service) settledLocked(key, rel string) map[string]bool {
 	if err != nil || !CodeText(current) {
 		return nil
 	}
-	out, err := exec.Command("git", "-C", key, "--literal-pathspecs", "ls-tree", "--full-tree", "HEAD", "--", rel).Output()
+	commit, unborn, err := currentHead(key)
+	if err != nil || unborn {
+		return nil
+	}
+	out, err := exec.Command("git", "-C", key, "--literal-pathspecs", "ls-tree", "--full-tree", commit, "--", rel).Output()
 	if err != nil || (strings.HasPrefix(string(out), "100755 ") != (mode&0o111 != 0)) {
 		return nil
 	}

@@ -71,7 +71,7 @@ func TestChangesIsNonMutatingAndIncludesTrackedAndUntracked(t *testing.T) {
 	}
 }
 
-func TestOpenExistingUnbornRepositoryRetainsBaselineFailure(t *testing.T) {
+func TestOpenExistingUnbornRepositoryCapturesEmptyTreeBaseline(t *testing.T) {
 	dir := t.TempDir()
 	gitAt(t, dir, "init")
 	writeFile(t, filepath.Join(dir, "user.txt"), "uncommitted user work\n")
@@ -80,7 +80,7 @@ func TestOpenExistingUnbornRepositoryRetainsBaselineFailure(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open unborn repository: %v", err)
 	}
-	if r.OpenBaseline() != nil || r.OpenBaselineError() == nil || !strings.Contains(r.OpenBaselineError().Error(), "HEAD") {
+	if r.OpenBaseline() == nil || r.OpenBaselineError() != nil {
 		t.Fatalf("unborn baseline state = baseline=%v err=%v", r.OpenBaseline(), r.OpenBaselineError())
 	}
 	if _, err := r.RevParse("HEAD"); err == nil {
@@ -88,6 +88,107 @@ func TestOpenExistingUnbornRepositoryRetainsBaselineFailure(t *testing.T) {
 	}
 	if got, err := os.ReadFile(filepath.Join(dir, "user.txt")); err != nil || string(got) != "uncommitted user work\n" {
 		t.Fatalf("Open changed user work: %q, err=%v", got, err)
+	}
+}
+
+// A session started on an unborn branch commits its own files as the root
+// commit, leaving files present at its start out, and keeps committing after.
+func TestUnbornBaselineCommitsRootThenChild(t *testing.T) {
+	dir := t.TempDir()
+	gitAt(t, dir, "init")
+	gitAt(t, dir, "config", "user.email", "test@example.invalid")
+	gitAt(t, dir, "config", "user.name", "test")
+	writeFile(t, filepath.Join(dir, "user.txt"), "uncommitted user work\n")
+	// Neither a worktree file nor a tag named HEAD or like the branch stands
+	// in for the unborn branch.
+	writeFile(t, filepath.Join(dir, "HEAD"), "a file named HEAD\n")
+	tagged := gitAt(t, dir, "commit-tree", "-m", "elsewhere", "4b825dc642cb6eb9a060e54bf8d69288fbee4904")
+	gitAt(t, dir, "update-ref", "refs/tags/HEAD", tagged)
+	branch := gitAt(t, dir, "symbolic-ref", "HEAD")
+	gitAt(t, dir, "update-ref", "refs/tags/"+branch, tagged)
+	r, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.PersistBaseline("s_unborn", r.OpenBaseline()); err != nil {
+		t.Fatalf("persist unborn baseline: %v", err)
+	}
+	baseline, err := r.LoadBaseline("s_unborn")
+	if err != nil {
+		t.Fatalf("load unborn baseline: %v", err)
+	}
+
+	writeFile(t, filepath.Join(dir, "a.txt"), "session work\n")
+	changes, err := r.Changes(baseline)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"a.txt"}; !reflect.DeepEqual(changes.Paths, want) {
+		t.Fatalf("paths = %q, want %q", changes.Paths, want)
+	}
+	sha, err := r.Commit(changes, "first")
+	if err != nil {
+		t.Fatalf("root commit: %v", err)
+	}
+	gitAt(t, dir, "update-ref", "-d", "refs/tags/HEAD")
+	gitAt(t, dir, "update-ref", "-d", "refs/tags/"+branch)
+	if got := gitAt(t, dir, "rev-list", "--parents", "HEAD", "--"); !strings.HasPrefix(got, sha) || strings.Contains(got, " ") {
+		t.Fatalf("history after root commit = %q, want one parentless commit %s", got, sha)
+	}
+	if got := gitAt(t, dir, "ls-tree", "-r", "--name-only", "HEAD"); got != "a.txt" {
+		t.Fatalf("root commit files = %q, want a.txt", got)
+	}
+	if got := gitAt(t, dir, "status", "--porcelain=v1", "-uall"); got != "?? HEAD\n?? user.txt" {
+		t.Fatalf("status after root commit = %q, want only the user's files untracked", got)
+	}
+
+	writeFile(t, filepath.Join(dir, "a.txt"), "session work 2\n")
+	writeFile(t, filepath.Join(dir, "b.txt"), "more\n")
+	changes, err = r.Changes(baseline)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"a.txt", "b.txt"}; !reflect.DeepEqual(changes.Paths, want) {
+		t.Fatalf("paths after root commit = %q, want %q", changes.Paths, want)
+	}
+	second, err := r.Commit(changes, "second")
+	if err != nil {
+		t.Fatalf("second commit: %v", err)
+	}
+	if got := gitAt(t, dir, "rev-parse", "--short=12", "HEAD^"); got != sha {
+		t.Fatalf("second commit %s parent = %s, want %s", second, got, sha)
+	}
+}
+
+// A first commit made by hand after the session started is absorbed: the
+// session's own files stay attributed to it and committable.
+func TestUnbornBaselineAfterManualFirstCommit(t *testing.T) {
+	dir := t.TempDir()
+	gitAt(t, dir, "init")
+	gitAt(t, dir, "config", "user.email", "test@example.invalid")
+	gitAt(t, dir, "config", "user.name", "test")
+	writeFile(t, filepath.Join(dir, "user.txt"), "user work\n")
+	r, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	baseline := r.OpenBaseline()
+	writeFile(t, filepath.Join(dir, "a.txt"), "session work\n")
+	gitAt(t, dir, "add", "user.txt")
+	gitAt(t, dir, "commit", "-m", "by hand")
+
+	changes, err := r.Changes(baseline)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"a.txt"}; !reflect.DeepEqual(changes.Paths, want) || changes.MovedFrom != "" {
+		t.Fatalf("paths = %q movedFrom=%q, want %q", changes.Paths, changes.MovedFrom, want)
+	}
+	if _, err := r.Commit(changes, "session"); err != nil {
+		t.Fatalf("commit after manual first commit: %v", err)
+	}
+	if got := gitAt(t, dir, "status", "--porcelain=v1", "-uall"); got != "" {
+		t.Fatalf("status = %q, want clean", got)
 	}
 }
 

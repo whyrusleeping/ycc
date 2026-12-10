@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -489,8 +488,9 @@ func TestForkSessionRejects(t *testing.T) {
 // commit disabled, so it is not created at all.
 func TestForkSessionRequiresBaseline(t *testing.T) {
 	ws, _ := forkParent(t)
-	if out, err := exec.Command("git", "-C", ws, "symbolic-ref", "HEAD", "refs/heads/unborn").CombinedOutput(); err != nil {
-		t.Fatalf("unborn HEAD: %v %s", err, out)
+	// A detached HEAD naming a missing commit cannot be snapshotted.
+	if err := os.WriteFile(filepath.Join(ws, ".git", "HEAD"), []byte(strings.Repeat("1", 40)+"\n"), 0o644); err != nil {
+		t.Fatal(err)
 	}
 	m := NewManager(testRegistry(), ws)
 	if _, err := m.ForkSession("", "s_parent", 10); err == nil {

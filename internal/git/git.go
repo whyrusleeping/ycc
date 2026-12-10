@@ -40,10 +40,11 @@ type Repo struct {
 func Open(dir string) (*Repo, error) {
 	r := &Repo{Dir: dir}
 	if out, err := r.run("rev-parse", "--is-inside-work-tree"); err == nil && strings.TrimSpace(out) == "true" {
-		// An existing repository may have no HEAD yet, or snapshot inspection may
-		// otherwise be unavailable. Keep it usable for conversation, but retain the
-		// failure so session callers can disable review and commit rather than
-		// recapturing after mutation or auto-committing the user's dirty files.
+		// Snapshot inspection may be unavailable (an unborn branch is not a
+		// reason: its baseline is anchored at the empty tree). Keep the
+		// repository usable for conversation, but retain the failure so session
+		// callers can disable review and commit rather than recapturing after
+		// mutation or auto-committing the user's dirty files.
 		r.openBaseline, r.openBaselineErr = r.CaptureBaseline()
 		return r, nil
 	}

@@ -964,6 +964,12 @@ abandoned and redone on the new HEAD at the next attempt. A HEAD move outside th
 stale: the work is still in the worktree, so it stays committable, and the commit result reports the
 move because files it left differing from HEAD count as changes. Distinct worktrees (workstreams, §14.1)
 remain the way to isolate builds and tests completely.
+A session started on an unborn branch (a repository with no commit yet) anchors its baseline at the
+empty tree, so files present at its start count as pre-existing dirty state and its own claims and
+shell writes are attributed as usual. Its commit tool can make the first commit itself: a root
+commit of its changeset, installed only while the branch still does not exist. A first commit made
+otherwise (by hand, or by another session) is absorbed like any other commit: the baseline is
+rebased onto it.
 Sessions in one worktree share its HEAD, index and stash, so a shell command that rewrites or
 switches HEAD there (an amend, reset or rebase that leaves HEAD off its old commit's descendants, a
 branch switch, a detach) or stashes there while other live sessions work in that worktree is

@@ -242,8 +242,13 @@ func (s *Service) LineView(root, head, rel, scope string, opt LineViewOptions) (
 	if f == nil {
 		return nil, false, false, false, nil
 	}
-	out, err := exec.Command("git", "-C", key, "rev-parse", "--verify", "--quiet", "HEAD").Output()
-	if current := strings.TrimSpace(string(out)); err != nil || current != head {
+	at, unborn, err := currentHead(key)
+	if unborn && unbornTree(head) {
+		// An unborn branch is viewed at the empty tree, as git.Repo
+		// snapshots do.
+		at = head
+	}
+	if err != nil || at != head {
 		return nil, false, false, false, fmt.Errorf("HEAD moved from %s while inspecting %s; inspect again", head, rel)
 	}
 	before := f.snapshot()
@@ -897,6 +902,36 @@ func splitLines(text string) []string {
 	return lines
 }
 
+// unbornTree reports whether rev is the empty tree (SHA-1 or SHA-256), the
+// stand-in git.Repo snapshots use for HEAD on an unborn branch.
+func unbornTree(rev string) bool {
+	return rev == "4b825dc642cb6eb9a060e54bf8d69288fbee4904" ||
+		rev == "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321"
+}
+
+// currentHead resolves key's HEAD commit as git.Repo snapshots do: an
+// attached HEAD through an exact lookup of its branch (no other ref, such as
+// a tag named HEAD or like the branch, can stand in), unborn when that branch
+// does not exist yet.
+func currentHead(key string) (commit string, unborn bool, err error) {
+	ref, err := exec.Command("git", "-C", key, "symbolic-ref", "--quiet", "HEAD").Output()
+	if err != nil {
+		out, err := exec.Command("git", "-C", key, "rev-parse", "--verify", "--quiet", "HEAD^{commit}").Output()
+		return strings.TrimSpace(string(out)), false, err
+	}
+	name := strings.TrimSpace(string(ref))
+	out, err := exec.Command("git", "-C", key, "for-each-ref", "--format=%(refname) %(objectname)", name).Output()
+	if err != nil {
+		return "", false, err
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		if refname, commit, _ := strings.Cut(line, " "); refname == name {
+			return commit, false, nil
+		}
+	}
+	return "", true, nil
+}
+
 // headState is a file's content at a commit. Recorded writes are in worktree
 // form, which line-ending conversion or filters can make differ from the
 // committed blob while git treats them as unchanged, so content is compared by
@@ -906,9 +941,20 @@ type headState struct {
 	blob          string // "" when absent at rev (or rev is unborn)
 }
 
+// newHeadState reads rel at rev; rev "HEAD" is resolved as currentHead does,
+// so a file is absent on an unborn branch.
 func newHeadState(key, rev, rel string) *headState {
 	h := &headState{key: key, rev: rev, rel: rel}
-	if out, err := exec.Command("git", "-C", key, "rev-parse", "--verify", "--quiet", rev+":"+rel).Output(); err == nil {
+	if rev == "HEAD" {
+		commit, unborn, err := currentHead(key)
+		switch {
+		case unborn:
+			return h
+		case err == nil:
+			h.rev = commit
+		}
+	}
+	if out, err := exec.Command("git", "-C", key, "rev-parse", "--verify", "--quiet", h.rev+":"+rel).Output(); err == nil {
 		h.blob = strings.TrimSpace(string(out))
 	}
 	return h
