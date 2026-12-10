@@ -473,9 +473,17 @@ func (d *Deps) refuseLiveShared(changes *git.Changeset, paths []string) error {
 		named[path] = true
 	}
 	scope := d.CoordinatorToken.Scope()
+	bookkeeping := BookkeepingPaths(d.Workspace, d.Docs)
+	codeLines := LineCodePaths(d.Workspace, d.Docs, d.Ownership)
 	var held []string
 	for _, path := range changes.Paths {
 		if named[path] {
+			continue
+		}
+		// A code file taken as this session's line version leaves every other
+		// session's lines in the worktree: its line view separates only when
+		// all of the file's other changes are live sessions' recorded lines.
+		if lined[path] && (lineDoc == nil || !lineDoc(path)) && (bookkeeping == nil || !bookkeeping(path)) {
 			continue
 		}
 		foreign := false
@@ -485,10 +493,11 @@ func (d *Deps) refuseLiveShared(changes *git.Changeset, paths []string) error {
 				break
 			}
 		}
-		// A line doc taken whole (not as this session's line version, e.g. a
-		// carried finalization scope or a shell rewrite) would carry another
-		// live session's recorded lines.
-		if !foreign && !lined[path] && lineDoc != nil && lineDoc(path) {
+		// A line doc or shared code file taken whole (not as this session's
+		// line version, e.g. a carried finalization scope, a shell rewrite,
+		// or a code file that does not separate) would carry another live
+		// session's recorded lines.
+		if !foreign && !lined[path] && (lineDoc != nil && lineDoc(path) || codeLines != nil && codeLines(path)) {
 			foreign = d.Ownership.ForeignLines(d.Workspace, path, scope)
 		}
 		if foreign {
@@ -499,7 +508,7 @@ func (d *Deps) refuseLiveShared(changes *git.Changeset, paths []string) error {
 		return nil
 	}
 	return fmt.Errorf("refused: another live session also has uncommitted changes in files this session changed, and committing them would take its changes too (%d): %s. "+
-		"Only whole files can be committed, not hunks. Either wait for the other session to commit them (its commit takes this session's edits to them along, so tell it or the user), "+
+		"These files cannot be split into each session's own lines (that needs every change in them recorded by line, from file-tool writes or shells that ran alone, with no line of this session's replacing or building on the other's), so they would be committed whole. Either wait for the other session to commit them (its commit takes this session's edits to them along, so tell it or the user), "+
 		"move further work on them to a separate workstream, or take them whole deliberately: name them in paths and name the other session's work in the message or outcome",
 		len(held), boundedPathList(held, 1024))
 }

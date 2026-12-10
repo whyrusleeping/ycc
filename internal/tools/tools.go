@@ -529,7 +529,40 @@ func (w *Workspace) acquireFileWrite(ctx context.Context, path string) (release 
 	if err != nil {
 		return nil, nil, err
 	}
-	return lease.Release, claim, nil
+	release, claim = w.recordCodeLines(path, fallback, lease.Release, claim)
+	return release, claim, nil
+}
+
+// recordCodeLines extends a code file write's claim, under the worktree
+// lease, to record it for line attribution before the claim
+// (workspacelease.Service.RecordCodeWrite, codelines.go): it extends or
+// breaks this scope's write chain of the file and, when another live session
+// shares the file, records the write as this session's lines, so each
+// session's changeset can take only its own lines. The code-line lock is held
+// from before the write's before-image is read until release, so no line
+// view or shell recording sees the write apart from its record.
+func (w *Workspace) recordCodeLines(path, fallback string, releaseLease func(), claim func() string) (func(), func() string) {
+	if w.MutationToken.Scope() == "" || w.lineAttributed(path) {
+		return releaseLease, claim
+	}
+	unlock := w.Ownership.LockCodeLines(path, fallback)
+	var once sync.Once
+	release := func() {
+		once.Do(func() {
+			unlock()
+			releaseLease()
+		})
+	}
+	before, _, beforeErr := workspacelease.ReadRegularFile(path, workspacelease.MaxLineFile)
+	return release, func() string {
+		after, _, err := workspacelease.ReadRegularFile(path, workspacelease.MaxLineFile)
+		if err != nil {
+			// Not a regular file within the size cap: the chain breaks.
+			beforeErr = err
+		}
+		w.Ownership.RecordCodeWrite(path, fallback, w.MutationToken, before, beforeErr, after)
+		return claim()
+	}
 }
 
 // lineAttributed reports whether file-tool writes of path are attributed by

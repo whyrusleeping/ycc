@@ -53,6 +53,13 @@ type Service struct {
 	// records has used, so hunk numbers only grow (LineMark).
 	lineSeq map[string]int
 	live    func(scope string) bool
+
+	// codeMu guards codeLocks: canonical worktree -> its code-line lock
+	// (codelines.go, codeLock), and the codeChains maps themselves (each
+	// worktree's chains are guarded by its code-line lock).
+	codeMu     sync.Mutex
+	codeLocks  map[string]*sync.Mutex
+	codeChains map[string]map[string]*codeChain
 }
 
 type entry struct {

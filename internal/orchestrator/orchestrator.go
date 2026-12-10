@@ -502,6 +502,7 @@ func (d *Deps) attribution() *git.Attribution {
 		Mine: mine, Foreign: foreign, Unattributed: unattributed,
 		Bookkeeping: BookkeepingPaths(d.Workspace, d.Docs),
 		LineDocs:    LineDocPaths(d.Workspace, d.Docs),
+		LineCode:    LineCodePaths(d.Workspace, d.Docs, d.Ownership),
 		Lines:       BookkeepingLines(d.Workspace, d.Docs, d.Ownership, scope),
 	}
 }
@@ -519,6 +520,7 @@ func (d *Deps) RecordBookkeeping(path string, before, after []byte) {
 // paths that now match HEAD (committed by anyone, or reverted), so a later
 // edit starts fresh attribution rather than reviving a stale claimant or mark.
 func (d *Deps) pruneCleanClaims() {
+	d.releaseCommittedCodeClaims()
 	claims := d.Ownership.Claims(d.Workspace)
 	unattributed := d.Ownership.Unattributed(d.Workspace)
 	if len(claims)+len(unattributed) == 0 || d.Repo == nil {
@@ -535,6 +537,19 @@ func (d *Deps) pruneCleanClaims() {
 	}
 	sort.Strings(paths)
 	d.releaseCleanClaims(paths)
+}
+
+// releaseCommittedCodeClaims retires the claims on shared code files of
+// scopes whose recorded lines there were all committed (typically one
+// session's line version, leaving another's lines in the worktree), so the
+// remaining writer's commit is not refused for a claim with nothing left
+// behind it (workspacelease.Service.ReleaseCommittedCodeClaims).
+func (d *Deps) releaseCommittedCodeClaims() {
+	code := LineCodePaths(d.Workspace, d.Docs, d.Ownership)
+	if code == nil {
+		return
+	}
+	d.Ownership.ReleaseCommittedCodeClaims(d.Workspace, code, d.Ownership.Generation())
 }
 
 // releaseCleanClaims retires every scope's claims on those of paths that match
@@ -580,6 +595,26 @@ func LineDocPaths(workspace string, store *docs.Store) func(string) bool {
 	}
 }
 
+// LineCodePaths reports, by repository-relative path, the code files in
+// workspace (not line-attributed docs) that have a line record because more
+// than one session wrote them (workspacelease codelines.go), read once when
+// the attribution is built. It returns nil when store or ownership is nil or
+// the worktree is unknown.
+func LineCodePaths(workspace string, store *docs.Store, ownership *workspacelease.Service) func(string) bool {
+	abs := workspacePaths(workspace, store)
+	if abs == nil || ownership == nil {
+		return nil
+	}
+	records := ownership.LineRecords(workspace)
+	return func(rel string) bool {
+		if !records[rel] {
+			return false
+		}
+		path, ok := abs(rel)
+		return ok && !store.IsLineAttributed(path)
+	}
+}
+
 // BookkeepingLines is the git.Attribution.Lines view of scope's own line
 // changes to bookkeeping files and line docs. It holds the docs store lock, so
 // a write and its attribution are never seen apart. A task file whose line
@@ -592,6 +627,12 @@ func BookkeepingLines(workspace string, store *docs.Store, ownership *workspacel
 	}
 	return func(head, rel string, record, claimed bool) ([]byte, bool, bool, bool, error) {
 		path, inWorkspace := abs(rel)
+		if inWorkspace && !store.IsLineAttributed(path) {
+			// A shared code file (LineCodePaths): its view takes the
+			// code-line lock and is decided only when it separates cleanly.
+			return ownership.LineView(workspace, head, rel, scope,
+				workspacelease.LineViewOptions{Record: record, Code: true})
+		}
 		if inWorkspace {
 			if unlock, ok := store.DocsWriteLock(path); ok {
 				defer unlock()

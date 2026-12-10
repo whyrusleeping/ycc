@@ -99,6 +99,10 @@ type lineFile struct {
 	// writes changed the scopes' current versions.
 	LastID int         `json:"last_id"`
 	Views  []savedView `json:"views,omitempty"`
+	// Anchors counts the HEAD changes folded into the record (foldHead), so a
+	// shell can tell the record it started from was not re-anchored meanwhile,
+	// even when HEAD came back to the same blob (codelines.go).
+	Anchors int `json:"anchors,omitempty"`
 }
 
 // savedView is a scope's version by item IDs: the items it holds, and the
@@ -193,6 +197,13 @@ type LineViewOptions struct {
 	// while a live scope's line changes are pending there (a bookkeeping
 	// file's record is dropped).
 	LineDoc bool
+	// Code marks a shared code file (codelines.go): it is read like a line
+	// doc, takes the code-line lock, and is decided only when its record
+	// separates cleanly (another live scope's lines are there, no change is
+	// unattributed or an ended scope's, and scope's version neither takes
+	// another scope's line nor drops one; see lineFile.codeSeparable).
+	// Claimed is ignored for it.
+	Code bool
 }
 
 // LineView returns scope's version of the line-attributed file rel
@@ -218,6 +229,12 @@ func (s *Service) LineView(root, head, rel, scope string, opt LineViewOptions) (
 	if err != nil {
 		return nil, false, false, false, nil
 	}
+	if opt.Code {
+		lock := s.codeLock(key)
+		lock.Lock()
+		defer lock.Unlock()
+		opt.LineDoc, opt.Claimed = true, false
+	}
 	s.linesMu.Lock()
 	defer s.linesMu.Unlock()
 	files := s.linesLocked(key)
@@ -237,11 +254,13 @@ func (s *Service) LineView(root, head, rel, scope string, opt LineViewOptions) (
 		limit = MaxLineFile
 	}
 	current, _, err := ReadRegularFile(filepath.Join(key, filepath.FromSlash(rel)), limit)
-	if errors.Is(err, ErrNotRegular) || opt.LineDoc && errors.Is(err, fs.ErrNotExist) && state.blob != "" && f.liveLines(s.live) {
-		// Unreadable here, or a line doc deleted (or moved) by an unrecorded
-		// write while a live scope's lines are pending: keep the record, so
-		// the file is left to the claim rules and a commit taking it whole
-		// sees the lines (ForeignLines).
+	if errors.Is(err, ErrNotRegular) || opt.LineDoc && errors.Is(err, fs.ErrNotExist) && state.blob != "" && f.liveLines(s.live) ||
+		opt.Code && err == nil && !CodeText(current) {
+		// Unreadable here, a code file that is no longer text, or a line doc
+		// deleted (or moved) by an unrecorded write while a live scope's
+		// lines are pending: keep the record, so the file is left to the
+		// claim rules and a commit taking it whole sees the lines
+		// (ForeignLines).
 		if f.snapshot() != before {
 			s.saveLinesLocked(key)
 		}
@@ -258,6 +277,11 @@ func (s *Service) LineView(root, head, rel, scope string, opt LineViewOptions) (
 		s.saveLinesLocked(key)
 	}
 	include, dropped, mine, others := f.visibility(scope, opt.Claimed, s.live)
+	if opt.Code && (!others || f.Broken || !f.codeSeparable(scope, include)) {
+		// A code file is split by line only when the record separates it
+		// cleanly; otherwise the claim rules take it whole.
+		return nil, false, false, false, nil
+	}
 	if !others && !f.changedBy(scope) {
 		return nil, false, false, false, nil
 	}
@@ -609,8 +633,9 @@ func (f *lineFile) foldHead(head *headState, isLive func(string) bool) {
 	if f.Head == head.blob {
 		return
 	}
+	anchors := f.Anchors + 1
 	defer func() {
-		f.Head = head.blob
+		f.Head, f.Anchors = head.blob, anchors
 		if head.blob != "" {
 			f.Created, f.CreatedBy = 0, ""
 		}

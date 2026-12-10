@@ -850,6 +850,41 @@ their own bookkeeping lines when they report, so their notes do not linger for a
 sweep in; if that commit fails, the report is refused unless it is an alert naming the uncommitted
 edits.
 
+A code file (anything outside the docs layer) that one session alone changes is claimed whole. It
+gets a line record, in the same store, once a session writes it through a file tool while another
+live session claims it definitely. Only provable changes become a session's lines. The earlier
+difference from HEAD counts as the claimant's lines only when it is the path's only claimant
+(overlap claims included), the path is not unattributed, and the claimant's write chain accounts
+for it. A write chain is kept in memory per file under a per-worktree code-line lock. It starts at
+a file-tool write while nobody claims the path, noting whether the file then held HEAD's content.
+It follows that session's file-tool writes and its shells that ran strictly alone, each starting
+from the content the chain last saw, and it breaks on any other change. A shell runs strictly alone
+when no other session's shell, background jobs included, was registered in the worktree at any time
+while it ran. This is stricter than the claim rules, which leave out a job that has shown no write.
+Otherwise the earlier difference is unattributed. From then on every file-tool write of the file is
+recorded as its writer's lines. A shell's change is recorded as its session's lines when the shell
+ran strictly alone and, when it started, the record accounted for the file's content with nothing
+unattributed pending. It must also still be that record when the shell ends, with no HEAD change
+folded into it meanwhile (counted, so a HEAD that changed and came back still counts).
+Changes an inspection folded in as unattributed while that shell ran count as the shell's too. Line
+views, file-tool writes and shell recording all take the code-line lock,
+so a write is never seen apart from its record. Claims are recorded as before. A changeset takes such a file as this
+session's line version (HEAD plus only its lines, listed as partial) only when the record separates
+cleanly. Another live session must have lines there. The version must hold no line another scope
+inserted and leave out no HEAD line another scope deleted. This session must not have deleted or
+replaced another scope's inserted line, and the file must not be one another scope created.
+Unattributed changes and ended sessions' lines fail these tests, as do hunks that overlap. Anything else, and
+binary content, files over 8 MiB, mode changes and files that are not regular, falls back to the
+claim rules below: the file whole, the other-work review note, and the commit refusal while another
+live session claims it. A file that separates is never refused for the other session's claim,
+since all of that session's changes there are its recorded lines and stay in the worktree. Once a
+session's lines in such a file are all committed (typically its own line version), no change there
+is unattributed and the file's executable bit is HEAD's, its claim on the file is retired, so the remaining writer's commit is not
+held by it. Reviewers' `source_bound` builds materialize the snapshot tree, so a build or test
+failure caused only by the other session's lines there does not reach them. Reviewers' plain
+read-only shells and the coordinator's own shell still run in the shared worktree and see both
+sessions' lines.
+
 A session's changeset — reviewed, inspected by clients, and committed — then:
 
 - excludes paths that only other scopes claimed, and unattributed paths it does not claim, listing
@@ -861,17 +896,17 @@ A session's changeset — reviewed, inspected by clients, and committed — then
 - leaves out baseline-dirty paths only another scope has written since.
 
 A commit (the `commit` tool, in work and chat modes) refuses a path in its changeset while another
-scope that claims it, overlap claims included, is a live session, because only whole files are committed and its uncommitted changes
-would ride along. The refusal names the files and the alternatives: wait for the other session to
+scope that claims it, overlap claims included, is a live session, because the file is committed
+whole and its uncommitted changes
+would ride along. A code file taken as this session's line version (above) is not refused. The refusal names the files and the alternatives: wait for the other session to
 commit them (its commit then takes this session's edits along), move further work on them to a
 workstream (§14.1), or take them whole deliberately by naming them in `paths` and naming the other
 session's work in the message or outcome. It refuses the same way a docs Markdown file other than
-bookkeeping that it takes whole rather than as this session's line version (a shell rewrite, a
-rename, a carried scope) while another live session's line changes are recorded in it. Files a
+bookkeeping, or a code file with a line record, that it takes whole rather than as this session's line version (a shell rewrite, a
+rename, a carried scope, a code file that does not separate) while another live session's line changes are recorded in it. Files a
 retried finalization adopts only to rebuild an earlier session's scope do not count as named.
-Hunk-level commits of shared code files are not offered:
-code is edited through shells and generators that leave no line record, and a mix of two sessions'
-hunks may not build. Overlap claims are approximate (the change may have been the claimant's own
+Code files are split by line only where the record separates them, since code is also edited
+through shells and generators that leave no line record. Overlap claims are approximate (the change may have been the claimant's own
 concurrent shell write, or the user's), so naming the file is always available. Claims of sessions
 that are no longer live do not refuse; those files are included whole and reported as shared. Backlog task files and `memory.md` are never claimed, so
 they never cause a refusal.

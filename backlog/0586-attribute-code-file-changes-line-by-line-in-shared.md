@@ -1,10 +1,10 @@
 ---
 id: "0586"
 title: Attribute code-file changes line by line in shared worktrees
-status: proposed
+status: done
 priority: 3
 created: "2026-11-22"
-updated: "2026-11-22"
+updated: "2026-12-10"
 depends_on: []
 spec_refs: []
 ---
@@ -20,3 +20,4 @@ Open design questions: whether a line view that interleaves two sessions' hunks 
 
 ## Work log
 - 2026-11-22 groom: glossed 0580, 0585 and 0567, and noted the relation to 0565's third criterion. Still proposed.
+- 2026-12-10: closed as superseded by 0593 (accepted 2026-12-08, which absorbs this task); 0593 implements code-file line attribution with these criteria: a shared code file's review snapshot and commit take only this session's lines when the record separates cleanly, and overlapping or unattributed hunks fall back to the whole file with the existing refusal and note.

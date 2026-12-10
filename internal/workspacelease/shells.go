@@ -75,9 +75,13 @@ func (s *Service) ShellStarted(run *ShellRun, entries map[string]PathStamp, gen 
 // ShellOverlap names, each sorted, the other scopes whose shells, foreground
 // or background, ran in a run's worktree while it was registered (Ran), and
 // those of them whose overlapping runs include a background job (Jobs).
+// Alone reports that no other scope's shell was registered there at any time
+// while the run was, not even a background job EndShell leaves out of Ran:
+// the strict test line attribution of code files needs (codelines.go).
 type ShellOverlap struct {
-	Ran  []string
-	Jobs []string
+	Ran   []string
+	Jobs  []string
+	Alone bool
 }
 
 // AttributeShell runs fn, which ends a shell's registration (EndShell) and
@@ -108,6 +112,7 @@ func (s *Service) EndShell(run *ShellRun) ShellOverlap {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.shells, run)
+	alone := len(run.others) == 0
 	ran, jobs := map[string]bool{}, map[string]bool{}
 	for other := range run.others {
 		if !run.background && other.background && !s.jobWroteLocked(other, run) {
@@ -122,7 +127,7 @@ func (s *Service) EndShell(run *ShellRun) ShellOverlap {
 	// run's own references are no longer needed, so a long job does not pin
 	// the earlier commands it overlapped.
 	run.others = nil
-	return ShellOverlap{Ran: sortedKeys(ran), Jobs: sortedKeys(jobs)}
+	return ShellOverlap{Ran: sortedKeys(ran), Jobs: sortedKeys(jobs), Alone: alone}
 }
 
 // jobWroteLocked reports whether background job may have written in the

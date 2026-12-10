@@ -45,6 +45,11 @@ type Attribution struct {
 	// bookkeeping, but one it leaves undecided keeps the claim rules above
 	// (a shell write of one is claimed whole).
 	LineDocs func(path string) bool
+	// LineCode, when set, reports code files (neither bookkeeping nor
+	// LineDocs) with a line record, which another live scope shares. Lines
+	// decides them only when the record separates this scope's lines
+	// cleanly; one it leaves undecided keeps the claim rules.
+	LineCode func(path string) bool
 	// Lines, when set, gives this scope's line-attributed version of a
 	// bookkeeping or LineDocs path at commit head: HEAD plus only this scope's
 	// and unattributed line changes (see workspacelease.Service.LineView).

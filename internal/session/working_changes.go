@@ -73,6 +73,7 @@ func (m *Manager) WorkingChanges(project, sessionID, taskID string) (*git.Change
 			Mine: mine, Foreign: foreign, Unattributed: unattributed,
 			Bookkeeping: orchestrator.BookkeepingPaths(ws, store),
 			LineDocs:    orchestrator.LineDocPaths(ws, store),
+			LineCode:    orchestrator.LineCodePaths(ws, store, m.ownership),
 			Lines:       orchestrator.BookkeepingLines(ws, store, m.ownership, sessionID),
 		}
 		changes, err := repo.InspectChangesFor(baseline, attr, adopted...)

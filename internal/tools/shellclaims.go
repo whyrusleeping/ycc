@@ -52,7 +52,10 @@ type shellSnapshot struct {
 	// lineMark is the worktree's line-record hunk mark when the command
 	// started (workspacelease.Service.LineMark).
 	lineMark int
-	heads    []treeHead
+	// codeStart is the code-line state when the command started
+	// (workspacelease.Service.CodeShellStart).
+	codeStart *workspacelease.CodeShellState
+	heads     []treeHead
 }
 
 // snapshotShell captures, before command runs, the worktree's dirty set and
@@ -74,6 +77,7 @@ func (w *Workspace) snapshotShell(command string, background bool) *shellSnapsho
 				snap.lineMark = w.Ownership.LineMark(key)
 			}
 			snap.run = w.Ownership.BeginShell(key, w.MutationToken, background)
+			snap.codeStart = w.Ownership.CodeShellStart(key)
 		}
 	})
 	if snap == nil {
@@ -273,6 +277,13 @@ func (w *Workspace) claimDirtyChanges(before, after *shellSnapshot, key, scope s
 		// A mode change during the command is not explained by line records.
 		if (!known || prior.Mode == stamp.Mode) && w.linesAccountFor(path, after.top, rel, before.lineMark) {
 			continue
+		}
+		if before.codeStart.Tracks(rel) && !w.lineAttributed(path) {
+			// A code file a write chain follows or a line record accounted
+			// for: a shell that ran strictly alone (no other session's shell
+			// registered at all meanwhile) continues the chain or records its
+			// change as this scope's lines (codelines.go).
+			w.Ownership.CodeShellChanged(after.top, rel, w.MutationToken, before.codeStart, overlap.Alone)
 		}
 		foreign, renewed, mine := false, false, false
 		var earlier []string

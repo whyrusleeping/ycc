@@ -36,7 +36,7 @@ type lineDecisions struct {
 // rules take it whole.
 func (r *Repo) lineVersions(attr *Attribution, head, worktreeTree string, record bool, candidates ...map[string]struct{}) (lineDecisions, error) {
 	out := lineDecisions{include: map[string]lineVersion{}, excluded: map[string]bool{}, decided: map[string]bool{}}
-	if attr == nil || attr.Lines == nil || attr.Bookkeeping == nil && attr.LineDocs == nil {
+	if attr == nil || attr.Lines == nil || attr.Bookkeeping == nil && attr.LineDocs == nil && attr.LineCode == nil {
 		return out, nil
 	}
 	bookkeeping := func(path string) bool { return attr.Bookkeeping != nil && attr.Bookkeeping(path) }
@@ -48,9 +48,9 @@ func (r *Repo) lineVersions(attr *Attribution, head, worktreeTree string, record
 	for _, path := range whole {
 		skip[path] = true
 	}
-	// A BookkeepingOnly changeset takes no line docs.
+	// A BookkeepingOnly changeset takes no line docs or code.
 	lineDocs := func(path string) bool {
-		return !attr.BookkeepingOnly && attr.LineDocs != nil && attr.LineDocs(path)
+		return !attr.BookkeepingOnly && (attr.LineDocs != nil && attr.LineDocs(path) || attr.LineCode != nil && attr.LineCode(path))
 	}
 	seen := map[string]bool{}
 	var paths []string
