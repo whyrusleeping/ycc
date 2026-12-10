@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -449,14 +452,21 @@ func TestGenericMutatingAgentRunsBesideOtherWriters(t *testing.T) {
 	waitJobDone(t, job)
 }
 
-// Work-mode coordinators, direct and delegated, get generic agents limited to
-// read-only access: no mutating parameter, a refused write request, and a
-// refused follow-up to a write-access handle (one left by an earlier mode).
-func TestWorkModeGenericAgentsAreReadOnly(t *testing.T) {
+// Work-mode coordinators, direct and delegated, get the same generic agents as
+// chat: read-only by default, and write access on request, with follow-ups to a
+// write-access handle allowed.
+func TestWorkModeGenericAgentsMayMutate(t *testing.T) {
 	for _, impl := range []string{"direct", "delegate"} {
 		d, _ := bgDeps(t, &syncRec{}, nil, nil)
+		ownership := workspacelease.NewService()
+		d.Ownership = ownership
+		d.CoordinatorToken = ownership.NewScopedToken("s_"+impl, impl+" coordinator")
 		d.WorkImplementation = impl
-		turner := &scripted{resp: []*gollama.ResponseMessageGenerate{text("second opinion"), text("follow-up opinion")}}
+		turner := &scripted{resp: []*gollama.ResponseMessageGenerate{
+			text("second opinion"),
+			call("Write", `{"file_path":"agent.go","content":"package agent\n"}`), text("wrote agent.go"),
+			text("follow-up done"),
+		}}
 		d.ResolveAgent = func(name string) (AgentSpec, error) {
 			return AgentSpec{Name: name, Model: "m", NewClient: func(string) engine.Turner { return turner }}, nil
 		}
@@ -464,48 +474,50 @@ func TestWorkModeGenericAgentsAreReadOnly(t *testing.T) {
 		if !hasTool(reg, "spawn_agent") || !hasTool(reg, "send_to_agent") {
 			t.Fatalf("%s work coordinator missing generic agent tools", impl)
 		}
-		if _, ok := readOnlySpawnAgent(d).Params.(gollama.ToolFunctionParams).Properties["mutating"]; ok {
-			t.Fatal("work-mode spawn_agent advertises a mutating parameter")
+		if _, ok := spawnAgent(d).Params.(gollama.ToolFunctionParams).Properties["mutating"]; !ok {
+			t.Fatal("work-mode spawn_agent lacks the mutating parameter")
 		}
 		dispatch := func(name, args string) *gollama.ToolResult {
 			return reg.Dispatch(context.Background(), gollama.ToolCall{ID: name, Type: "function",
 				Function: gollama.ToolCallFunction{Name: name, Arguments: args}})
 		}
-		res := dispatch("spawn_agent", `{"model":"coder","prompt":"edit it","mutating":true}`)
-		if !res.IsError || !strings.Contains(res.Content, "read-only") || len(d.Jobs.List("", true)) != 0 {
-			t.Fatalf("%s: mutating work-mode spawn = %+v", impl, res)
-		}
-		res = dispatch("spawn_agent", `{"model":"other","prompt":"critique this approach"}`)
+		res := dispatch("spawn_agent", `{"model":"other","prompt":"critique this approach"}`)
 		if res.IsError || !strings.Contains(res.Content, "subagent agent_1") || strings.Contains(res.Content, "started mutating") {
 			t.Fatalf("%s: read-only work-mode spawn = %+v", impl, res)
 		}
 		job, _ := d.Jobs.Get("job_1")
 		waitJobDone(t, job)
 		waitGenericIdle(t, d, "agent_1")
-		d.mu.Lock()
-		h := d.genericAgent["agent_1"]
-		d.mu.Unlock()
-		if h.writeAccess || !hasTool(h.loop.Tools, "Read") || hasTool(h.loop.Tools, "Edit") || hasTool(h.loop.Tools, "Write") {
-			t.Fatalf("%s: work-mode agent is not read-only: writeAccess=%v", impl, h.writeAccess)
-		}
-		res = dispatch("send_to_agent", `{"agent_id":"agent_1","prompt":"and the alternative?"}`)
-		if res.IsError {
-			t.Fatalf("%s: read-only work-mode follow-up = %+v", impl, res)
+
+		res = dispatch("spawn_agent", `{"model":"coder","prompt":"write agent.go","mutating":true}`)
+		if res.IsError || !strings.Contains(res.Content, "started mutating subagent agent_2") {
+			t.Fatalf("%s: mutating work-mode spawn = %+v", impl, res)
 		}
 		job2, _ := d.Jobs.Get("job_2")
-		waitJobDone(t, job2)
-		waitGenericIdle(t, d, "agent_1")
-		if rep := job2.Report(); rep.Status != jobs.Done || !strings.Contains(rep.Result, "follow-up opinion") {
-			t.Fatalf("%s: read-only follow-up report = %+v", impl, rep)
+		if !job2.Mutates() {
+			t.Fatalf("%s: mutating work-mode agent is not a mutating job", impl)
 		}
-
+		waitJobDone(t, job2)
+		waitGenericIdle(t, d, "agent_2")
 		d.mu.Lock()
-		d.genericAgent["agent_9"] = &genericAgentHandle{id: "agent_9", spec: h.spec, loop: h.loop, job: job2, mutates: true, writeAccess: true}
+		h := d.genericAgent["agent_2"]
 		d.mu.Unlock()
-		res = dispatch("send_to_agent", `{"agent_id":"agent_9","prompt":"keep editing"}`)
-		if !res.IsError || !strings.Contains(res.Content, "read-only") {
+		if !h.writeAccess || !hasTool(h.loop.Tools, "Edit") || !hasTool(h.loop.Tools, "Write") {
+			t.Fatalf("%s: mutating work-mode agent lacks write tools: writeAccess=%v", impl, h.writeAccess)
+		}
+		if data, err := os.ReadFile(filepath.Join(d.Workspace, "agent.go")); err != nil || string(data) != "package agent\n" {
+			t.Fatalf("%s: agent.go = %q, %v", impl, data, err)
+		}
+		if got := ownership.Claims(d.Workspace)["agent.go"]; !slices.Equal(got, []string{"s_" + impl}) {
+			t.Fatalf("%s: agent.go claimed by %v, want the session's scope", impl, got)
+		}
+		res = dispatch("send_to_agent", `{"agent_id":"agent_2","prompt":"keep editing"}`)
+		if res.IsError {
 			t.Fatalf("%s: follow-up to write-access handle = %+v", impl, res)
 		}
+		job3, _ := d.Jobs.Get("job_3")
+		waitJobDone(t, job3)
+		waitGenericIdle(t, d, "agent_2")
 	}
 }
 

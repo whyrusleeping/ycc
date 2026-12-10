@@ -754,15 +754,16 @@ func (d *Deps) reviewerSpecs() []AgentSpec {
 // (The coordinator's system prompt is assembled by BuildMode via sys() in
 // modes.go, the single assembly path shared by every agent role.)
 
-// CoordinatorTools builds the work toolset. Direct mode omits worker-agent tools;
-// delegated mode keeps them while still allowing coordinator inspection and touch-ups.
-// Both get read-only generic agents for research and second opinions.
+// CoordinatorTools builds the work toolset. Direct mode omits the implementer
+// tools; delegated mode adds them as an option beside the coordinator's own
+// editing tools. Both get generic agents, read-only by default or mutating for
+// disjoint coding subtasks attributed to this session.
 func CoordinatorTools(d *Deps, ws *tools.Workspace, direct bool) *tools.Registry {
 	reg := tools.New()
 	reg.Add(tools.Editing(ws)...)
 	// propose_plan is a docs.Store task write like update_task: unleased.
 	reg.Add(listBacklog(d), getTask(d), proposePlan(d), spawnReviewers(d), reReview(d))
-	reg.Add(genericAgentTools(d, true)...)
+	reg.Add(genericAgentTools(d)...)
 	if !direct {
 		reg.Add(spawnImplementer(d), sendToImplementer(d))
 	}
@@ -1085,7 +1086,7 @@ func spawnImplementer(d *Deps) *gollama.Tool {
 				return tools.ErrResult("spawn_implementer: background subagents are not available in this session"), nil
 			}
 			if live := d.liveImplJob(); live != nil {
-				return tools.ErrResult("spawn_implementer: this session's implementer (%s: %s) is still running; wait for it or kill_job it before spawning another implementer, or use send_to_implementer (spawn_agent runs read-only research beside it)", live.ID(), live.Label()), nil
+				return tools.ErrResult("spawn_implementer: this session's implementer (%s: %s) is still running; wait for it or kill_job it before spawning another implementer, or use send_to_implementer (spawn_agent can run research or a disjoint coding subtask beside it)", live.ID(), live.Label()), nil
 			}
 			token := d.mutationToken(fmt.Sprintf("implementer for task %s", id))
 			releaseOnReturn := true
@@ -1645,6 +1646,9 @@ func spawnReviewers(d *Deps) *gollama.Tool {
 			if refusal := d.breakerRefusal("spawn_reviewers", t.ID); refusal != "" {
 				return tools.ErrResult("%s", refusal), nil
 			}
+			if refusal := d.liveWriterRefusal("spawn_reviewers"); refusal != "" {
+				return tools.ErrResult("%s", refusal), nil
+			}
 			reviewPaths := normalizePaths(tools.GetStringSlice(params, "paths"))
 			preloadedDiff := d.reviewDiff(id, reviewPaths...)
 			if preloadedDiff.Err != nil {
@@ -1902,6 +1906,9 @@ func reReview(d *Deps) *gollama.Tool {
 				return tools.ErrResult("re_review: the reviewers review task %s, not %s; call spawn_reviewers for task %s", reviewTask, t.ID, t.ID), nil
 			}
 			if refusal := d.breakerRefusal("re_review", t.ID); refusal != "" {
+				return tools.ErrResult("%s", refusal), nil
+			}
+			if refusal := d.liveWriterRefusal("re_review"); refusal != "" {
 				return tools.ErrResult("%s", refusal), nil
 			}
 			reviewPaths := d.currentReviewPaths()
@@ -2191,6 +2198,9 @@ func commitTool(d *Deps) *gollama.Tool {
 			outcome, _ := tools.GetString(params, "outcome")
 			if refusal := d.commitBreakerRefusal(id); refusal != "" {
 				return tools.ErrResult("commit: %s", refusal), nil
+			}
+			if refusal := d.liveWriterRefusal("commit"); refusal != "" {
+				return tools.ErrResult("%s", refusal), nil
 			}
 			sha, notes, err := finalizeTask(ctx, d, id, msg, outcome, tools.GetStringSlice(params, "paths"))
 			if err != nil {

@@ -135,10 +135,11 @@ separate workstream when their builds or tests would interfere.`
 
 // Direct and delegated work share one workflow; only the implementation role differs.
 const coordinatorSystem = `You coordinate ONE accepted backlog task to a correct, reviewed, committed state.
-Delegate non-trivial implementation with spawn_implementer/send_to_implementer; your own edits
-are limited to tiny touch-ups. Give a concise task/approach handoff; context_hints and preload_files
-are optional starting points, not substitutes for the worker's investigation. Resolve an
-implementer blocked outcome by ordinary judgement or relay it to the user.
+Implement with Read/Write/Edit/Bash yourself, or delegate to a retained implementer with
+spawn_implementer/send_to_implementer when that helps (large or separable work, keeping your
+context lean); choose per task. A delegation gets a concise task/approach handoff; context_hints and
+preload_files are optional starting points, not substitutes for the worker's investigation. Resolve
+an implementer blocked outcome by ordinary judgement or relay it to the user.
 
 ` + workSystem
 
@@ -155,7 +156,10 @@ in_progress (even if it already is; that records this session's focus), and resu
 existing work rather than redoing it. Trust list_backlog's live-session footer and claim results
 for parallel-session state; an unheld in_progress task is continuation work.
 Persist a plan only for complex or ambiguous work. Implement and verify the acceptance criteria.
-spawn_agent is read-only input, not review: spawn_reviewers remains the gate before commit.
+spawn_agent runs subagents for research or second opinions (read-only) or, with mutating=true, for
+independent coding subtasks on files disjoint from yours; their edits join this session's changes,
+so wait for them before review or commit. Their reports are input, not review: spawn_reviewers
+remains the gate before commit.
 
 Review through spawn_reviewers using a tier proportionate to risk; self-review is only for tiny
 low-risk changes and requires actual diff inspection. Judge findings against correctness and

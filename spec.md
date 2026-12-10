@@ -709,12 +709,15 @@ and, because research is their main use, the optional Exa web tools. Supported h
 workspace non-mutation with the reviewer sandbox; unsupported hosts visibly degrade to prompt-only
 enforcement and conservatively count the agent as a mutating job.
 Explicitly mutating generic agents use worker tools and may run alongside other mutating work.
-Work-mode coordinators, direct and delegated, also get `spawn_agent` and `send_to_agent`, limited
-to read-only agents: `spawn_agent` there has no `mutating` parameter and refuses a request for
-write access, and `send_to_agent` refuses a handle with write access. A mutating generic agent would
-be a second writer outside the implementer slot, changeset attribution, and the review flow. A work
-subagent's report, such as a second opinion on an approach, is input to the coordinator, not review;
-`spawn_reviewers` remains the gate before commit. Reviewers do not get these tools.
+Work-mode coordinators, direct and delegated, get the same `spawn_agent` and `send_to_agent`, so a
+coordinator can parallelize independent coding subtasks on disjoint files. A mutating agent writes
+under a child of the coordinator's mutation token, which shares the session's attribution scope:
+its files join the session's changeset, and `spawn_reviewers`, `re_review`, and `commit` take them
+with the coordinator's own. While a write-access generic agent or a background implementer of the
+session is still running, those three tools refuse, naming the job, so no review or commit takes a
+half-written changeset; the coordinator waits for the agent or stops it. A work subagent's report,
+such as a second opinion on an approach, is input to the coordinator, not review; `spawn_reviewers`
+remains the gate before commit. Reviewers do not get these tools.
 Generic agent handles are live session state and are not reconstructed after daemon restart.
 
 Several sessions and agents may mutate one worktree concurrently. Nothing holds the worktree for an
@@ -1237,6 +1240,14 @@ backlog management, planning, implementation/review delegation, revision, commit
 memory, and session control. Tools are model-callable JSON-schema interfaces; control tools can
 suspend, resume, spawn, or end loops.
 
+A coordinator tool that only writes a project file earns its place by what an ordinary Write or
+Edit would lose. `propose_plan` stays for that reason: its `plan_proposed` event marks the plan in
+the web and iOS session timelines, carries the plan text into the Markdown export, and survives
+context rollover among the session's decisions; it writes the task's plan section through the docs
+store's lock like the other structured backlog writes. The other coordinator tools carry state or
+side effects beyond a file write (task claims, review ledgers, finalization, questions, jobs, memory
+provenance), so none is a thin wrapper.
+
 `Search` is a compact ripgrep-backed interface, available to editing and inspection agents while
 Bash remains the escape hatch. Its schema requires `pattern`; `path` (default `.`) and `glob[]`
 provide scope; `mode` is `literal` (default) or `regex`; `output` is `matches` (default), `files`, or
@@ -1620,9 +1631,12 @@ remote work, rather than a watch. `docs/design/watches.md` records the rationale
 
 A work session starts with fresh coordinator context, reads the task and relevant design, chooses
 an approach, and persists a plan only when complexity warrants one. `work.implementation` defaults
-to `direct`: the coordinator uses worker tools itself. Explicit `delegate` uses a retained
-implementer subagent. Both retain the independent reviewer pipeline and its separately configured
-models/tiers, and both may start read-only generic subagents (§7.3) for research or second opinions.
+to `direct`: the coordinator uses worker tools itself. Explicit `delegate` adds a retained
+implementer subagent (`spawn_implementer`/`send_to_implementer`) as an option: the coordinator
+keeps its editing tools and chooses per task whether to delegate. Both retain the independent
+reviewer pipeline and its separately configured models/tiers, and both may start generic subagents
+(§7.3): read-only ones for research or second opinions, and mutating ones for independent coding
+subtasks on disjoint files, whose edits join the session's reviewed and committed changeset.
 Subagent roles resolve metadata without building clients or resolving credentials at
 startup; an unavailable role reports failure when invoked, not a successful review or nil backend.
 The strategy is recorded at session start and restored on reopen, not changed by later

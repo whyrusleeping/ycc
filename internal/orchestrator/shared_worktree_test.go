@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/whyrusleeping/gollama"
@@ -746,5 +747,122 @@ func TestShellWritesBesideAJobAreAttributedAndUnattributedOnesCanBeReviewed(t *t
 	res, _ = reReview(a.d).Call(ctx, map[string]any{"task_id": "0001", "paths": []any{}})
 	if res.IsError || slices.Contains(reviewed(), "gen.go") || strings.Contains(res.Content, "Named in paths") {
 		t.Fatalf("re_review with paths [] kept them %v: %s", reviewed(), res.Content)
+	}
+}
+
+// gatedTurner holds its first turn until gate closes, then plays its script.
+type gatedTurner struct {
+	gate, started chan struct{}
+	once          sync.Once
+	script        *scripted
+}
+
+func (g *gatedTurner) TurnCtx(ctx context.Context, opts gollama.RequestOptions) (*gollama.ResponseMessageGenerate, error) {
+	g.once.Do(func() { close(g.started) })
+	select {
+	case <-g.gate:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	return g.script.TurnCtx(ctx, opts)
+}
+
+// A work-mode coordinator's mutating subagent edits a file disjoint from the
+// coordinator's own. While it runs, review and commit refuse; afterwards the
+// review snapshot and the commit hold both files, and neither holds the file
+// another session changed meanwhile.
+func TestWorkModeMutatingAgentJoinsReviewAndCommit(t *testing.T) {
+	ws := t.TempDir()
+	if _, err := git.Open(ws); err != nil {
+		t.Fatal(err)
+	}
+	store := docs.NewStore(ws)
+	for _, title := range []string{"A's task", "B's task"} {
+		task, err := store.Create(title, "## Acceptance\n- done\n\n## Work log\n", 1, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.Update(task.ID, func(task *docs.Task) { task.Status = docs.StatusInProgress }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gitRun(t, ws, "add", "-A")
+	gitRun(t, ws, "commit", "-m", "seed")
+
+	ownership := workspacelease.NewService()
+	reviewer := &scripted{resp: []*gollama.ResponseMessageGenerate{call("submit_review", `{"verdict":"accept","summary":"ok"}`)}}
+	agent := &gatedTurner{gate: make(chan struct{}), started: make(chan struct{}), script: &scripted{resp: []*gollama.ResponseMessageGenerate{
+		call("Write", `{"file_path":"agent.go","content":"package agent\n"}`),
+		call("finish", `{"report":"wrote agent.go"}`),
+	}}}
+	open := func(id, mode string) (*Deps, func(string, string) *gollama.ToolResult) {
+		repo, err := git.Open(ws)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d := finalizationDeps(ws, repo, repo.OpenBaseline(), store, &captureRec{})
+		d.Asker = noopAsker{}
+		d.Ownership = ownership
+		d.CoordinatorToken = ownership.NewScopedToken(id, id)
+		d.Jobs = jobs.NewRegistry()
+		d.WorkImplementation = "direct"
+		t.Cleanup(func() { _ = d.Jobs.KillAll() })
+		d.ReviewTier = func(string) ReviewPlan {
+			return ReviewPlan{Tier: "standard", Specs: []AgentSpec{{Name: "review", Model: "m",
+				NewClient: func(string) engine.Turner { return reviewer }}}}
+		}
+		d.ResolveAgent = func(name string) (AgentSpec, error) {
+			return AgentSpec{Name: name, Model: "m", NewClient: func(string) engine.Turner { return agent }}, nil
+		}
+		reg, _ := BuildMode(mode, d, false)
+		return d, func(name, args string) *gollama.ToolResult {
+			return reg.Dispatch(context.Background(), gollama.ToolCall{Function: gollama.ToolCallFunction{Name: name, Arguments: args}})
+		}
+	}
+	a, doA := open("s_a", "work")
+	_, doB := open("s_b", "chat")
+	for _, w := range []struct {
+		do         func(string, string) *gollama.ToolResult
+		path, body string
+	}{{doA, "coord.go", "package coord\n"}, {doB, "other.go", "package other\n"}} {
+		args, _ := json.Marshal(map[string]string{"file_path": w.path, "content": w.body})
+		if res := w.do("Write", string(args)); res.IsError {
+			t.Fatalf("Write %s: %s", w.path, res.Content)
+		}
+	}
+
+	if res := doA("spawn_agent", `{"model":"coder","prompt":"write agent.go","mutating":true}`); res.IsError {
+		t.Fatalf("work-mode mutating spawn: %s", res.Content)
+	}
+	<-agent.started
+	for _, tool := range []string{"spawn_reviewers", "commit"} {
+		res := doA(tool, `{"task_id":"0001","message":"A's work","outcome":"Done."}`)
+		if !res.IsError || !strings.Contains(res.Content, "agent_1") || !strings.Contains(res.Content, "still running") {
+			t.Fatalf("%s while the mutating agent runs: %s", tool, res.Content)
+		}
+	}
+	close(agent.gate)
+	job, _ := a.Jobs.Get("job_1")
+	waitJobDone(t, job)
+	waitGenericIdle(t, a, "agent_1")
+
+	if res := doA("spawn_reviewers", `{"task_id":"0001"}`); res.IsError {
+		t.Fatalf("spawn_reviewers: %s", res.Content)
+	}
+	a.mu.Lock()
+	reviewed := a.reviewers[0].evidence.Paths
+	a.mu.Unlock()
+	if !slices.Contains(reviewed, "agent.go") || !slices.Contains(reviewed, "coord.go") || slices.Contains(reviewed, "other.go") {
+		t.Fatalf("review snapshot = %v, want agent.go and coord.go without other.go", reviewed)
+	}
+	if res := doA("commit", `{"task_id":"0001","message":"A's work","outcome":"Done."}`); res.IsError {
+		t.Fatalf("commit: %s", res.Content)
+	}
+	got := gitRun(t, ws, "show", "--name-only", "--format=", "HEAD")
+	if !strings.Contains(got, "agent.go") || !strings.Contains(got, "coord.go") || strings.Contains(got, "other.go") {
+		t.Fatalf("A's commit holds the wrong files:\n%s", got)
+	}
+	if status := gitRun(t, ws, "status", "--porcelain", "--", "other.go"); !strings.Contains(status, "other.go") {
+		t.Fatalf("B's other.go did not stay uncommitted: %q", status)
 	}
 }

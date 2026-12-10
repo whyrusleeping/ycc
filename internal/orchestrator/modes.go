@@ -143,7 +143,7 @@ func buildMode(mode string, d *Deps, unattended bool) (*tools.Registry, string) 
 		reg.Add(tools.Editing(ws)...)
 		reg.Add(listBacklog(d), getTask(d), createTask(d), updateTask(d),
 			askUser(d), remember(d), forget(d), chatCommitTool(d, policy))
-		reg.Add(genericAgentTools(d, false)...)
+		reg.Add(genericAgentTools(d)...)
 		base := chatModeSystem + "\n\n" + chatFinishGuidance(policy)
 		return reg, sys(base, unattended, d.Workspace)
 	case "watch":
@@ -151,7 +151,7 @@ func buildMode(mode string, d *Deps, unattended bool) (*tools.Registry, string) 
 		// schedule continues); the run ends with watch_report.
 		reg.Add(tools.Editing(ws)...)
 		reg.Add(listBacklog(d), getTask(d), askUser(d), watchReport(d))
-		reg.Add(genericAgentTools(d, false)...)
+		reg.Add(genericAgentTools(d)...)
 		return reg, sys(watchModeSystem, unattended, d.Workspace)
 	case "pm":
 		// pm maintains the project's design docs (plain files) so it keeps

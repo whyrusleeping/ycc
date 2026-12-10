@@ -123,40 +123,29 @@ func genericModelProp(d *Deps) map[string]any {
 	return p
 }
 
-func spawnAgent(d *Deps) *gollama.Tool { return spawnGenericAgent(d, false) }
+func spawnAgent(d *Deps) *gollama.Tool { return spawnGenericAgent(d) }
 
-func sendToAgent(d *Deps) *gollama.Tool { return sendToGenericAgent(d, false) }
+func sendToAgent(d *Deps) *gollama.Tool { return sendToGenericAgent(d) }
 
-// Work mode's generic agents are read-only: a mutating one would be a second
-// writer outside the implementer slot, changeset attribution, and review flow.
-func readOnlySpawnAgent(d *Deps) *gollama.Tool { return spawnGenericAgent(d, true) }
-
-func readOnlySendToAgent(d *Deps) *gollama.Tool { return sendToGenericAgent(d, true) }
-
-func genericAgentTools(d *Deps, readOnlyOnly bool) []*gollama.Tool {
+// genericAgentTools are the generic subagent tools of chat, watch, and work
+// coordinators. A mutating agent's child token shares the session's attribution
+// scope, so its edits join the session's changeset for review and commit.
+func genericAgentTools(d *Deps) []*gollama.Tool {
 	if d.DisableGenericAgents {
 		return nil
-	}
-	if readOnlyOnly {
-		return []*gollama.Tool{readOnlySpawnAgent(d), readOnlySendToAgent(d)}
 	}
 	return []*gollama.Tool{spawnAgent(d), sendToAgent(d)}
 }
 
-func spawnGenericAgent(d *Deps, readOnlyOnly bool) *gollama.Tool {
+func spawnGenericAgent(d *Deps) *gollama.Tool {
 	description := "Start an isolated subagent on a configured model; returns agent_id and background job_id. " +
 		"Default read-only; allow mutation only for coding, with disjoint files for concurrent writers. " +
+		"A mutating agent's edits join this session's changes. " +
 		"Use the job tools for completion/output/cancellation, then send_to_agent for follow-ups."
 	props := map[string]any{
 		"model":    genericModelProp(d),
 		"prompt":   tools.StrProp("self-contained task or question for the subagent"),
 		"mutating": tools.BoolProp("allow this agent to edit the workspace; default false. Mutating agents run concurrently with other mutating work in this worktree; keep their files disjoint"),
-	}
-	if readOnlyOnly {
-		description = "Start an isolated read-only subagent on a configured model for research or a second opinion; " +
-			"returns agent_id and background job_id. It cannot edit the workspace. Use the job tools for " +
-			"completion/output/cancellation, then send_to_agent for follow-ups."
-		delete(props, "mutating")
 	}
 	return &gollama.Tool{
 		Name:        "spawn_agent",
@@ -180,9 +169,6 @@ func spawnGenericAgent(d *Deps, readOnlyOnly bool) *gollama.Tool {
 				return tools.ErrResult("spawn_agent: %v", err), nil
 			}
 			requestedMutating := tools.GetBool(params, "mutating", false)
-			if requestedMutating && readOnlyOnly {
-				return tools.ErrResult("spawn_agent: work-mode subagents are read-only; implement the change yourself or through the implementer, or omit mutating"), nil
-			}
 			planOnlyNote := ""
 			if requestedMutating && d.PlanOnly() {
 				// Plan only forces subagents read-only.
@@ -249,7 +235,7 @@ func spawnGenericAgent(d *Deps, readOnlyOnly bool) *gollama.Tool {
 	}
 }
 
-func sendToGenericAgent(d *Deps, readOnlyOnly bool) *gollama.Tool {
+func sendToGenericAgent(d *Deps) *gollama.Tool {
 	return &gollama.Tool{
 		Name: "send_to_agent",
 		Description: "Continue a finished subagent run as a new background job; refused while execution is still unwinding, " +
@@ -285,8 +271,6 @@ func sendToGenericAgent(d *Deps, readOnlyOnly bool) *gollama.Tool {
 					return tools.ErrResult("send_to_agent: mutating agent %s is still running or unwinding as %s; wait for actual completion, stop it with kill_job, or use a separate workstream", agentID, h.job.ID())
 				case h.running:
 					return tools.ErrResult("send_to_agent: agent %s is still running as %s; wait for it to finish before sending a follow-up", agentID, h.job.ID())
-				case h.writeAccess && readOnlyOnly:
-					return tools.ErrResult("send_to_agent: %s can edit the workspace, and work-mode subagents are read-only; spawn a read-only agent instead", agentID)
 				case h.writeAccess && d.PlanOnly():
 					return tools.ErrResult("send_to_agent: %s can edit the workspace and plan-only mode is on; spawn a read-only agent instead, or ask the user to turn plan only off", agentID)
 				}
@@ -447,6 +431,24 @@ func startGenericAgentJob(d *Deps, h *genericAgentHandle, job *jobs.Job, prompt,
 		}
 		d.mu.Unlock()
 	}()
+}
+
+// liveWriterRefusal refuses a review or commit while one of this session's
+// mutating subagents (a generic agent with write access, or a background
+// implementer) is still running: its edits join the session's changeset, so a
+// snapshot taken mid-run would review or commit half of them.
+func (d *Deps) liveWriterRefusal(tool string) string {
+	if live := d.liveImplJob(); live != nil {
+		return fmt.Sprintf("%s: this session's implementer (%s) is still running and its edits join this changeset; wait for it or kill_job it first", tool, live.ID())
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, h := range d.genericAgent {
+		if h.running && h.writeAccess {
+			return fmt.Sprintf("%s: mutating subagent %s (%s) is still running and its edits join this changeset; wait for it or kill_job it first", tool, h.id, h.job.ID())
+		}
+	}
+	return ""
 }
 
 // concurrentMutationNote tells the coordinator which other mutating jobs in
