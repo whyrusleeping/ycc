@@ -181,6 +181,11 @@ func (r *SupervisedReopen) exited(j *reopenedJob, e *jobs.Restored, rec *jobshim
 	}
 	status, info := supervisedExit(rec, j.timeout)
 	e.Status, e.Finished, e.Notified = status, rec.Finished, !j.owned
+	// The supervisor's clock gives the runtime of a command that ended while
+	// the daemon was down; reopenFinish records it for later reopens.
+	if !rec.Started.IsZero() && rec.Finished.After(rec.Started) {
+		e.Elapsed = rec.Finished.Sub(rec.Started)
+	}
 	e.Result = supervisedReport(info, recoveredTail(dir), describeSupervisedArtifact(dir), recoveredAttributionNote)
 	j.finish = reopenFinish(e, false, !j.owned)
 }
@@ -244,6 +249,9 @@ func recoveredTail(dir string) string {
 func reopenFinish(e *jobs.Restored, unknown, ownerGone bool) map[string]any {
 	data := map[string]any{"id": e.ID, "kind": e.Kind, "label": e.Label, "status": string(e.Status),
 		"tail": e.Result, "recovered": true}
+	if e.Elapsed > 0 {
+		data["elapsed_ms"] = e.Elapsed.Milliseconds()
+	}
 	if unknown {
 		data["execution_unknown"] = true
 	}

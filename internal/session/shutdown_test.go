@@ -175,7 +175,7 @@ func TestShutdownForRestartLeavesWaitUnresolved(t *testing.T) {
 			result = &ev
 		}
 	}
-	if result == nil || !boolVal(result.Data, "restored") || !strings.Contains(str(result.Data, "result"), "[job job_1 lost]") {
+	if result == nil || !boolVal(result.Data, "restored") || !strings.Contains(str(result.Data, "result"), "[job job_1 lost") {
 		t.Fatalf("restored wait result = %v", result)
 	}
 }

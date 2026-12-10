@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/whyrusleeping/gollama"
 	"github.com/whyrusleeping/ycc/internal/event"
@@ -361,7 +362,7 @@ func ReplayHistoryReconciled(events []event.Event, reconciled map[string]bool) [
 			repairDangling()
 			history = append(history, gollama.Message{Role: "user", Content: str(ev.Data, "text")})
 			assistantIdx = -1
-		case event.PlanOnlyDelivered, event.CoordinationNotice, event.RestartContext:
+		case event.PlanOnlyDelivered, event.CoordinationNotice, event.RestartContext, event.TimeNote:
 			// The plan-only note and coordination notices enter at a Steer
 			// checkpoint like job_notified, with the same mid-batch deferral. A
 			// restart's context note is only recorded where no batch is open.
@@ -566,6 +567,16 @@ func restoreTerminalReport(dst *jobs.Restored, ev event.Event, status jobs.Statu
 	dst.Result = result
 	dst.Finished = ev.TS
 	dst.Recorded = true
+	// Only a recorded runtime is trusted: the event's own time can be a
+	// reopen's reconciliation rather than the job's end.
+	switch ms := ev.Data["elapsed_ms"].(type) {
+	case float64:
+		dst.Elapsed = time.Duration(ms) * time.Millisecond
+	case int64:
+		dst.Elapsed = time.Duration(ms) * time.Millisecond
+	case int:
+		dst.Elapsed = time.Duration(ms) * time.Millisecond
+	}
 }
 
 // Before job_notified carried an explicit raw result, its text held the formatted

@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/whyrusleeping/gollama"
@@ -171,7 +172,7 @@ func TestForkSessionSteerResumesWithEditedSteer(t *testing.T) {
 		"user:first\n\n[The original message included 1 picture attachment(s); image bytes are unavailable after session replay.]",
 		"assistant:one", "tool:ok", "user:edited steer",
 	}
-	if !reflect.DeepEqual(got, want) {
+	if got = withoutGapNote(t, got); !reflect.DeepEqual(got, want) {
 		t.Fatalf("first request messages = %q, want %q", got, want)
 	}
 }
@@ -287,7 +288,7 @@ func TestForkSessionSteerCutBoundaries(t *testing.T) {
 				}
 			}
 			want := []string{"user:initial", "assistant:checking", "tool:one", "tool:two", "user:edited steer"}
-			if !reflect.DeepEqual(got, want) {
+			if got = withoutGapNote(t, got); !reflect.DeepEqual(got, want) {
 				t.Fatalf("first request messages = %q, want %q", got, want)
 			}
 			waitIdleCount(t, sess, 1)
@@ -499,4 +500,14 @@ func TestForkSessionRequiresBaseline(t *testing.T) {
 	if len(entries) != 1 {
 		t.Fatalf("failed fork left %d session dirs", len(entries))
 	}
+}
+
+// withoutGapNote strips the time note owed to a fork's first turn (these
+// fixtures' turns ended long ago), failing when it is missing.
+func withoutGapNote(t *testing.T, got []string) []string {
+	t.Helper()
+	if n := len(got); n == 0 || !strings.HasPrefix(got[n-1], "user:[time] It is now ") {
+		t.Fatalf("first request messages = %q, want a trailing gap note", got)
+	}
+	return got[:len(got)-1]
 }

@@ -194,6 +194,11 @@ func harvestSupervisedBash(ws *Workspace, owner string, job *jobs.Job, h *jobshi
 	}
 	status, exitInfo := supervisedExit(rec, timeout)
 	artifact := describeSupervisedArtifact(h.Dir())
+	// The supervisor's own clock gives the runtime, also for a command that
+	// exited while the daemon was down.
+	if !rec.Started.IsZero() && rec.Finished.After(rec.Started) {
+		job.SetElapsed(rec.Finished.Sub(rec.Started))
+	}
 	if report {
 		if job.Finish(status, supervisedReport(exitInfo, job.Tail(20), artifact, notice)) {
 			emitJobFinished(ws.Emitter, owner, job)

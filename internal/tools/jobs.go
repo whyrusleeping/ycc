@@ -102,7 +102,14 @@ func jobOutputTool(ws *Workspace) *gollama.Tool {
 			}
 			fmt.Fprintf(&meta, "\n[output bytes %d-%d; retained %d-%d; next_cursor=%d; more=%t]",
 				view.Start, view.End, view.RetainedStart, view.RetainedEnd, view.End, view.End < view.RetainedEnd)
-			return okResult(fmt.Sprintf("job %s [%s]\n%s%s", id, job.Status(), body, meta.String())), nil
+			rep := job.Report()
+			state := string(rep.Status)
+			if rep.Status == jobs.Running {
+				state = jobRunning(job, time.Now())
+			} else if rep.Elapsed > 0 {
+				state += ", " + FormatElapsed(rep.Elapsed)
+			}
+			return okResult(fmt.Sprintf("job %s [%s]\n%s%s", id, state, body, meta.String())), nil
 		},
 	}
 }
@@ -127,13 +134,18 @@ func jobOutputLineEnd(data []byte, maxLines int) int {
 const defaultWaitTimeout = 10 * time.Minute
 
 func waitTool(ws *Workspace) *gollama.Tool {
+	desc := "Wait for jobs and return repeatable final reports, acknowledging completion so it is not notified " +
+		"again. Specify ids, or omit for this actor's live jobs. Timeout returns completed reports plus running ids " +
+		"and how long each has run, not an error. A killed report may precede actual execution cleanup. When no " +
+		"independent work remains, wait rather than poll or end the turn. Put any message for the user in visible " +
+		"text beside this call; reasoning is not shown."
+	if ws.ShellWaitCap > 0 {
+		desc += fmt.Sprintf(" In this work-loop session a wait on only background shell jobs returns after at most %s, "+
+			"whatever timeout_s says.", FormatElapsed(ws.ShellWaitCap))
+	}
 	return &gollama.Tool{
-		Name: "wait",
-		Description: "Wait for jobs and return repeatable final reports, acknowledging completion so it is not notified " +
-			"again. Specify ids, or omit for this actor's live jobs. Timeout returns completed reports plus running ids, " +
-			"not an error. A killed report may precede actual execution cleanup. When no independent work remains, " +
-			"wait rather than poll or end the turn. Put any message for the user in visible text beside this call; " +
-			"reasoning is not shown.",
+		Name:        "wait",
+		Description: desc,
 		Params: obj(map[string]any{
 			"job_ids":   StrArrProp("the job ids to wait on; omit to wait on all live jobs"),
 			"for":       map[string]any{"type": "string", "enum": []string{"any", "all"}, "description": "return after any one finishes (default), or after all; wait again for the rest"},
@@ -260,6 +272,7 @@ func ResumeWait(ctx context.Context, ws *Workspace, spec WaitSpec, now time.Time
 // claims, and renders the wait result. A user message queued as a correction
 // ends the wait early.
 func runWait(ctx context.Context, ws *Workspace, spec WaitSpec, timeout time.Duration, collectNow bool) (*gollama.ToolResult, error) {
+	callStart := time.Now()
 	waitCtx, wake := ctx, (<-chan struct{})(nil)
 	if ws.InputWake != nil {
 		wake = ws.InputWake()
@@ -300,10 +313,10 @@ func runWait(ctx context.Context, ws *Workspace, spec WaitSpec, timeout time.Dur
 	if ws.Emitter != nil {
 		for _, report := range reports {
 			if report.ClaimedNotification {
-				ws.Emitter.Emit(event.JobClaimed, map[string]any{
+				ws.Emitter.Emit(event.JobClaimed, WithElapsed(map[string]any{
 					"id": report.ID, "kind": report.Kind, "label": report.Label,
 					"status": string(report.Status), "result": report.Result, "reason": "wait",
-				})
+				}, report))
 			}
 		}
 	}
@@ -321,22 +334,47 @@ func runWait(ctx context.Context, ws *Workspace, spec WaitSpec, timeout time.Dur
 		if b.Len() > 0 {
 			b.WriteString("\n\n")
 		}
+		list := runningJobList(ws.Jobs, running, time.Now())
+		// Only a wait that reached its deadline states how long it waited; an
+		// "any" wait that returned for a finished job did not wait that long.
+		waited := ""
+		if !interrupted && ctx.Err() == nil && (collectNow || spec.Mode == "all" || len(reports) == 0) {
+			begun := callStart
+			if spec.Timeout > 0 {
+				begun = spec.Deadline.Add(-spec.Timeout) // the original call, across a restored wait
+			}
+			waited = " after waiting " + FormatElapsed(time.Since(begun))
+		}
 		if interrupted {
 			fmt.Fprintf(&b, "wait returned early because the user sent a message (it follows); still running: %s. "+
 				"Answer the user in visible text (reasoning is not shown), then wait again or end your turn: "+
-				"their completion is still notified automatically and wakes this session",
-				strings.Join(running, ", "))
+				"their completion is still notified automatically and wakes this session", list)
 		} else if spec.ShellOnly {
-			fmt.Fprintf(&b, "still running after %s: %s. This work-loop session holds a working slot while it "+
-				"waits. If nothing else remains, report progress in visible text and end your turn: the job's "+
-				"completion resumes you, and meanwhile the loop counts you as waiting and starts other work",
-				spec.Timeout, strings.Join(running, ", "))
+			capped := ""
+			if waited != "" && ws.ShellWaitCap > 0 {
+				capped = fmt.Sprintf(" (work-loop waits on only shell jobs are capped at %s)", FormatElapsed(ws.ShellWaitCap))
+			}
+			fmt.Fprintf(&b, "still running%s%s: %s. This work-loop session holds a working slot while it waits. If "+
+				"nothing else remains, report progress in visible text and end your turn: the job's completion resumes "+
+				"you, and meanwhile the loop counts you as waiting and starts other work", waited, capped, list)
 		} else {
-			fmt.Fprintf(&b, "still running after %s: %s (wait again, check job_output, or kill_job)",
-				spec.Timeout, strings.Join(running, ", "))
+			fmt.Fprintf(&b, "still running%s: %s (wait again, check job_output, or kill_job)", waited, list)
 		}
 	}
 	return okResult(b.String()), nil
+}
+
+// runningJobList renders still-running job ids with their total runtime so
+// far, e.g. "job_1 (running 12m3s), job_2 (running 40s)".
+func runningJobList(reg *jobs.Registry, ids []string, now time.Time) string {
+	parts := make([]string, len(ids))
+	for i, id := range ids {
+		parts[i] = id
+		if job, ok := reg.Get(id); ok {
+			parts[i] += " (" + jobRunning(job, now) + ")"
+		}
+	}
+	return strings.Join(parts, ", ")
 }
 
 // onlyShellJobs reports whether every listed job is a background shell job
@@ -386,10 +424,15 @@ func killJobTool(ws *Workspace) *gollama.Tool {
 }
 
 // FormatJobReport renders a job's final report for a wait tool-result or a
-// checkpoint-injected notification: a "[job <id> <status>] <label>" header
-// followed by the exit line + output tail.
+// checkpoint-injected notification: a "[job <id> <status>, <elapsed>] <label>"
+// header followed by the exit line + output tail. The runtime is omitted when
+// it is unknown (a lost job, or one restored without a recorded runtime).
 func FormatJobReport(r jobs.Report) string {
-	head := fmt.Sprintf("[job %s %s] %s", r.ID, r.Status, r.Label)
+	status := string(r.Status)
+	if r.Elapsed > 0 {
+		status += ", " + FormatElapsed(r.Elapsed)
+	}
+	head := fmt.Sprintf("[job %s %s] %s", r.ID, status, r.Label)
 	text := head
 	if strings.TrimSpace(r.Result) != "" {
 		text += "\n" + r.Result
@@ -401,4 +444,45 @@ func FormatJobReport(r jobs.Report) string {
 		}
 	}
 	return text
+}
+
+// FormatElapsed renders a duration for agents: milliseconds below a second
+// ("350ms"), tenths of a second below a minute ("4.2s"), whole seconds below
+// an hour ("2m14s", "10m") and whole minutes above ("1h3m").
+func FormatElapsed(d time.Duration) string {
+	if d < 0 {
+		d = 0
+	}
+	switch {
+	case d < time.Second:
+		return d.Round(time.Millisecond).String()
+	case d < time.Minute:
+		return d.Round(100 * time.Millisecond).String()
+	case d < time.Hour:
+		d = d.Round(time.Second)
+	default:
+		d = d.Round(time.Minute)
+	}
+	s := d.String()
+	if strings.HasSuffix(s, "m0s") {
+		s = strings.TrimSuffix(s, "0s")
+	}
+	return s
+}
+
+// WithElapsed adds a terminal job event's known runtime (elapsed_ms) to data,
+// so a reopened session's restored report shows the same runtime.
+func WithElapsed(data map[string]any, r jobs.Report) map[string]any {
+	if r.Elapsed > 0 {
+		data["elapsed_ms"] = r.Elapsed.Milliseconds()
+	}
+	return data
+}
+
+// jobRunning renders how long a running job has run, e.g. "running 3m2s".
+func jobRunning(job *jobs.Job, now time.Time) string {
+	if started := job.Info().Started; !started.IsZero() {
+		return "running " + FormatElapsed(now.Sub(started))
+	}
+	return "running"
 }

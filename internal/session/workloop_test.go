@@ -1522,6 +1522,14 @@ func TestWorkLoopNoProgressBackoffResetsOnProgress(t *testing.T) {
 	}
 }
 
+// The loop prompt states the shell-only wait cap rather than clamping silently.
+func TestWorkLoopPromptStatesShellWaitCap(t *testing.T) {
+	want := fmt.Sprintf("returns after at most %d minutes", int(loopShellWaitCap.Minutes()))
+	if !strings.Contains(workLoopPrompt, want) {
+		t.Fatalf("prompt lacks %q:\n%s", want, workLoopPrompt)
+	}
+}
+
 // The loop prompt leaves the choice to the session, with sibling awareness.
 func TestWorkLoopPromptSiblingAwareChoice(t *testing.T) {
 	for _, want := range []string{"in parallel", "list_backlog", "sibling activity",

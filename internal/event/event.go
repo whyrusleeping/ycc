@@ -156,6 +156,13 @@ const (
 	// model no response (data: { text, restart_id }). Replay places it as
 	// user-role context, like job_notified; it is not user input.
 	RestartContext Type = "restart_context"
+	// TimeNote is daemon-generated timing context entering the coordinator's
+	// conversation as user-role context at a Steer checkpoint (actor "system";
+	// data: { text, kind, gap_ms? }): kind "gap" gives the current UTC time
+	// when a turn starts long after the previous one ended, kind
+	// "watch_deadline" warns a watch run nearing its active-time limit. Replay
+	// places it exactly; it is not user input.
+	TimeNote Type = "time_note"
 	// SessionForked ends the copied prefix of a forked session's log
 	// (data: { parent, at_seq }): every earlier event was copied from session
 	// parent, up to the user turn at_seq, which was not. The fork is idle,

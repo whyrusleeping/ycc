@@ -102,7 +102,7 @@ func TestRestoredWaitPastDeadlineCollectsNow(t *testing.T) {
 	s := reopenAfterRestart(t, m, launcher, id)
 	waitFor(t, func() bool { _, res := restoredWaitResult(s.Log().Snapshot()); return res != nil })
 	_, res := restoredWaitResult(s.Log().Snapshot())
-	if !strings.Contains(str(res.Data, "result"), "still running after 1s: job_1") {
+	if got := str(res.Data, "result"); !strings.Contains(got, "still running after waiting 1") || !strings.Contains(got, "job_1 (running ") {
 		t.Fatalf("restored wait result = %v", res.Data)
 	}
 }

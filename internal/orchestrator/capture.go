@@ -148,9 +148,10 @@ func RunCapture(ctx context.Context, cd CaptureDeps, rec event.Recorder, descrip
 		ModelName: cd.ModelName,
 		Backend:   cd.Backend,
 		System: captureSystem +
-			fmt.Sprintf("\n\nYou have a budget of %d turns (each is one model step that may include tool calls); "+
-				"pace your quick investigation so you finish by calling create_task (or ask_clarification) "+
-				"well before running out.", captureMaxTurns) +
+			fmt.Sprintf("\n\nYou have a budget of %d turns (each is one model step that may include tool calls) "+
+				"and %s of wall-clock time, after which the run is stopped without a task; pace your quick "+
+				"investigation so you finish by calling create_task (or ask_clarification) well before running "+
+				"out of either.", captureMaxTurns, CaptureTimeout) +
 			"\n\n" + batchHint +
 			"\n" + workspaceNote(cd.Workspace, false),
 		Tools:           reg,

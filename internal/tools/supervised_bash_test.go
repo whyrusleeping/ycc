@@ -68,7 +68,7 @@ func TestSupervisedBackgroundBash(t *testing.T) {
 		t.Fatalf("job_started = %+v, want supervised", started)
 	}
 	res = dispatch(t, reg, "wait", `{"job_ids":["job_1"],"timeout_s":30}`)
-	if !strings.Contains(res.Content, "[job job_1 failed]") || !strings.Contains(res.Content, "exit 2") ||
+	if !strings.Contains(res.Content, "[job job_1 failed, ") || !strings.Contains(res.Content, "exit 2") ||
 		!strings.Contains(res.Content, "two") || !strings.Contains(res.Content, "[full output: ") {
 		t.Fatalf("wait = %q", res.Content)
 	}
@@ -78,7 +78,8 @@ func TestSupervisedBackgroundBash(t *testing.T) {
 		t.Fatalf("job_finished = %+v", fin)
 	}
 	out := dispatch(t, reg, "job_output", `{"job_id":"job_1","cursor":4}`)
-	if !strings.HasPrefix(out.Content, "job job_1 [failed]\ntwo\n") || !strings.Contains(out.Content, "output bytes 4-8") {
+	if !strings.HasPrefix(out.Content, "job job_1 [failed, ") || !strings.Contains(out.Content, "]\ntwo\n") ||
+		!strings.Contains(out.Content, "output bytes 4-8") {
 		t.Fatalf("job_output = %q", out.Content)
 	}
 	path := between(res.Content, "[full output: ", ": ")

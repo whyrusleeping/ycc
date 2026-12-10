@@ -21,6 +21,7 @@ import (
 	"github.com/whyrusleeping/ycc/internal/jobs"
 	"github.com/whyrusleeping/ycc/internal/notify"
 	"github.com/whyrusleeping/ycc/internal/orchestrator"
+	"github.com/whyrusleeping/ycc/internal/tools"
 	"github.com/whyrusleeping/ycc/internal/workspacelease"
 )
 
@@ -125,6 +126,10 @@ type watchRun struct {
 	Started      time.Time `json:"started"`
 	Finished     time.Time `json:"finished,omitzero"`
 	Reported     bool      `json:"reported,omitempty"`
+	// ActiveMs is the run's active (not parked) time its followers have
+	// counted, saved as it grows so a follower reattached after a reopen keeps
+	// counting against the same limit.
+	ActiveMs int64 `json:"active_ms,omitempty"`
 	// Pending is a report saved in state but not yet confirmed in reports.jsonl;
 	// flushWatchPending appends it idempotently (also after a restart).
 	Pending *WatchReportRecord `json:"pending,omitempty"`
@@ -935,8 +940,19 @@ func (m *Manager) followWatchRun(primary, name string, s *Session, release func(
 	}
 	ticker := time.NewTicker(poll)
 	defer ticker.Stop()
-	var active time.Duration
+	limit := m.watchRunLimit()
+	warnAt := watchDeadlineWarnAt(limit)
+	// A follower reattached to a reopened run resumes its counted active time
+	// and does not repeat a warning the run's log shows was delivered.
+	active := m.watchRunActive(primary, name, s.ID)
+	warned := watchDeadlineDelivered(s)
+	saved, wasPending := active, false
 	last := time.Now()
+	defer func() {
+		if active != saved {
+			m.saveWatchRunActive(primary, name, s.ID, active)
+		}
+	}()
 	for {
 		now := time.Now()
 		pending := s.PendingQuestion()
@@ -946,6 +962,11 @@ func (m *Manager) followWatchRun(primary, name string, s *Session, release func(
 			active += now.Sub(last)
 		}
 		last = now
+		if (pending && !wasPending) || active-saved >= time.Minute {
+			m.saveWatchRunActive(primary, name, s.ID, active)
+			saved = active
+		}
+		wasPending = pending
 		status, awaiting := s.StatusWithJobContinuation()
 		ended := ""
 		switch {
@@ -959,9 +980,15 @@ func (m *Manager) followWatchRun(primary, name string, s *Session, release func(
 		if live, ok := m.Get(s.ID); !ok || live != s {
 			ended = "The run was stopped."
 		}
-		if ended == "" && !pending && active > watchRunTimeout {
+		if ended == "" && !pending && active > limit {
 			_ = m.Stop(s.ID)
-			ended = fmt.Sprintf("The run was stopped after %s without finishing.", watchRunTimeout)
+			ended = fmt.Sprintf("The run was stopped after %s without finishing.", limit)
+		}
+		if ended == "" && !pending && !warned && active >= warnAt {
+			// Once per run, at the coordinator's next checkpoint: enough time
+			// remains to file a partial watch_report instead of being stopped.
+			warned = true
+			s.queueDeadlineNote(watchDeadlineNote(active, limit))
 		}
 		if ended != "" {
 			m.finishWatchRun(primary, name, s, ended)
@@ -975,6 +1002,70 @@ func (m *Manager) followWatchRun(primary, name string, s *Session, release func(
 		case <-ticker.C:
 		}
 	}
+}
+
+// watchRunActive is the active time earlier followers counted for a run.
+func (m *Manager) watchRunActive(primary, name, sessionID string) time.Duration {
+	m.watchMu.Lock()
+	defer m.watchMu.Unlock()
+	rec, err := loadWatch(primary, name)
+	if err != nil {
+		return 0
+	}
+	if i := rec.runIndex(sessionID); i >= 0 {
+		return time.Duration(rec.Runs[i].ActiveMs) * time.Millisecond
+	}
+	return 0
+}
+
+// saveWatchRunActive records a run's counted active time.
+func (m *Manager) saveWatchRunActive(primary, name, sessionID string, active time.Duration) {
+	m.watchMu.Lock()
+	defer m.watchMu.Unlock()
+	rec, err := loadWatch(primary, name)
+	if err != nil {
+		return
+	}
+	if i := rec.runIndex(sessionID); i >= 0 && rec.Runs[i].Finished.IsZero() {
+		rec.Runs[i].ActiveMs = active.Milliseconds()
+		_ = saveWatch(primary, rec)
+	}
+}
+
+// watchDeadlineDelivered reports whether the run's log holds its deadline
+// warning, so a reopened run is not warned twice.
+func watchDeadlineDelivered(s *Session) bool {
+	if s.log == nil {
+		return false
+	}
+	for _, ev := range s.log.Snapshot() {
+		if ev.Type == event.TimeNote && str(ev.Data, "kind") == "watch_deadline" {
+			return true
+		}
+	}
+	return false
+}
+
+// watchRunLimit is the active-time limit of one run.
+func (m *Manager) watchRunLimit() time.Duration {
+	if m.watchTimeout > 0 {
+		return m.watchTimeout
+	}
+	return watchRunTimeout
+}
+
+// watchDeadlineWarnAt is the active time at which a run is warned that its
+// limit is near: five sixths of it (50 minutes of the hour).
+func watchDeadlineWarnAt(limit time.Duration) time.Duration {
+	return limit - limit/6
+}
+
+// watchDeadlineNote is the one near-deadline warning a watch run receives.
+func watchDeadlineNote(active, limit time.Duration) string {
+	return fmt.Sprintf("[watch deadline] This run has used %s of its %s active-time limit (time parked on ask_user "+
+		"does not count); the daemon stops it at the limit. Wrap up now: call watch_report with what you have found "+
+		"so far, saying what is unfinished, rather than being stopped without a report.",
+		tools.FormatElapsed(active), tools.FormatElapsed(limit))
 }
 
 // finishWatchRun records a run's end: decisions are harvested and a run that
@@ -1102,6 +1193,40 @@ func clipText(s string, n int) string {
 		return s
 	}
 	return s[:n] + "…"
+}
+
+// followReopenedWatchRun attaches a follower to a parked watch run that
+// Manager.Reopen restored with its question (whichever RPC reopened it),
+// before launch, so the run's remaining active time is enforced from its
+// first resumed moment rather than from the scheduler's next tick. Sessions
+// that are not unfinished watch runs, or already followed, are left to the
+// scheduler.
+func (m *Manager) followReopenedWatchRun(s *Session) {
+	if s.Mode != watchMode {
+		return
+	}
+	primary := m.primaryTreeFor(filepath.Clean(s.Workspace))
+	m.watchMu.Lock()
+	defer m.watchMu.Unlock()
+	if m.watchStop || m.watchFollowed[s.ID] {
+		return
+	}
+	for _, n := range listWatchNames(primary) {
+		rec, err := loadWatch(primary, n)
+		if err != nil {
+			continue
+		}
+		if i := rec.runIndex(s.ID); i >= 0 && rec.Runs[i].Finished.IsZero() {
+			name := rec.Definition.Name
+			m.watchFollowed[s.ID] = true
+			m.watchWG.Add(1)
+			go func() {
+				defer m.watchWG.Done()
+				m.followWatchRun(primary, name, s, func() {})
+			}()
+			return
+		}
+	}
 }
 
 // recordWatchReport is the watch_report hook for a watch-mode session.
@@ -1246,7 +1371,10 @@ func (m *Manager) watchRunContext(primary string, rec watchRecord, scheduled tim
 		}
 		b.WriteString(".")
 	}
-	b.WriteString("\n")
+	limit := m.watchRunLimit()
+	fmt.Fprintf(&b, "\nThe run may use %s of active time; time parked on ask_user does not count. The daemon stops "+
+		"it at that limit, and warns you once at %s so you can file a partial watch_report first.\n",
+		tools.FormatElapsed(limit), tools.FormatElapsed(watchDeadlineWarnAt(limit)))
 
 	b.WriteString("\n## Notes from the previous run\n")
 	if rec.Notes != "" {

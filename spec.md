@@ -673,6 +673,23 @@ metadata. Clients can also list one actor's timed model turns and tool calls for
 whole session, from the same index. Live retained job output is readable by absolute cursor. None
 of these is model-facing, and none affects notification or delivery state.
 
+Agents see elapsed time and real deadlines, never invented countdowns or spend budgets. All timing
+text enters as tool results or tail messages, so the system prompt and earlier turns never change
+and provider prompt caches stay valid. A finished job's report header states its runtime
+(`[job job_1 done, 2m14s]`) when it is known: measured by this daemon, taken from a supervised job's
+exit record, or restored from the `elapsed_ms` its terminal event recorded; a lost job shows none.
+`job_output` on a running job states how long it has run, and a `wait` that returns with jobs still
+running lists each with its runtime, saying how long it waited only when it reached its deadline. A
+foreground `Bash` command that takes 5 seconds or more ends with `[elapsed: …]`. A coordinator turn
+that starts at least 5 minutes after its previous model turn ended (a job wake-up, an answered
+question, a reopen, a long tool call) is told the current UTC time and the gap, once per gap, as a
+`time_note` (actor `system`, kind `gap`) that replay places like other checkpoint context. Only the
+between-turn checkpoint delivers time notes, since messages from a checkpoint inside a tool-call
+batch wait for the batch to end. The real hard limits are stated
+where they apply: the work-loop cap on shell-only waits in the `wait` tool and the loop prompt
+(§9.1), a watch run's active-time limit with one warning before it (§9.2), and quick-add capture's
+turn and 5-minute wall-clock budgets in its prompt.
+
 Normal chat can spawn general-purpose subagents with an explicit prompt, any configured logical
 model, and an access level that defaults to read-only inspection but may explicitly allow workspace
 mutation for delegated coding. Each spawn returns a stable agent id and a background job id. Once
@@ -1430,7 +1447,12 @@ their tasks and running jobs, active
 workstreams, and `in_progress` tasks. The run ends with `watch_report` (`ok`/`warn`/`alert`,
 summary, actions with undo steps, replacement notes of at most 4 KB). A report listing actions is
 at least `warn`. A run that ends without reporting, or that a restart interrupts without a
-restorable question, is recorded as failed. An active run is stopped after an hour.
+restorable question, is recorded as failed. An active run is stopped after an hour of active time;
+time parked on `ask_user` does not count, and the count (`active_ms` on the run) carries over when a
+parked run is reopened. Its context states that limit, and at 50 minutes the daemon queues one
+`time_note` (kind `watch_deadline`) for the run's next between-turn checkpoint, asking it to file a
+partial `watch_report` rather than be stopped without one; a reopened run whose log holds that note
+is not warned again.
 
 An `ask_user` question parks only its own run; the schedule continues and later runs are told not
 to repeat it. Answering resumes the run (reopening it after a restart). The daemon itself appends

@@ -2247,7 +2247,8 @@ this session. Claim your choice with update_task in_progress (choose again if an
 session holds it), then set a session notice (notice tool) naming the areas or files and external
 resources (hosts, services, GPUs, databases) you will touch. Hold acquire_lease around
 shared-service deploys or restarts. For active compute or a short wait (minutes to ~1–2 hours),
-use a background shell job, report progress, and end your turn so completion resumes you. Waiting
+use a background shell job, report progress, and end your turn so completion resumes you (a wait on
+only your shell jobs returns after at most 10 minutes). Waiting
 slots are limited: for a scheduled check-in hours or days away, set not_before via update_task
 (or commit finished work and create a deferred check-in task) and finish rather than sleeping.
 For another task or user action use depends_on (with an owner task when needed); for an

@@ -1411,6 +1411,11 @@ func reviewExecutionResult(err error, ctxErr error) string {
 	return "execution error: " + err.Error()
 }
 
+// bashElapsedThreshold is the runtime from which a foreground Bash result
+// states how long the command took, so agents see build and test latency
+// without trivial commands getting the extra line.
+var bashElapsedThreshold = 5 * time.Second
+
 // bashCall builds the Call closure shared by bash() and sandboxedBash(). When
 // sandboxed is true the command is wrapped by sandbox.Command so the workspace is
 // read-only; otherwise it runs as a plain `sh -c`. The process-group/timeout/
@@ -1565,6 +1570,7 @@ func bashCall(ws *Workspace, sandboxed bool) func(context.Context, any) (*gollam
 		capture := newCommandCapture()
 		cmd.Stdout = capture
 		cmd.Stderr = capture
+		began := time.Now()
 		err := cmd.Start()
 		executionRan := false
 		if err == nil {
@@ -1576,6 +1582,7 @@ func bashCall(ws *Workspace, sandboxed bool) func(context.Context, any) (*gollam
 				}
 			}
 		}
+		elapsed := time.Since(began)
 		result := withNotice(commandResult(ws, capture), ws.outputEvictionNotice())
 		executionOutcome := reviewExecutionResult(err, cctx.Err())
 		if sourceBound && executionRan {
@@ -1589,6 +1596,9 @@ func bashCall(ws *Workspace, sandboxed bool) func(context.Context, any) (*gollam
 		}
 		if err != nil && cctx.Err() != context.DeadlineExceeded {
 			result.Content += fmt.Sprintf("\n[exit: %v]", err)
+		}
+		if elapsed >= bashElapsedThreshold {
+			result.Content += fmt.Sprintf("\n[elapsed: %s]", FormatElapsed(elapsed))
 		}
 		if sandboxed {
 			snapshot := reviewSnapshot
@@ -1752,10 +1762,10 @@ func startBackgroundBash(ws *Workspace, cmdStr string, timeout time.Duration) (*
 // actor, carrying its final status and report tail.
 func emitJobFinished(em *event.Emitter, owner string, job *jobs.Job) {
 	rep := job.Report()
-	ev := em.EmitAs(owner, event.JobFinished, map[string]any{
+	ev := em.EmitAs(owner, event.JobFinished, WithElapsed(map[string]any{
 		"id": rep.ID, "kind": rep.Kind, "label": rep.Label,
 		"status": string(rep.Status), "tail": rep.Result,
-	})
+	}, rep))
 	if ev.Seq != 0 && em.Err() == nil {
 		job.MarkRecorded()
 	}

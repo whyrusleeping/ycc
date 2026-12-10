@@ -245,6 +245,10 @@ type Session struct {
 	budgetMu      sync.Mutex
 	budgetCursor  int
 	budgetByModel map[string]usage.Tokens
+	// timeMu guards timing, the coordinator's gap and deadline notes
+	// (timenote.go).
+	timeMu sync.Mutex
+	timing timeNotes
 	// refused marks a session parked after a provider-side safety refusal
 	// (engine Result.Refused): the coordinator's last turn came back
 	// with stop_reason "refusal" and was kept out of history. Refusals are
@@ -925,6 +929,11 @@ func (s *Session) CheckpointMessages(ctx context.Context) ([]engine.UserMessage,
 			return nil, err
 		}
 		msgs = append(msgs, textMessages(plan)...)
+		timing, err := s.drainTimeNotes(ctx, time.Now())
+		if err != nil {
+			return nil, err
+		}
+		msgs = append(msgs, textMessages(timing)...)
 		msgs = append(msgs, textMessages(s.checkBudget(ctx))...)
 		if err := s.logFailure(); err != nil {
 			return nil, fmt.Errorf("session event log failed: %w", err)
@@ -1002,6 +1011,11 @@ func (s *Session) CheckpointMessages(ctx context.Context) ([]engine.UserMessage,
 		return nil, err
 	}
 	msgs = append(msgs, textMessages(plan)...)
+	timing, err := s.drainTimeNotes(ctx, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	msgs = append(msgs, textMessages(timing)...)
 	msgs = append(msgs, textMessages(s.checkBudget(ctx))...)
 	if err := s.logFailure(); err != nil {
 		return nil, fmt.Errorf("session event log failed: %w", err)
@@ -1036,10 +1050,10 @@ func (s *Session) drainJobNotes() ([]string, error) {
 	out := make([]string, 0, len(reports))
 	for _, r := range reports {
 		text := tools.FormatJobReport(r)
-		s.emitter.EmitAs("user", event.JobNotified, map[string]any{
+		s.emitter.EmitAs("user", event.JobNotified, tools.WithElapsed(map[string]any{
 			"id": r.ID, "kind": r.Kind, "label": r.Label,
 			"status": string(r.Status), "result": r.Result, "text": text,
-		})
+		}, r))
 		if err := s.logFailure(); err != nil {
 			return nil, fmt.Errorf("session event log failed: %w", err)
 		}
@@ -2552,10 +2566,11 @@ type Manager struct {
 	watchWake     chan struct{}
 	watchStop     bool
 	watchStarted  bool
-	// Test seams: run launcher, clock, and follower poll interval.
+	// Test seams: run launcher, clock, follower poll interval and run limit.
 	startWatchSession func(primary string, def WatchDefinition, runCtx string) (*Session, error)
 	watchNow          func() time.Time
 	watchPoll         time.Duration
+	watchTimeout      time.Duration // active-time limit of one run; 0 is watchRunTimeout
 
 	// Graceful daemon shutdown and phased startup (shutdown.go). shuttingDown
 	// refuses new session registration and routes teardown through restart
@@ -3954,7 +3969,7 @@ func (m *Manager) reopen(project, id string, unattended bool) (*Session, error) 
 	// A log that ended while the coordinator waited in ask_user restores that
 	// question as a live gate (armed before registration, so an answer RPC can
 	// never race the run goroutine's start).
-	s.restoreQuestion(findResumableQuestion(events), loop.History())
+	parked := s.restoreQuestion(findResumableQuestion(events), loop.History())
 	// Likewise a log that ended inside wait resumes that wait, with input
 	// routing armed before registration so a message sent meanwhile ends it
 	// early, as it would a live wait.
@@ -4020,6 +4035,12 @@ func (m *Manager) reopen(project, id string, unattended bool) (*Session, error) 
 
 	if linked, ok := m.workstreams.BySession(id); ok && linked.Status.InFlight() {
 		m.startWorkstreamWatcher(linked, log)
+	}
+	// A parked watch run is followed before launch, so whenever its answer
+	// arrives (even one already given since registration), deadline tracking
+	// is in place before the run can resume.
+	if parked {
+		m.followReopenedWatchRun(s)
 	}
 	m.launch(s)
 	return s, nil

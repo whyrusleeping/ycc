@@ -98,6 +98,17 @@ type Steer interface {
 	Checkpoint(ctx context.Context) ([]string, error)
 }
 
+type toolBatchKey struct{}
+
+// InToolBatch reports whether a Steer checkpoint runs after a tool result,
+// inside the turn's tool-call batch. Messages it returns are posted only once
+// the batch ends, so content that must be current when the next request is
+// built (such as the time) belongs to the between-turn checkpoint instead.
+func InToolBatch(ctx context.Context) bool {
+	in, _ := ctx.Value(toolBatchKey{}).(bool)
+	return in
+}
+
 // MessageSteer is the optional multimodal extension implemented by sessions.
 // Keeping Steer text-only preserves compatibility with existing embedders.
 type MessageSteer interface {
@@ -1424,11 +1435,12 @@ func (l *Loop) Run(ctx context.Context) (*Result, error) {
 			if l.Steer != nil {
 				var msgs []UserMessage
 				var err error
+				batchCtx := context.WithValue(ctx, toolBatchKey{}, true)
 				if steer, ok := l.Steer.(MessageSteer); ok {
-					msgs, err = steer.CheckpointMessages(ctx)
+					msgs, err = steer.CheckpointMessages(batchCtx)
 				} else {
 					var texts []string
-					texts, err = l.Steer.Checkpoint(ctx)
+					texts, err = l.Steer.Checkpoint(batchCtx)
 					for _, text := range texts {
 						msgs = append(msgs, UserMessage{Text: text})
 					}

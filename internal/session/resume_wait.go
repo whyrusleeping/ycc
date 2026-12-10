@@ -229,7 +229,8 @@ func (s *Session) restoreWait(rw *resumableWait, history []gollama.Message) bool
 // session is cancelled or its log fails.
 func (s *Session) awaitRestoredWait(rw *resumableWait) bool {
 	s.setStatus(event.StatusRunning)
-	ws := &tools.Workspace{Root: s.deps.Workspace, Jobs: s.deps.Jobs, Emitter: s.deps.Emitter, InputWake: s.inputWake}
+	ws := &tools.Workspace{Root: s.deps.Workspace, Jobs: s.deps.Jobs, Emitter: s.deps.Emitter, InputWake: s.inputWake,
+		ShellWaitCap: s.deps.ShellWaitCap}
 	start := time.Now()
 	res, err := tools.ResumeWait(s.ctx, ws, rw.spec, start)
 	if err != nil || s.logFailure() != nil {

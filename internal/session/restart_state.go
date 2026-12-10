@@ -199,7 +199,7 @@ func endedOnHold(events []event.Event) bool {
 			if ev.Actor == "coordinator" {
 				return false
 			}
-		case event.UserInputDelivered, event.JobNotified, event.RestartContext, event.CoordinationNotice,
+		case event.UserInputDelivered, event.JobNotified, event.RestartContext, event.CoordinationNotice, event.TimeNote,
 			event.PlanOnlyDelivered, event.QuestionAnswered, event.Resumed, event.SessionIdle, event.SessionStarted:
 			return false
 		}

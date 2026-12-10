@@ -1117,10 +1117,10 @@ func resolveSubagentJobs(d *Deps, owner string, res *engine.Result) subagentJobL
 	if len(reports) > 0 {
 		b.WriteString("\n\nBACKGROUND JOBS RESOLVED BEFORE SUBAGENT EXIT:")
 		for _, report := range reports {
-			d.Emitter.EmitAs(owner, event.JobClaimed, map[string]any{
+			d.Emitter.EmitAs(owner, event.JobClaimed, tools.WithElapsed(map[string]any{
 				"id": report.ID, "kind": report.Kind, "label": report.Label,
 				"status": string(report.Status), "result": report.Result, "reason": "subagent_exit",
-			})
+			}, report))
 			b.WriteString("\n\n")
 			b.WriteString(tools.FormatJobReport(report))
 		}
@@ -1163,10 +1163,10 @@ func trackAgentJob(loop *engine.Loop, job *jobs.Job) {
 // tools.emitJobFinished for the bash-job path.
 func emitAgentJobFinished(em *event.Emitter, job *jobs.Job) {
 	rep := job.Report()
-	em.Emit(event.JobFinished, map[string]any{
+	em.Emit(event.JobFinished, tools.WithElapsed(map[string]any{
 		"id": rep.ID, "kind": rep.Kind, "label": rep.Label,
 		"status": string(rep.Status), "tail": rep.Result,
-	})
+	}, rep))
 }
 
 func sendToImplementer(d *Deps) *gollama.Tool {

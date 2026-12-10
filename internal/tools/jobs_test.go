@@ -72,7 +72,7 @@ func TestWaitDefaultsToAny(t *testing.T) {
 	}
 
 	res = dispatch(t, reg, "wait", `{"job_ids":["job_1","job_2"],"for":"all","timeout_s":1}`)
-	if !strings.Contains(res.Content, "still running after 1s: job_2") {
+	if !strings.Contains(res.Content, "still running after waiting 1s: job_2 (running ") {
 		t.Fatalf("for=all wait = %q, want timeout with job_2 running", res.Content)
 	}
 }
@@ -94,7 +94,8 @@ func TestShellWaitCapBoundsShellOnlyWait(t *testing.T) {
 	if time.Since(start) > 10*time.Second {
 		t.Fatalf("shell-only wait ignored the cap (%s)", time.Since(start))
 	}
-	if !strings.Contains(res.Content, "still running after 300ms: job_1") || !strings.Contains(res.Content, "end your turn") {
+	if !strings.Contains(res.Content, "still running after waiting 3") ||
+		!strings.Contains(res.Content, "(work-loop waits on only shell jobs are capped at 300ms): job_1 (running ") || !strings.Contains(res.Content, "end your turn") {
 		t.Fatalf("capped wait = %q, want the end-your-turn reminder", res.Content)
 	}
 
@@ -380,7 +381,10 @@ func TestJobOutputReportsEvictionGapAndCanRevisitTail(t *testing.T) {
 	}
 	tail := dispatch(t, reg, "job_output", `{"job_id":"job_1","tail_lines":1}`)
 	again := dispatch(t, reg, "job_output", `{"job_id":"job_1","tail_lines":1}`)
-	if tail.IsError || again.IsError || tail.Content != again.Content || !strings.Contains(tail.Content, "retained") {
+	// The header states the running job's elapsed time; the output is repeatable.
+	body := func(s string) string { _, rest, _ := strings.Cut(s, "\n"); return rest }
+	if tail.IsError || again.IsError || body(tail.Content) != body(again.Content) || !strings.Contains(tail.Content, "retained") ||
+		!strings.HasPrefix(tail.Content, "job job_1 [running ") {
 		t.Fatalf("repeat tails differ: %q / %q", tail.Content, again.Content)
 	}
 }
@@ -446,7 +450,7 @@ func TestBackgroundBashTimeoutIsJobRuntimeLimit(t *testing.T) {
 	}
 
 	res = dispatch(t, reg, "wait", `{"job_ids":["job_1"],"timeout_s":3}`)
-	if res.IsError || !strings.Contains(res.Content, "[job job_1 failed]") ||
+	if res.IsError || !strings.Contains(res.Content, "[job job_1 failed, 1") ||
 		!strings.Contains(res.Content, "command timed out after 1s") ||
 		!strings.Contains(res.Content, "started") {
 		t.Fatalf("timed background wait result = %q (err=%v)", res.Content, res.IsError)
@@ -536,7 +540,7 @@ func TestResumeWaitExpiredDeadlineCollectsNow(t *testing.T) {
 	if err != nil || time.Since(start) > 5*time.Second {
 		t.Fatalf("expired restored wait: err=%v after %s", err, time.Since(start))
 	}
-	if !strings.Contains(res.Content, "quick") || !strings.Contains(res.Content, "still running after 1m0s: "+slow.ID()) {
+	if !strings.Contains(res.Content, "quick") || !strings.Contains(res.Content, "still running after waiting 1m1s: "+slow.ID()) {
 		t.Fatalf("expired restored wait = %q", res.Content)
 	}
 	if ev := rec.find(event.JobClaimed); ev != nil {

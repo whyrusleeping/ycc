@@ -52,6 +52,10 @@ type Report struct {
 	// OutputFile is the file a background shell's output is written to, which
 	// a rendered report checks still exists (see tools.FormatJobReport).
 	OutputFile string
+	// Elapsed is a terminal job's known runtime, which a rendered report shows
+	// (see tools.FormatJobReport); 0 means unknown: still running, lost, or
+	// restored from a log that did not record it.
+	Elapsed time.Duration
 }
 
 // Usage is the bounded, non-reasoning token summary retained for an agent job.
@@ -103,6 +107,8 @@ type Restored struct {
 	Result                 string
 	Mutates, Notified      bool
 	Started, Finished      time.Time
+	// Elapsed is the runtime a terminal event recorded (elapsed_ms), or 0.
+	Elapsed time.Duration
 	// Supervised marks a job started through an out-of-process supervisor
 	// (job_started "supervised").
 	Supervised bool
@@ -193,6 +199,7 @@ type Job struct {
 	dropped         int64        // absolute offset of the retained output's first byte
 	started         time.Time
 	finished        time.Time
+	elapsed         time.Duration // known runtime of a terminal job; 0 when unknown
 	activity        Activity
 }
 
@@ -372,6 +379,17 @@ func TailText(buf []byte, n int) string {
 // (e.g. it was killed first) — this is what makes job_finished fire once.
 func (j *Job) Finish(status Status, result string) bool {
 	return j.finalize(status, result)
+}
+
+// SetElapsed records a runtime known from outside this process (a supervised
+// job's exit record), which a later Finish keeps; non-positive values are
+// ignored. It does nothing once the job is terminal.
+func (j *Job) SetElapsed(d time.Duration) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if d > 0 && j.status == Running {
+		j.elapsed = d
+	}
 }
 
 // ExecutionComplete marks a tracked process/agent as actually stopped. A kill
@@ -674,6 +692,12 @@ func (j *Job) finalize(status Status, result string) bool {
 		j.status = status
 		j.result = result
 		j.finished = time.Now()
+		// The runtime is known only for a job this process started and saw
+		// end; a restored one's comes from its exit record (SetElapsed), and
+		// a lost job's end is unknown.
+		if j.elapsed == 0 && !j.restored && status != Lost && j.finished.After(j.started) {
+			j.elapsed = j.finished.Sub(j.started)
+		}
 		j.activity.CurrentTool = ""
 		// A tracked runner can still be executing here (a kill finalizes the
 		// report long before the process exits), so its completion
@@ -740,7 +764,8 @@ func (j *Job) Report() Report {
 }
 
 func (j *Job) reportLocked() Report {
-	return Report{ID: j.id, Kind: j.kind, Label: j.label, Status: j.status, Result: j.result, OutputFile: j.outputFile}
+	return Report{ID: j.id, Kind: j.kind, Label: j.label, Status: j.status, Result: j.result, OutputFile: j.outputFile,
+		Elapsed: j.elapsed}
 }
 
 // Registry is the session-scoped set of jobs. All jobs derive their context from
@@ -812,7 +837,7 @@ func NewRestored(entries []Restored) *Registry {
 			purpose: e.Purpose, delivery: e.Delivery, mutates: e.Mutates,
 			ctx: ctx, cancel: cancel, done: make(chan struct{}),
 			status: e.Status, result: e.Result, notified: e.Notified, outputFile: e.OutputFile,
-			started: started, finished: finished, restored: true, recorded: e.Recorded}
+			started: started, finished: finished, elapsed: e.Elapsed, restored: true, recorded: e.Recorded}
 		if e.Kind == "agent" {
 			j.activity.Last = finished
 		}
@@ -826,7 +851,7 @@ func NewRestored(entries []Restored) *Registry {
 		}
 		switch {
 		case e.Live:
-			j.status, j.result, j.notified, j.finished = Running, "", false, time.Time{}
+			j.status, j.result, j.notified, j.finished, j.elapsed = Running, "", false, time.Time{}, 0
 		case j.status == "" || j.status == Running:
 			j.status = Lost
 			j.notified = true // ReplayHistory injects the lost-on-restart note.
