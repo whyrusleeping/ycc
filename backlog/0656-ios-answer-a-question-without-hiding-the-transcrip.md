@@ -1,18 +1,19 @@
 ---
 id: "0656"
 title: 'iOS: answer a question without hiding the transcript (non-modal, collapsible answer panel)'
-status: todo
+status: blocked
 priority: 2
 created: "2026-12-07"
-updated: "2026-12-07"
+updated: "2026-12-10"
 depends_on: []
 spec_refs: []
 ---
 
 ## Description
-Status: todo; accepted by the user on 2026-12-07 in the chat session that filed 0655 (questions
-show the pictures and files they reference). Nothing is built. The mechanism is not settled: the
-user asked to see simulator screenshots before it is.
+Status: blocked on the user's pick between the two candidates; accepted by the user on 2026-12-07 in the chat session that filed 0655 (questions
+show the pictures and files they reference): s_cozy-banyan-3bf5 event 104, 16:17 UTC, "Do 1 + 2 now,
+and file 3 as a task with screenshots first". Both candidates are prototyped (work log,
+2026-12-10). Blocked until the user picks one from the simulator boards in `.ycc/tmp/q0656/`.
 
 ## Problem
 
@@ -53,3 +54,25 @@ left the sheet modal, so context in earlier messages is still hidden. This task 
   with pictures and file links.
 
 ## Work log
+- 2026-12-09 groom: cited the acceptance event (s_cozy-banyan-3bf5 event 104). Not started; no iOS change found.
+- 2026-12-10 work loop: built both candidates as one prototype and shot them on sims `ycc-0659`
+  (iPhone 18 Pro) and `ycc-0659-duo` (inner display). Boards: `.ycc/tmp/q0656/board-phone.png` and
+  `board-duo.png`. Code: `.ycc/tmp/q0656/prototype.patch` (new `App/QuestionPanel.swift` plus
+  SessionView changes, switched by the `questionAnswerUI` default). It applies cleanly to 21ff5fe0.
+  The tree was reverted. The harness is in `.ycc/tmp/README.md` ("Answer panel candidates").
+  - A, the sheet with `.height(140)`/medium/large detents, `presentationBackgroundInteraction(upThrough:
+    .medium)` and `interactiveDismissDisabled`. The transcript scrolls behind it. Typing jumps it to
+    full height. Tapping a picture in the transcript swaps the question sheet out for the image
+    sheet and back, and the typed answer was lost. On the Duo it floats over both panes with the
+    answer field below the fold.
+  - B, `QuestionPanel` docked in `bottomChrome` in the composer's place, as on the web. The
+    transcript scrolls, pictures open over it, typing rides the keyboard (`answerTyping` joins
+    `keyboardRaised`), and the chevron or Esc folds it to a bar ("A question is waiting · answer
+    drafted", Show) with the composer back. Drafts live in SessionView (`questionDrafts`), so they
+    survive folding and rollback. Batches step one question at a time. Option keys 1…9, Tab and ⌘↩
+    are ported but not run on a keyboard yet.
+  - Asked the user to pick (unattended, so no answer): blocked. Recommendation: B.
+  - Next, after B is picked: apply the patch and drop candidate A (the AppStorage switch, detents,
+    the sheet and its presentation machinery). Then check hardware keys, an answer from another
+    client, and a failed answer's rollback. Tune the Duo panel height (about half of the pane now)
+    and the faint disabled "N left" batch button. Review, then commit.
