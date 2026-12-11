@@ -7,7 +7,6 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/whyrusleeping/ycc/internal/event"
@@ -137,32 +136,24 @@ func sessionTurnEnd(evs []event.Event) turnEnd {
 			if coordinator {
 				report, _ := ev.Data["report"].(string)
 				awaits, _ := ev.Data["awaiting_jobs"].(bool)
-				end = turnEnd{at: ev.TS, seq: ev.Seq, preview: replyPreview(report), awaitsJobs: awaits}
+				end = turnEnd{at: ev.TS, seq: ev.Seq, preview: report, awaitsJobs: awaits}
 			}
 		case event.SessionError:
 			if coordinator {
 				msg, _ := ev.Data["msg"].(string)
-				end = turnEnd{at: ev.TS, seq: ev.Seq, preview: replyPreview("Error: " + msg)}
+				end = turnEnd{at: ev.TS, seq: ev.Seq, preview: "Error: " + msg}
 			}
 		}
+	}
+	if end.preview != "" {
+		end.preview = replyPreview(end.preview)
 	}
 	return end
 }
 
 // replyPreview flattens a markdown reply to one plain line.
 func replyPreview(text string) string {
-	lines := strings.Split(text, "\n")
-	for i, line := range lines {
-		line = strings.TrimSpace(line)
-		line = strings.TrimLeft(line, "#>")
-		line = strings.TrimSpace(line)
-		for _, bullet := range []string{"- ", "* ", "+ "} {
-			line = strings.TrimPrefix(line, bullet)
-		}
-		lines[i] = line
-	}
-	flat := strings.Join(lines, " ")
-	flat = strings.NewReplacer("**", "", "__", "", "`", "").Replace(flat)
+	flat, _ := markdownSummary(text)
 	return truncateTitle(flat)
 }
 

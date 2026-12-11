@@ -362,13 +362,13 @@ func deriveTitle(evs []event.Event) string {
 			}
 			title, _ := ev.Data["title"].(string)
 			if title = strings.TrimSpace(title); title != "" {
-				return truncateTitle(task + " — " + title)
+				return summaryTitle(task + " — " + title)
 			}
 			return truncateTitle(task)
 		}
 	}
 
-	return truncateTitle(opening)
+	return summaryTitle(opening)
 }
 
 func isDefaultPrompt(prompt string) bool {
