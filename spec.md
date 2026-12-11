@@ -2081,11 +2081,15 @@ A reconnect discards all stale transient presentation before replay.
 Clients can list, inspect, capture, update, and delete backlog tasks through the daemon. Readiness and
 status use the same store semantics as coordinator tools. Owner tasks (§6.2) are marked as the
 user's. A "Your tasks" view (`ListOwnerTasks`) lists open owner tasks across registered projects,
-each with the open tasks it unblocks directly or transitively, most first; its count is the
-clients' "waiting on you" indicator (the web sidebar and the iOS home). Each entry can be
-completed with an outcome note (`CompleteOwnerTask`). Mutation remains explicit and validated;
-clients do not maintain a second backlog representation. Deleting a task removes its file and drops
-its id from the dependencies of tasks that are not done; done tasks keep their recorded history.
+each with a short plain-text description excerpt and the open tasks it unblocks directly or
+transitively, most first; its count is the clients' "waiting on you" indicator (the web sidebar and
+the iOS home). From either the list or the task's detail, the user can resolve an owner task two
+ways: reply inline below the task body to complete it with an outcome note (`CompleteOwnerTask`),
+or start an interactive `chat` session seeded with the task and its waiting dependents (carrying
+any typed draft into the opening message, or briefing the user on turn 1 when blank). Mutation
+remains explicit and validated; clients do not maintain a second backlog representation. Deleting
+a task removes its file and drops its id from the dependencies of tasks that are not done; done
+tasks keep their recorded history.
 
 A project's home shows a dismissible "Since you last looked" card (`GetProjectDigest`) when
 anything changed after the user's last look: tasks completed, blocked or sent to review, owner

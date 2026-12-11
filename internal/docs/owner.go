@@ -3,6 +3,7 @@ package docs
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -15,7 +16,7 @@ const AssigneeOwner = "owner"
 
 // ErrOwnerCompletionNeedsNote refuses a plain status change to done on an open
 // owner task: the user completes it with an outcome note (CompleteOwner).
-var ErrOwnerCompletionNeedsNote = errors.New("an owner task is completed with an outcome note (Done…), not a plain status change")
+var ErrOwnerCompletionNeedsNote = errors.New("an owner task is completed with an outcome note, not a plain status change")
 
 // ErrOwnerTaskFinalization refuses an agent's task finalization (commit) of an
 // owner task: the user completes it, and its recorded outcome note must stay.
@@ -37,6 +38,72 @@ func ParseAssignee(s string) (string, error) {
 // SectionContent returns the trimmed content of body's "## <name>" sections
 // (case-insensitive), joined by blank lines; empty when absent.
 func SectionContent(body, name string) string { return collectSectionContent(body, name) }
+
+const ownerSummaryMaxRunes = 240
+
+var (
+	mdLinkRe    = regexp.MustCompile(`!?\[([^\]]+)\]\([^)]+\)`)
+	mdOrdListRe = regexp.MustCompile(`^\d+\.\s+`)
+)
+
+// OwnerSummary extracts a short plain-text excerpt of an owner task's body for
+// "Your tasks" cards. It prefers the Description section when present and skips
+// Work log / Outcome sections otherwise.
+func OwnerSummary(body string) string {
+	src := SectionContent(body, "Description")
+	if src == "" {
+		var kept []string
+		skip := false
+		for _, line := range strings.Split(body, "\n") {
+			trimmed := strings.TrimSpace(line)
+			if strings.HasPrefix(trimmed, "## ") {
+				heading := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(trimmed, "## ")))
+				skip = heading == "work log" || heading == "outcome"
+				continue
+			}
+			if !skip {
+				kept = append(kept, line)
+			}
+		}
+		src = strings.Join(kept, "\n")
+	}
+	var parts []string
+	for _, line := range strings.Split(src, "\n") {
+		s := strings.TrimSpace(line)
+		if s == "" || strings.HasPrefix(s, "#") || strings.HasPrefix(s, "```") || s == "---" || s == "***" {
+			continue
+		}
+		for strings.HasPrefix(s, ">") {
+			s = strings.TrimSpace(strings.TrimPrefix(s, ">"))
+		}
+		for _, prefix := range []string{"- ", "* ", "+ "} {
+			if strings.HasPrefix(s, prefix) {
+				s = strings.TrimSpace(strings.TrimPrefix(s, prefix))
+				break
+			}
+		}
+		s = mdOrdListRe.ReplaceAllString(s, "")
+		s = mdLinkRe.ReplaceAllString(s, "$1")
+		s = strings.NewReplacer("`", "", "**", "", "__", "").Replace(s)
+		s = strings.Join(strings.Fields(s), " ")
+		if s != "" {
+			parts = append(parts, s)
+		}
+	}
+	text := strings.Join(parts, " ")
+	runes := []rune(text)
+	if len(runes) <= ownerSummaryMaxRunes {
+		return text
+	}
+	cut := ownerSummaryMaxRunes - 1
+	for i := cut; i > ownerSummaryMaxRunes-40 && i > 0; i-- {
+		if runes[i] == ' ' {
+			cut = i
+			break
+		}
+	}
+	return strings.TrimRight(string(runes[:cut]), " ,;:-") + "…"
+}
 
 // CompleteOwner marks an owner task done, recording the user's note as its
 // Outcome section so dependents' agents can read what was done.

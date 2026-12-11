@@ -1293,6 +1293,9 @@ message OwnerTask {
   // in id order. The list is ordered by their count, most first.
   repeated OwnerTaskDependent unblocks = 6;
   string updated = 7;
+  // Short plain-text excerpt of the task description, so "Your tasks" shows
+  // what is being asked without fetching the full body per card.
+  string summary = 8;
 }
 message OwnerTaskDependent {
   string id = 1;

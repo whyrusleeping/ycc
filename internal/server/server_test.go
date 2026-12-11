@@ -574,19 +574,19 @@ func TestOwnerTasksAcrossProjects(t *testing.T) {
 	}
 	srv := New(mgr)
 	ctx := context.Background()
-	create := func(project, title, assignee string, deps ...string) string {
+	create := func(project, title, assignee, body string, deps ...string) string {
 		t.Helper()
-		resp, err := srv.CreateTask(ctx, connect.NewRequest(&v1.CreateTaskRequest{Project: project, Title: title, Assignee: assignee, DependsOn: deps}))
+		resp, err := srv.CreateTask(ctx, connect.NewRequest(&v1.CreateTaskRequest{Project: project, Title: title, Assignee: assignee, Body: body, DependsOn: deps}))
 		if err != nil {
 			t.Fatalf("CreateTask %q: %v", title, err)
 		}
 		return resp.Msg.Task.Id
 	}
-	verdict := create(alphaName, "Give a verdict", "owner")
-	create(alphaName, "Act on the verdict", "", verdict)
-	account := create("beta", "Create the account", "owner")
-	pilot := create("beta", "Pilot", "", account)
-	create("beta", "Design", "", pilot)
+	verdict := create(alphaName, "Give a verdict", "owner", "Decide between option A and B.")
+	create(alphaName, "Act on the verdict", "", "", verdict)
+	account := create("beta", "Create the account", "owner", "Sign up and run `ycc token set SVC_KEY`.")
+	pilot := create("beta", "Pilot", "", "", account)
+	create("beta", "Design", "", "", pilot)
 	if _, err := srv.CreateTask(ctx, connect.NewRequest(&v1.CreateTaskRequest{Project: "beta", Title: "x", Assignee: "someone"})); connect.CodeOf(err) != connect.CodeInvalidArgument {
 		t.Fatalf("unknown assignee: %v, want InvalidArgument", err)
 	}
@@ -599,6 +599,9 @@ func TestOwnerTasksAcrossProjects(t *testing.T) {
 	if len(got) != 2 || got[0].Project != "beta" || got[0].Id != account || len(got[0].Unblocks) != 2 ||
 		got[1].Project != alphaName || got[1].Id != verdict || len(got[1].Unblocks) != 1 {
 		t.Fatalf("owner tasks = %v, want beta's account (2 unblocked) then %s's verdict (1)", got, alphaName)
+	}
+	if got[0].Summary != "Sign up and run ycc token set SVC_KEY." || got[1].Summary != "Decide between option A and B." {
+		t.Fatalf("owner task summaries = %q, %q", got[0].Summary, got[1].Summary)
 	}
 
 	doneStatus := "done"

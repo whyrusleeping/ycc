@@ -64,7 +64,6 @@ export const VIEW_NAMES = [
   "help",
   "quick_capture",
   "new_task",
-  "complete_owner_task",
   "add_project",
   "rename_project",
   "anthropic_login",

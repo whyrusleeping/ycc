@@ -31,17 +31,24 @@ struct TaskDetailView: View {
     /// Work started from the settings sheet whose role choice failed to apply.
     @State private var roleWarning: StartedWork?
     @State private var confirmDelete = false
-    /// The owner-task completion sheet (outcome note) is up.
-    @State private var completingOwner = false
+    /// Inline owner-task response composer state (rendered below the task body).
+    @State private var ownerNote = ""
+    @State private var isCompletingOwner = false
+    @State private var ownerError: String?
+    @State private var focusResponseTick = 0
+    @State private var didApplyInitialFocus = false
+    @FocusState private var ownerNoteFocused: Bool
 
     private let taskID: String
     private let taskTitle: String
     private let project: String
+    private let focusReply: Bool
 
     /// `cache` lets the screen render at once from the cached detail or the
     /// backlog row the user tapped, while `GetTask` loads in the background.
     init(
         client: YccClient, project: String, taskID: String, taskTitle: String,
+        focusReply: Bool = false,
         cache: AppDataCache? = nil
     ) {
         _model = State(initialValue: TaskDetailModel(
@@ -49,6 +56,7 @@ struct TaskDetailView: View {
         self.taskID = taskID
         self.taskTitle = taskTitle
         self.project = project
+        self.focusReply = focusReply
     }
 
     /// The display title for a session opened from this task, mirroring how the
@@ -125,23 +133,6 @@ struct TaskDetailView: View {
         } message: { started in
             Text("The session started, but its implementer choice was not applied: \(started.roleError ?? ""). Change it in the session’s settings.")
         }
-        .sheet(isPresented: $completingOwner) {
-            if let client = app.client {
-                CompleteOwnerTaskSheet(project: project, taskID: taskID, title: model.task?.title ?? taskTitle) { note in
-                    switch await OwnerTasksModel.complete(source: client, project: project, id: taskID, note: note) {
-                    case .done:
-                        await model.load()
-                        return nil
-                    case .unauthorized:
-                        app.handleUnauthorized()
-                        return YccError.unauthorized.displayMessage
-                    case .failed(let message):
-                        return message
-                    }
-                }
-                .trackedFlow("complete_owner_task")
-            }
-        }
         .sheet(isPresented: $showStartOptions, onDismiss: finishStartOptions) {
             if let client = app.client, let task = model.task {
                 StartWorkOptionsView(
@@ -177,69 +168,147 @@ struct TaskDetailView: View {
         }
     }
 
+    private var hasOwnerDraft: Bool {
+        !ownerNote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     @ViewBuilder
     private func detail(_ task: Ycc_V1_TaskDetail) -> some View {
-        List {
-            Section {
-                Text(task.title.isEmpty ? "(untitled)" : task.title)
-                    .font(.title3.weight(.semibold))
-                metadata(task)
-            }
-            switch model.status {
-            case _ where BacklogModel.isOpenOwnerTask(assignee: task.assignee, status: task.status):
-                // Only the user can do an owner task: no agent work to start.
+        let isOpenOwner = BacklogModel.isOpenOwnerTask(assignee: task.assignee, status: task.status)
+        ScrollViewReader { proxy in
+            List {
                 Section {
-                    Text("Only you can do this. Mark it done with a short note; the tasks waiting on it become ready.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                    Button {
-                        Analytics.action("task.owner_done")
-                        completingOwner = true
-                    } label: {
-                        Text("Done…").frame(maxWidth: .infinity)
+                    Text(task.title.isEmpty ? "(untitled)" : task.title)
+                        .font(.title3.weight(.semibold))
+                    metadata(task)
+                }
+                switch model.status {
+                case _ where isOpenOwner:
+                    if !model.activeSessions.isEmpty {
+                        Section { activeSessionButtons }
                     }
-                    .buttonStyle(.borderedProminent)
+                case .inProgress where !model.activeSessions.isEmpty:
+                    Section { activeSessionButtons }
+                case .inReview:
+                    // In review means the agent handed the task back to a person;
+                    // say so, rather than offering "start" as the obvious next step.
+                    Section {
+                        Text("Waiting for your review. Check the notes below, the session that worked on it, and any uncommitted changes. Then set the status to Done, or continue work to finish what’s left.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                        reviewSessionButtons
+                        startWorkButton(task, title: "Continue work on this task")
+                    }
+                case .done, .proposed:
+                    // Finished, or not yet accepted: nothing to start (as on web).
+                    EmptyView()
+                default:
+                    Section { startWorkButton(task, title: "Start work on this task") }
                 }
-            case .inProgress where !model.activeSessions.isEmpty:
-                Section { activeSessionButtons }
-            case .inReview:
-                // In review means the agent handed the task back to a person;
-                // say so, rather than offering "start" as the obvious next step.
-                Section {
-                    Text("Waiting for your review. Check the notes below, the session that worked on it, and any uncommitted changes. Then set the status to Done, or continue work to finish what’s left.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                    reviewSessionButtons
-                    startWorkButton(task, title: "Continue work on this task")
+                if let errorMessage = model.errorMessage {
+                    Section {
+                        Label(errorMessage, systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(Theme.danger)
+                            .font(.callout)
+                    }
                 }
-            case .done, .proposed:
-                // Finished, or not yet accepted: nothing to start (as on web).
-                EmptyView()
-            default:
-                Section { startWorkButton(task, title: "Start work on this task") }
+                if model.isPlaceholder {
+                    // Header fields came from the backlog row; the body is loading.
+                    Section("Details") {
+                        HStack { Spacer(); ProgressView(); Spacer() }
+                    }
+                } else if !task.body.isEmpty {
+                    Section("Details") {
+                        // Task bodies live in backlog/, so relative links (sibling
+                        // tasks) resolve there; code-span paths from the root.
+                        MarkdownText(text: task.body, reflowsSoftBreaks: true)
+                            .fileLinks(FileLinkContext(project: project, baseDirectory: "backlog"))
+                    }
+                }
+                if isOpenOwner {
+                    ownerResponseSection(task)
+                }
             }
-            if let errorMessage = model.errorMessage {
-                Section {
-                    Label(errorMessage, systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(Theme.danger)
-                        .font(.callout)
+            .scrollDismissesKeyboard(.interactively)
+            .refreshable { Analytics.action("refresh", via: .pull); await model.load() }
+            .onChange(of: focusResponseTick) { _, tick in
+                guard tick > 0 else { return }
+                withAnimation {
+                    proxy.scrollTo("owner-response", anchor: .bottom)
+                }
+                ownerNoteFocused = true
+            }
+            .onChange(of: model.isPlaceholder) { _, isPlaceholder in
+                if focusReply, !didApplyInitialFocus, !isPlaceholder, isOpenOwner {
+                    didApplyInitialFocus = true
+                    focusResponseTick += 1
                 }
             }
-            if model.isPlaceholder {
-                // Header fields came from the backlog row; the body is loading.
-                Section("Details") {
-                    HStack { Spacer(); ProgressView(); Spacer() }
-                }
-            } else if !task.body.isEmpty {
-                Section("Details") {
-                    // Task bodies live in backlog/, so relative links (sibling
-                    // tasks) resolve there; code-span paths from the root.
-                    MarkdownText(text: task.body, reflowsSoftBreaks: true)
-                        .fileLinks(FileLinkContext(project: project, baseDirectory: "backlog"))
+            .onAppear {
+                if focusReply, !didApplyInitialFocus, !model.isPlaceholder, isOpenOwner {
+                    didApplyInitialFocus = true
+                    focusResponseTick += 1
                 }
             }
         }
-        .refreshable { Analytics.action("refresh", via: .pull); await model.load() }
+    }
+
+    @ViewBuilder
+    private func ownerResponseSection(_ task: Ycc_V1_TaskDetail) -> some View {
+        Section {
+            TextField("Write your answer or what you did…", text: $ownerNote, axis: .vertical)
+                .lineLimit(3...10)
+                .focused($ownerNoteFocused)
+                .disabled(isCompletingOwner || isStarting)
+                .onChange(of: ownerNote) { _, _ in
+                    if ownerError != nil { ownerError = nil }
+                }
+            if let ownerError {
+                Label(ownerError, systemImage: "exclamationmark.triangle.fill")
+                    .font(.callout)
+                    .foregroundStyle(Theme.danger)
+            }
+            HStack(spacing: 10) {
+                Button {
+                    Analytics.action("task.owner_done")
+                    completeOwnerTask()
+                } label: {
+                    if isCompletingOwner {
+                        ProgressView().controlSize(.small).frame(maxWidth: .infinity)
+                    } else {
+                        Text("Mark done")
+                            .font(.subheadline.weight(.medium))
+                            .frame(maxWidth: .infinity)
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.roundedRectangle(radius: 10))
+                .disabled(isCompletingOwner || isStarting || !hasOwnerDraft)
+
+                Button {
+                    startOwnerChat(task)
+                } label: {
+                    if isStarting {
+                        ProgressView().controlSize(.small).frame(maxWidth: .infinity)
+                    } else {
+                        Label(
+                            hasOwnerDraft ? "Discuss in chat" : "Chat",
+                            systemImage: "bubble.left.and.bubble.right"
+                        )
+                        .font(.subheadline.weight(.medium))
+                        .frame(maxWidth: .infinity)
+                    }
+                }
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.roundedRectangle(radius: 10))
+                .disabled(isCompletingOwner || isStarting)
+            }
+            .id("owner-response")
+        } header: {
+            Text("Your response")
+        } footer: {
+            Text("Mark done records your note as the task’s Outcome and unblocks waiting tasks. Name credentials by KEY_ENV (`ycc token set KEY_ENV`), never values.")
+        }
     }
 
     @ViewBuilder
@@ -380,8 +449,8 @@ struct TaskDetailView: View {
                 Analytics.action("task.status", via: .menu, attrs: ["to": status.rawValue])
                 if status == .done, let task = model.task,
                    BacklogModel.isOpenOwnerTask(assignee: task.assignee, status: task.status) {
-                    // The user completes an owner task with a note.
-                    completingOwner = true
+                    // The user completes an owner task inline below its body.
+                    focusResponseTick += 1
                 } else {
                     Task { await model.setStatus(status) }
                 }
@@ -527,6 +596,55 @@ struct TaskDetailView: View {
                 startError = message
             } catch {
                 startError = error.localizedDescription
+            }
+        }
+    }
+
+    private func completeOwnerTask() {
+        guard !isCompletingOwner, let client = app.client else { return }
+        isCompletingOwner = true
+        ownerError = nil
+        let note = ownerNote
+        Task {
+            defer { isCompletingOwner = false }
+            switch await OwnerTasksModel.complete(source: client, project: project, id: taskID, note: note) {
+            case .done:
+                ownerNote = ""
+                ownerNoteFocused = false
+                await model.load()
+            case .unauthorized:
+                app.handleUnauthorized()
+                ownerError = YccError.unauthorized.displayMessage
+            case .failed(let message):
+                ownerError = message
+            }
+        }
+    }
+
+    private func startOwnerChat(_ task: Ycc_V1_TaskDetail) {
+        guard !isStarting, let client = app.client else { return }
+        let prompt = OwnerTasksModel.chatPrompt(taskID: task.id, title: task.title, draft: ownerNote)
+        isStarting = true
+        ownerError = nil
+        Analytics.action("task.owner_chat")
+        Task {
+            defer { isStarting = false }
+            do {
+                let sessionID = try await client.startSession(
+                    project: project, mode: "chat", prompt: prompt)
+                ownerNote = ""
+                ownerNoteFocused = false
+                openStartedSession(sessionID)
+            } catch YccError.unauthorized {
+                app.handleUnauthorized()
+            } catch let YccError.rpc(message) {
+                ownerError = message
+            } catch let YccError.notFound(message) {
+                ownerError = message
+            } catch let YccError.failedPrecondition(message) {
+                ownerError = message
+            } catch {
+                ownerError = error.localizedDescription
             }
         }
     }

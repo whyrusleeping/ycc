@@ -2058,8 +2058,12 @@ func (s *Server) ListOwnerTasks(_ context.Context, _ *connect.Request[v1.ListOwn
 		}
 		for _, item := range docs.OwnerQueue(tasks) {
 			t := item.Task
+			summary := ""
+			if full, err := store.Get(t.ID); err == nil {
+				summary = docs.OwnerSummary(full.Body)
+			}
 			out := &v1.OwnerTask{Project: p.Name, Id: t.ID, Title: t.Title, Status: string(t.Status),
-				Priority: int32(t.Priority), Updated: t.Updated}
+				Priority: int32(t.Priority), Updated: t.Updated, Summary: summary}
 			for _, d := range item.Unblocks {
 				out.Unblocks = append(out.Unblocks, &v1.OwnerTaskDependent{Id: d.ID, Title: d.Title, Status: string(d.Status)})
 			}

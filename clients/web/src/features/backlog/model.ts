@@ -131,7 +131,7 @@ export function readiness(t: ReadinessFields, now: number = Date.now()): Readine
   const s = t.status.toLowerCase();
   if (s === "done") return { kind: "none", label: "", title: "" };
   if (t.assignee === "owner") {
-    return { kind: "gated", label: "your task", title: "Owner task: yours to do; mark it done with a note under Your tasks" };
+    return { kind: "gated", label: "your task", title: "Owner task: yours to resolve; reply with an outcome or work through it in chat" };
   }
   if (eligible(t)) {
     if (t.heldBy) {

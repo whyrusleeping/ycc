@@ -6,7 +6,7 @@
 // shows why; a successful one replaces local state with the daemon's response.
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 import type { BacklogTaskSummary, TaskDetail } from "../../gen/ycc/v1/ycc_pb";
 import { client, errorMessage, isUnauthorized } from "../../api/client";
 import { authStore } from "../../api/auth";
@@ -47,7 +47,7 @@ import {
   type TaskDraft,
 } from "./draft";
 import { OwnerTag, PriorityBadge, StatusPill, TaskLink } from "./parts";
-import { CompleteOwnerTaskDialog } from "./YourTasks";
+import { ownerChatPrompt, OwnerTaskResponse } from "./YourTasks";
 import { HeldBadge } from "../coordination/parts";
 
 function handleAuth(err: unknown): boolean {
@@ -92,12 +92,13 @@ export function TaskDetailView({
   const backlog = useBacklog(project);
   const projects = useProjects();
   const qc = useQueryClient();
+  const location = useLocation();
   const navigate = useNavigate();
   const [open, setOpen] = useState<OpenDraft | null>(() => draftStore.get(project, id) ?? null);
   const [statusBusy, setStatusBusy] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [completingOwner, setCompletingOwner] = useState(false);
+  const [respondFocus, setRespondFocus] = useState(0);
   const [deleting, setDeleting] = useState(false);
 
   const summary = backlog.data?.find((t) => t.id === id);
@@ -126,13 +127,28 @@ export function TaskDetailView({
     if (statusBusy) return;
     const current = task ?? summary;
     if (status === "done" && current && isOpenOwnerTask(current)) {
-      // The user completes an owner task with a note for its dependents.
-      setCompletingOwner(true);
+      // The user completes an owner task inline below its body.
+      setRespondFocus((n) => n + 1);
       return;
     }
     setStatusBusy(status);
     await changeTaskStatus(qc, project, id, status);
     setStatusBusy(null);
+  };
+
+  const startOwnerChat = async (t: TaskDetail) => {
+    if (starting) return;
+    setStarting(true);
+    try {
+      const prompt = ownerChatPrompt({ id: t.id, title: t.title, unblocks: dependents.map((d) => d.id) });
+      const resp = await client.startSession({ project, mode: "chat", prompt });
+      void qc.invalidateQueries({ queryKey: queryKeys.sessionFeedAll });
+      navigate(paths.session(project, resp.sessionId));
+    } catch (err) {
+      if (!handleAuth(err)) toast(`Couldn’t start chat for ${t.id}: ${errorMessage(err)}`, "error", { op: "task.owner_chat", err });
+    } finally {
+      setStarting(false);
+    }
   };
 
   const startWork = async (t: TaskDetail) => {
@@ -188,11 +204,20 @@ export function TaskDetailView({
     }
   };
 
+  // Focus the inline response composer when linked via #respond once loaded.
+  const openOwnerLoaded = !!task && isOpenOwnerTask(task);
+  useEffect(() => {
+    if (openOwnerLoaded && location.hash === "#respond") {
+      setRespondFocus((n) => n + 1);
+    }
+  }, [openOwnerLoaded, location.hash, project, id]);
+
   // Palette actions for the task on screen (the latest handlers, stable registrations).
-  const latest = useRef({ startWork, beginEdit, setStatus });
-  latest.current = { startWork, beginEdit, setStatus };
+  const latest = useRef({ startWork, startOwnerChat, beginEdit, setStatus });
+  latest.current = { startWork, startOwnerChat, beginEdit, setStatus };
   const liveStatus = (task ?? summary)?.status.toLowerCase() ?? "";
   const canStart = !!task && liveStatus !== "done" && liveStatus !== "proposed" && !isOpenOwnerTask(task) && !starting;
+  const canOwnerChat = openOwnerLoaded && !starting;
   const canEdit = !!task && !open;
   useAction(
     useMemo<AppAction | null>(
@@ -205,8 +230,16 @@ export function TaskDetailView({
               keywords: "session work",
               run: () => task && void latest.current.startWork(task),
             }
-          : null,
-      [canStart, liveStatus, project, id, task],
+          : canOwnerChat
+            ? {
+                id: `task.ownerChat:${project}:${id}`,
+                title: `Chat about task ${id}`,
+                group: "Backlog",
+                keywords: "session owner chat",
+                run: () => task && void latest.current.startOwnerChat(task),
+              }
+            : null,
+      [canStart, canOwnerChat, liveStatus, project, id, task],
     ),
   );
   useAction(
@@ -352,21 +385,8 @@ export function TaskDetailView({
             {statusBusy === "todo" ? "Promoting…" : "Promote to todo"}
           </button>
         )}
-        {openOwner && (
-          <button
-            type="button"
-            className="btn primary small"
-            disabled={statusBusy !== null}
-            data-track="task.owner_done"
-            onClick={() => setCompletingOwner(true)}
-            title="Mark this owner task done with a note for the agents waiting on it"
-          >
-            Done…
-          </button>
-        )}
         {statusBusy && statusBusy !== "todo" && <span className="muted small">Saving…</span>}
       </div>
-      <CompleteOwnerTaskDialog project={project} id={id} title={header.title} open={completingOwner} onClose={() => setCompletingOwner(false)} />
       {open ? (
         <TaskEditor
           key={`${project}\u0000${id}`}
@@ -399,9 +419,20 @@ export function TaskDetailView({
             </div>
           )}
           {task ? (
-            <FileLinksProvider value={links}>
-              <TaskBody body={task.body} />
-            </FileLinksProvider>
+            <>
+              <FileLinksProvider value={links}>
+                <TaskBody body={task.body} />
+              </FileLinksProvider>
+              {openOwner && (
+                <OwnerTaskResponse
+                  project={project}
+                  id={id}
+                  title={task.title}
+                  unblocks={dependents.map((d) => d.id)}
+                  focusTrigger={respondFocus}
+                />
+              )}
+            </>
           ) : (
             <p className="muted">Loading…</p>
           )}

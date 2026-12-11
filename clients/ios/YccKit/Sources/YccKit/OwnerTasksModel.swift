@@ -120,4 +120,37 @@ public final class OwnerTasksModel {
         guard n > 0 else { return nil }
         return "Unblocks \(n) \(n == 1 ? "task" : "tasks")"
     }
+
+    /// Opening prompt for a `chat` session working through an owner task with
+    /// an agent. Empty `draft` asks the agent to brief the user on turn 1; a
+    /// non-empty `draft` carries the user's partial note into the chat.
+    public static func chatPrompt(
+        taskID: String,
+        title: String,
+        unblocks: [String] = [],
+        draft: String = ""
+    ) -> String {
+        let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let titlePart = cleanTitle.isEmpty ? "" : ": \(cleanTitle)"
+        let deps = unblocks
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        let unblocksPart = deps.isEmpty ? "" : " (Unblocks: \(deps.joined(separator: ", ")).)"
+        let note = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !note.isEmpty {
+            return """
+            Owner task \(taskID)\(titlePart).\(unblocksPart)
+
+            Read task \(taskID) and any tasks waiting on it, then respond to my note below. Once we settle it, record the outcome on \(taskID) (status "done" with outcome) or update the waiting tasks as we agree.
+
+            My note:
+            \(note)
+            """
+        }
+        return """
+        Let's work through owner task \(taskID)\(titlePart).\(unblocksPart)
+
+        Read task \(taskID) and any tasks waiting on it, then briefly summarize what's needed from me and any options or open questions. Once we settle it, record the outcome on \(taskID) (status "done" with outcome) or update the waiting tasks as we agree.
+        """
+    }
 }

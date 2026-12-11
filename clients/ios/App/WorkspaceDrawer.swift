@@ -18,7 +18,8 @@ enum HomeDestination: Hashable {
         tasks: [String] = [])
     /// A backlog task's detail screen. `title` is the already-loaded summary
     /// title so the pushed screen is identifiable before its detail arrives.
-    case taskDetail(project: String, taskID: String, title: String)
+    /// `focusReply` scrolls to and focuses the owner-task response composer.
+    case taskDetail(project: String, taskID: String, title: String, focusReply: Bool = false)
     case backlog(project: String)
     case workLoop(project: String)
     case workstreams(project: String)

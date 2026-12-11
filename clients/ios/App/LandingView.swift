@@ -1057,10 +1057,11 @@ struct LandingView: View {
                     focusRowID: focusRow.isEmpty ? nil : focusRow,
                     focusTasks: tasks,
                     models: app.dataCache.sessionModels, sessionList: model, needsYou: needsYou)
-            case let .taskDetail(project, taskID, title):
+            case let .taskDetail(project, taskID, title, focusReply):
                 TaskDetailView(
                     client: client, project: project,
                     taskID: taskID, taskTitle: title,
+                    focusReply: focusReply,
                     cache: app.dataCache)
                 .keyActions(.screen, [
                     KeyAction("task.close", "Close the task", group: "Task", KeyChord(.escape),
@@ -1408,7 +1409,7 @@ struct LandingView: View {
         if let top = router.path.last {
             switch top {
             case let .session(_, project, _, _, _, _) where !project.isEmpty: return project
-            case let .taskDetail(project, _, _): return project
+            case let .taskDetail(project, _, _, _): return project
             case let .watch(project, _): return project
             case let .commitDiff(project, _): return project
             case let .file(route): return route.project

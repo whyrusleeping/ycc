@@ -119,3 +119,19 @@ func TestOwnerQueueCountsTransitiveOpenDependents(t *testing.T) {
 		t.Fatalf("second = %s unblocks %s, want 0001 unblocking 0007", q[1].Task.ID, ids(q[1].Unblocks))
 	}
 }
+
+func TestOwnerSummary(t *testing.T) {
+	body := "## Description\n\nPick a **route** for [0882](0882-driver.md):\n- Option A: `proxy`\n- Option B: skip it\n\n## Work log\n- 2026-12-10: filed\n"
+	if got := OwnerSummary(body); got != "Pick a route for 0882: Option A: proxy Option B: skip it" {
+		t.Fatalf("description summary = %q", got)
+	}
+	fallback := "Plug in a wired peer on `eth0`.\n\n## Work log\n- 2026-12-10: waiting\n"
+	if got := OwnerSummary(fallback); got != "Plug in a wired peer on eth0." {
+		t.Fatalf("fallback summary = %q", got)
+	}
+	long := strings.Repeat("word ", 70)
+	got := OwnerSummary(long)
+	if !strings.HasSuffix(got, "…") || len([]rune(got)) > ownerSummaryMaxRunes {
+		t.Fatalf("truncated summary len=%d: %q", len([]rune(got)), got)
+	}
+}

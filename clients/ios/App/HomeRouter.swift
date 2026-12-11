@@ -90,7 +90,7 @@ extension HomeDestination {
     var screenID: String {
         switch self {
         case .session(let id, _, _, _, _, _): return "session:\(id)"
-        case .taskDetail(let project, let taskID, _): return "task:\(project):\(taskID)"
+        case .taskDetail(let project, let taskID, _, _): return "task:\(project):\(taskID)"
         case .backlog(let project): return "backlog:\(project)"
         case .workLoop(let project): return "workLoop:\(project)"
         case .workstreams(let project): return "workstreams:\(project)"

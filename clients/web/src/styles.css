@@ -8274,8 +8274,22 @@ button.unread-dot:focus-visible {
   text-decoration: underline;
 }
 
-.your-task-done {
+.your-task-actions {
   margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.your-task-summary {
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: 0.9rem;
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .your-task-unblocks {
@@ -8289,6 +8303,53 @@ button.unread-dot:focus-visible {
   display: inline-flex;
   align-items: baseline;
   gap: 4px;
+}
+
+.owner-response {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.owner-response-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
+.owner-response-head h3 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.owner-response-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.owner-response-form textarea {
+  width: 100%;
+  min-height: 92px;
+}
+
+.owner-response-form p {
+  margin: 0;
+}
+
+.owner-response-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.owner-response-hint {
+  margin-left: auto;
 }
 
 .health-list {

@@ -10647,8 +10647,11 @@ type OwnerTask struct {
 	Priority int32                  `protobuf:"varint,5,opt,name=priority,proto3" json:"priority,omitempty"`
 	// Open tasks that depend on this one directly or through other open tasks,
 	// in id order. The list is ordered by their count, most first.
-	Unblocks      []*OwnerTaskDependent `protobuf:"bytes,6,rep,name=unblocks,proto3" json:"unblocks,omitempty"`
-	Updated       string                `protobuf:"bytes,7,opt,name=updated,proto3" json:"updated,omitempty"`
+	Unblocks []*OwnerTaskDependent `protobuf:"bytes,6,rep,name=unblocks,proto3" json:"unblocks,omitempty"`
+	Updated  string                `protobuf:"bytes,7,opt,name=updated,proto3" json:"updated,omitempty"`
+	// Short plain-text excerpt of the task description, so "Your tasks" shows
+	// what is being asked without fetching the full body per card.
+	Summary       string `protobuf:"bytes,8,opt,name=summary,proto3" json:"summary,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -10728,6 +10731,13 @@ func (x *OwnerTask) GetUnblocks() []*OwnerTaskDependent {
 func (x *OwnerTask) GetUpdated() string {
 	if x != nil {
 		return x.Updated
+	}
+	return ""
+}
+
+func (x *OwnerTask) GetSummary() string {
+	if x != nil {
+		return x.Summary
 	}
 	return ""
 }
@@ -21603,7 +21613,7 @@ const file_ycc_v1_ycc_proto_rawDesc = "" +
 	"\bassignee\x18\a \x01(\tR\bassignee\"<\n" +
 	"\x12CreateTaskResponse\x12&\n" +
 	"\x04task\x18\x01 \x01(\v2\x12.ycc.v1.TaskDetailR\x04task\"\x17\n" +
-	"\x15ListOwnerTasksRequest\"\xd1\x01\n" +
+	"\x15ListOwnerTasksRequest\"\xeb\x01\n" +
 	"\tOwnerTask\x12\x18\n" +
 	"\aproject\x18\x01 \x01(\tR\aproject\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\x12\x14\n" +
@@ -21611,7 +21621,8 @@ const file_ycc_v1_ycc_proto_rawDesc = "" +
 	"\x06status\x18\x04 \x01(\tR\x06status\x12\x1a\n" +
 	"\bpriority\x18\x05 \x01(\x05R\bpriority\x126\n" +
 	"\bunblocks\x18\x06 \x03(\v2\x1a.ycc.v1.OwnerTaskDependentR\bunblocks\x12\x18\n" +
-	"\aupdated\x18\a \x01(\tR\aupdated\"R\n" +
+	"\aupdated\x18\a \x01(\tR\aupdated\x12\x18\n" +
+	"\asummary\x18\b \x01(\tR\asummary\"R\n" +
 	"\x12OwnerTaskDependent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x16\n" +

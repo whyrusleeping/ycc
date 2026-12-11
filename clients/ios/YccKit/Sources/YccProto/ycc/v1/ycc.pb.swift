@@ -4024,6 +4024,10 @@ public nonisolated struct Ycc_V1_OwnerTask: Sendable {
 
   public var updated: String = String()
 
+  /// Short plain-text excerpt of the task description, so "Your tasks" shows
+  /// what is being asked without fetching the full body per card.
+  public var summary: String = String()
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -14650,7 +14654,7 @@ nonisolated extension Ycc_V1_ListOwnerTasksRequest: SwiftProtobuf.Message, Swift
 
 nonisolated extension Ycc_V1_OwnerTask: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".OwnerTask"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}project\0\u{1}id\0\u{1}title\0\u{1}status\0\u{1}priority\0\u{1}unblocks\0\u{1}updated\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}project\0\u{1}id\0\u{1}title\0\u{1}status\0\u{1}priority\0\u{1}unblocks\0\u{1}updated\0\u{1}summary\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -14665,6 +14669,7 @@ nonisolated extension Ycc_V1_OwnerTask: SwiftProtobuf.Message, SwiftProtobuf._Me
       case 5: try { try decoder.decodeSingularInt32Field(value: &self.priority) }()
       case 6: try { try decoder.decodeRepeatedMessageField(value: &self.unblocks) }()
       case 7: try { try decoder.decodeSingularStringField(value: &self.updated) }()
+      case 8: try { try decoder.decodeSingularStringField(value: &self.summary) }()
       default: break
       }
     }
@@ -14692,6 +14697,9 @@ nonisolated extension Ycc_V1_OwnerTask: SwiftProtobuf.Message, SwiftProtobuf._Me
     if !self.updated.isEmpty {
       try visitor.visitSingularStringField(value: self.updated, fieldNumber: 7)
     }
+    if !self.summary.isEmpty {
+      try visitor.visitSingularStringField(value: self.summary, fieldNumber: 8)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -14703,6 +14711,7 @@ nonisolated extension Ycc_V1_OwnerTask: SwiftProtobuf.Message, SwiftProtobuf._Me
     if lhs.priority != rhs.priority {return false}
     if lhs.unblocks != rhs.unblocks {return false}
     if lhs.updated != rhs.updated {return false}
+    if lhs.summary != rhs.summary {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
