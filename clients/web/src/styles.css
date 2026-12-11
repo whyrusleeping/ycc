@@ -6666,6 +6666,17 @@ th[aria-sort="descending"] .sort-btn {
   background: repeating-conic-gradient(var(--bg-sunk) 0% 25%, transparent 0% 50%) 50% / 16px 16px;
 }
 
+.file-video {
+  padding: 16px;
+}
+
+.file-video video {
+  display: block;
+  width: 100%;
+  max-height: 75vh;
+  background: #000;
+}
+
 /* Viewer images open in a lightbox (ui/ExpandableImage). */
 .expandable-image {
   display: block;

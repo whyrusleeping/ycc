@@ -331,6 +331,26 @@ final class FileModelsTests: XCTestCase {
         XCTAssertFalse(bad.isDirectory)
     }
 
+    func testVideoMetadataSelectsStreamWithoutInlineData() {
+        var response = Ycc_V1_ReadFileResponse()
+        response.isBinary = true
+        response.mediaType = "video/mp4"
+        response.videoURL = "/file-video?sig=abc"
+        XCTAssertEqual(FileViewerModel.content(for: response), .video(signedPath: response.videoURL, mediaType: "video/mp4"))
+        response.mediaType = "application/octet-stream"
+        XCTAssertEqual(FileViewerModel.content(for: response), .binary(mediaType: response.mediaType, tooLargeToPreview: false))
+    }
+
+    func testFileVideoURLUsesOnlyDaemonOriginAndOpaqueSignedPath() {
+        let client = YccClient(baseURL: URL(string: "https://usr:pwd@daemon.test:8443/rpc?private=yes#part")!, token: "bearer")
+        let path = "/file-video?sig=aa%2B%2F%3d&name=one+two"
+        XCTAssertEqual(client.fileVideoURL(signedPath: path)?.absoluteString, "https://daemon.test:8443" + path)
+        for invalid in ["", "/file-video?", "file-video?sig=x", "/other?sig=x", "/file-video?a=#fragment",
+                        "//other.test/file-video?sig=x", "https://other.test/file-video?sig=x"] {
+            XCTAssertNil(client.fileVideoURL(signedPath: invalid))
+        }
+    }
+
     /// The CSP must come before anything the page could load; a leading doctype
     /// stays first so the page keeps standards mode.
     func testHTMLPreviewPagePutsPolicyFirst() {

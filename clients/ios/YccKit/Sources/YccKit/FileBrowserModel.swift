@@ -102,6 +102,8 @@ public final class FileViewerModel {
         case text(String, lines: [String])
         case image(Data)
         case pdf(Data)
+        /// Stream from the daemon; the read response only carries metadata.
+        case video(signedPath: String, mediaType: String)
         /// A binary we don't render; `tooLargeToPreview` when it is an image
         /// or PDF over the read cap.
         case binary(mediaType: String, tooLargeToPreview: Bool)
@@ -203,6 +205,9 @@ public final class FileViewerModel {
     }
 
     nonisolated static func content(for response: Ycc_V1_ReadFileResponse) -> Content {
+        if response.mediaType.hasPrefix("video/") {
+            return .video(signedPath: response.videoURL, mediaType: response.mediaType)
+        }
         let isPDF = response.mediaType == "application/pdf"
         if response.mediaType.hasPrefix("image/") || isPDF {
             if response.data.isEmpty {

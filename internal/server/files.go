@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"time"
 
 	"connectrpc.com/connect"
 
@@ -46,8 +47,7 @@ func (s *Server) ListFiles(ctx context.Context, req *connect.Request[v1.ListFile
 }
 
 // ReadFile returns one file inside a project (or a session's live worktree),
-// read-only. Text beyond the cap is truncated at a line boundary; non-image
-// binaries carry metadata only.
+// read-only. Videos carry metadata and a playback URL, never inline bytes.
 func (s *Server) ReadFile(_ context.Context, req *connect.Request[v1.ReadFileRequest]) (*connect.Response[v1.ReadFileResponse], error) {
 	root, fellBack, err := s.mgr.FileRoot(req.Msg.Project, req.Msg.SessionId)
 	if err != nil {
@@ -57,7 +57,15 @@ func (s *Server) ReadFile(_ context.Context, req *connect.Request[v1.ReadFileReq
 	if err != nil {
 		return nil, fileError(err)
 	}
+	var videoURL string
+	if projectfs.IsVideoType(f.MediaType) {
+		videoURL = s.videoURL(videoGrant{
+			Project: req.Msg.Project, Session: req.Msg.SessionId, Root: root, Path: f.Path,
+			Size: f.Size, Revision: f.VideoRevision, Expires: time.Now().Add(videoLifetime).Unix(),
+		})
+	}
 	return connect.NewResponse(&v1.ReadFileResponse{
+		VideoUrl:     videoURL,
 		Root:         root,
 		Path:         f.Path,
 		Data:         f.Data,

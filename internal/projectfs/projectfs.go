@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -34,6 +33,8 @@ var (
 	ErrNotDir = errors.New("not a directory")
 	// ErrNotFile: Read was given a directory or a special file.
 	ErrNotFile = errors.New("not a regular file")
+	// ErrNotVideo: OpenVideo was given an unsupported regular file.
+	ErrNotVideo = errors.New("not a supported video")
 	// ErrTooLarge: ReadAll was given a file over its limit.
 	ErrTooLarge = errors.New("file is too large")
 )
@@ -81,13 +82,14 @@ type Listing struct {
 
 // File is a (possibly truncated) file read.
 type File struct {
-	Path      string // cleaned root-relative path, "/"-separated
-	Data      []byte // nil for binaries other than images/PDFs, and over-cap ones
-	Size      int64  // full on-disk size
-	MediaType string
-	IsBinary  bool
-	Truncated bool
-	ModTime   time.Time
+	Path          string // cleaned root-relative path, "/"-separated
+	Data          []byte // nil for binaries other than images/PDFs, and over-cap ones
+	Size          int64  // full on-disk size
+	MediaType     string
+	IsBinary      bool
+	Truncated     bool
+	ModTime       time.Time
+	VideoRevision VideoRevision // zero for non-video files
 }
 
 // CleanRel validates and normalizes a root-relative request path. It returns
@@ -117,45 +119,33 @@ func CleanRel(p string) (string, error) {
 
 func hasGitComponent(rel string) bool {
 	for _, part := range strings.Split(rel, string(filepath.Separator)) {
-		if part == ".git" {
+		if strings.EqualFold(part, ".git") {
 			return true
 		}
 	}
 	return false
 }
 
-// resolve maps a request path to its real (symlink-resolved) absolute path,
-// enforcing confinement to root. It returns the cleaned relative path too.
-func resolve(root, p string) (rel, real string, err error) {
+// resolve returns the cleaned request path, resolved root and resolved
+// root-relative target. A file opener must still guard against link swaps.
+func resolve(root, p string) (rel, realRoot, inside string, err error) {
 	rel, err = CleanRel(p)
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
-	realRoot, err := filepath.EvalSymlinks(root)
+	realRoot, err = filepath.EvalSymlinks(root)
 	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return "", "", fmt.Errorf("%w: root %s", ErrNotFound, root)
-		}
-		return "", "", err
+		return "", "", "", statErr(err, root)
 	}
-	real, err = filepath.EvalSymlinks(filepath.Join(realRoot, rel))
+	real, err := filepath.EvalSymlinks(filepath.Join(realRoot, rel))
 	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return "", "", fmt.Errorf("%w: %s", ErrNotFound, filepath.ToSlash(rel))
-		}
-		if errors.Is(err, fs.ErrPermission) {
-			return "", "", fmt.Errorf("%w: %v", ErrDenied, err)
-		}
-		return "", "", err
+		return "", "", "", statErr(err, rel)
 	}
-	inside, err := filepath.Rel(realRoot, real)
-	if err != nil || inside == ".." || strings.HasPrefix(inside, ".."+string(filepath.Separator)) || filepath.IsAbs(inside) {
-		return "", "", fmt.Errorf("%w: %s", ErrDenied, filepath.ToSlash(rel))
+	inside, err = filepath.Rel(realRoot, real)
+	if err != nil || !filepath.IsLocal(inside) || hasGitComponent(inside) {
+		return "", "", "", fmt.Errorf("%w: %s", ErrDenied, filepath.ToSlash(rel))
 	}
-	if inside != "." && hasGitComponent(inside) {
-		return "", "", fmt.Errorf("%w: .git internals are not browsable", ErrDenied)
-	}
-	return rel, real, nil
+	return rel, realRoot, inside, nil
 }
 
 // List returns the visible entries of a root-relative directory: dotfiles and
@@ -166,10 +156,11 @@ func List(ctx context.Context, root, p string, maxEntries int, includeHidden boo
 	if maxEntries <= 0 {
 		maxEntries = DefaultMaxEntries
 	}
-	rel, real, err := resolve(root, p)
+	rel, realRoot, inside, err := resolve(root, p)
 	if err != nil {
 		return Listing{}, err
 	}
+	real := filepath.Join(realRoot, inside)
 	info, err := os.Stat(real)
 	if err != nil {
 		return Listing{}, statErr(err, rel)
@@ -267,40 +258,28 @@ func Read(root, p string, maxBytes int64) (File, error) {
 	if maxBytes > MaxBytesLimit {
 		maxBytes = MaxBytesLimit
 	}
-	rel, real, err := resolve(root, p)
+	rel, f, info, err := openRegular(root, p)
 	if err != nil {
 		return File{}, err
 	}
-	if rel == "" {
-		return File{}, fmt.Errorf("%w: the project root is a directory", ErrNotFile)
-	}
-	info, err := os.Stat(real)
-	if err != nil {
-		return File{}, statErr(err, rel)
-	}
-	// Refuse directories AND special files: opening a FIFO would block.
-	if !info.Mode().IsRegular() {
-		return File{}, fmt.Errorf("%w: %s", ErrNotFile, filepath.ToSlash(rel))
-	}
-	f, err := os.Open(real)
-	if err != nil {
-		return File{}, statErr(err, rel)
-	}
 	defer f.Close()
 
-	out := File{Path: filepath.ToSlash(rel), Size: info.Size(), ModTime: info.ModTime()}
+	out := File{Path: rel, Size: info.Size(), ModTime: info.ModTime()}
 	head := make([]byte, sniffLen)
 	n, err := io.ReadFull(f, head)
 	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
 		return File{}, fmt.Errorf("read %s: %w", out.Path, err)
 	}
 	head = head[:n]
-	ct := http.DetectContentType(head)
-	if ct == "application/octet-stream" {
-		// Formats the sniffer doesn't know, by extension.
-		if t, ok := previewByExt[strings.ToLower(filepath.Ext(real))]; ok {
-			ct = t
+	ct := detectFileType(f.Name(), head)
+	if IsVideoType(ct) {
+		// Never put a video payload in ReadFile, even below maxBytes.
+		out.IsBinary, out.MediaType = true, ct
+		out.VideoRevision, err = videoRevision(f)
+		if err != nil {
+			return File{}, err
 		}
+		return out, nil
 	}
 	// Images and PDFs come back as bytes so clients can render them.
 	isPreview := strings.HasPrefix(ct, "image/") || ct == "application/pdf"
@@ -366,41 +345,13 @@ func Read(root, p string, maxBytes int64) (File, error) {
 // Read. A file over limit bytes (including one that grows while being read)
 // fails with ErrTooLarge.
 func ReadAll(root, p string, limit int64) (rel string, data []byte, err error) {
-	rel, real, err := resolve(root, p)
+	rel, f, info, err := openRegular(root, p)
 	if err != nil {
 		return "", nil, err
 	}
-	if rel == "" {
-		return "", nil, fmt.Errorf("%w: the project root is a directory", ErrNotFile)
-	}
-	rel = filepath.ToSlash(rel)
-	info, err := os.Stat(real)
-	if err != nil {
-		return "", nil, statErr(err, rel)
-	}
-	if !info.Mode().IsRegular() {
-		return "", nil, fmt.Errorf("%w: %s", ErrNotFile, rel)
-	}
+	defer f.Close()
 	if info.Size() > limit {
 		return "", nil, fmt.Errorf("%w: %s is %d bytes (limit %d)", ErrTooLarge, rel, info.Size(), limit)
-	}
-	// Reopen through the root rather than by the checked name, so a component
-	// swapped for an escaping symlink after the check cannot be followed out.
-	r, err := os.OpenRoot(root)
-	if err != nil {
-		return "", nil, statErr(err, rel)
-	}
-	defer r.Close()
-	f, err := r.Open(filepath.FromSlash(rel))
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrPermission) {
-			return "", nil, statErr(err, rel)
-		}
-		return "", nil, fmt.Errorf("%w: %s", ErrDenied, rel)
-	}
-	defer f.Close()
-	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
-		return "", nil, fmt.Errorf("%w: %s", ErrNotFile, rel)
 	}
 	data, err = io.ReadAll(io.LimitReader(f, limit+1))
 	if err != nil {

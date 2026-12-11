@@ -475,6 +475,9 @@ struct FileViewerView: View {
             }
         case .pdf(let data):
             PDFDocumentView(data: data)
+        case .video(let signedPath, let mediaType):
+            FileVideoView(url: client.fileVideoURL(signedPath: signedPath),
+                          mediaType: mediaType, size: model.size)
         case .binary(let mediaType, let tooLargeToPreview):
             binaryPlaceholder(mediaType: mediaType, tooLargeToPreview: tooLargeToPreview)
         }

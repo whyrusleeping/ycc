@@ -21,6 +21,7 @@ public final class YccClient: Sendable {
     /// The same service with no deadline, for long-lived server streams.
     public let generatedStreaming: Ycc_V1_SessionServiceClient
     public let latency: LatencyDiagnostics
+    private let baseURL: URL
 
     /// Deadline for ordinary unary calls. Without one, a request stuck on a
     /// dead pooled connection would only fail after URLSession's (now long)
@@ -47,6 +48,7 @@ public final class YccClient: Sendable {
     ///     `http://` address is expected; see the ATS note in project.yml).
     ///   - token: The bearer token; attached to every request.
     public init(baseURL: URL, token: String, latency: LatencyDiagnostics = .shared) {
+        self.baseURL = baseURL
         self.latency = latency
         // `host` is the scheme+authority the generated paths are appended to.
         // Strip any trailing slash so path joining stays clean.
@@ -182,6 +184,24 @@ public final class YccClient: Sendable {
         case .failure(let error):
             throw Self.map(error)
         }
+    }
+
+    /// Resolve only a signed file-video path on this client's origin. Do not
+    /// inherit userinfo or query parameters from the connection profile, or
+    /// decode/re-encode the daemon's signature when constructing the URL.
+    public func fileVideoURL(signedPath: String) -> URL? {
+        guard signedPath.hasPrefix("/file-video?"),
+              let media = URLComponents(string: signedPath, encodingInvalidCharacters: false),
+              media.fragment == nil, let query = media.percentEncodedQuery, !query.isEmpty,
+              var origin = URLComponents(url: baseURL, resolvingAgainstBaseURL: true),
+              ["http", "https"].contains(origin.scheme?.lowercased()),
+              let host = origin.host, !host.isEmpty else { return nil }
+        origin.user = nil
+        origin.password = nil
+        origin.percentEncodedPath = media.percentEncodedPath
+        origin.percentEncodedQuery = query
+        origin.fragment = nil
+        return origin.url
     }
 
     /// The configured share server (`target` unset when publishing isn't

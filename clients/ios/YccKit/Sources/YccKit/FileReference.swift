@@ -239,7 +239,7 @@ extension FileReference {
         "md", "markdown", "mdx", "rst", "txt", "adoc", "org",
         "toml", "yaml", "yml", "json", "jsonl", "ndjson", "xml", "plist", "ini", "cfg", "conf",
         "env", "properties", "lock", "csv", "tsv", "html", "htm", "css", "scss", "sass", "less",
-        "svg", "png", "jpg", "jpeg", "gif", "webp", "ico", "bmp", "pdf",
+        "svg", "png", "jpg", "jpeg", "gif", "webp", "ico", "bmp", "pdf", "mp4", "m4v", "mov", "webm",
         "gradle", "cmake", "mk", "make", "nix", "tf", "hcl", "dockerfile", "gitignore",
         "patch", "diff", "log", "vim", "el", "xcconfig", "pbxproj", "entitlements", "strings",
         "storyboard", "xib", "pbtxt", "textproto", "tmpl", "tpl", "j2", "service",

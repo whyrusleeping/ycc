@@ -2,7 +2,7 @@
 // and the inspector: ReadFile text with a line-number gutter, syntax
 // highlighting over escaped text spans, a target line range (scrolled to and
 // highlighted), go-to-line, rendered markdown, SVG and HTML with a source toggle, images,
-// PDFs, and binary/truncated/not-found/fallback notes. Nothing is inserted as HTML into the
+// PDFs, videos, and binary/truncated/not-found/fallback notes. Nothing is inserted as HTML into the
 // app's document: an HTML file renders only inside a sandboxed frame.
 import { useQuery } from "@tanstack/react-query";
 import { memo, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
@@ -37,6 +37,7 @@ import {
   isRasterPreviewType,
   isSvgPath,
   parseGoToLine,
+  resolveVideoUrl,
   splitLines,
   svgDataUrl,
 } from "./model";
@@ -130,7 +131,8 @@ function FileContent({
 }) {
   const isImage = isRasterPreviewType(resp.mediaType);
   const isPdf = resp.mediaType === PDF_TYPE;
-  const isText = !isImage && !isPdf && !resp.isBinary;
+  const videoUrl = resolveVideoUrl(resp.videoUrl, window.location.origin);
+  const isText = !isImage && !isPdf && !videoUrl && !resp.isBinary;
   const text = useMemo(() => (isText ? new TextDecoder("utf-8").decode(resp.data) : ""), [isText, resp.data]);
   const fileLines = useMemo(() => splitLines(text), [text]);
   const markdown = isText && isMarkdownPath(resp.path || target.path);
@@ -210,6 +212,8 @@ function FileContent({
         <ImagePreview data={resp.data} mediaType={resp.mediaType} name={basename(target.path)} size={size} />
       ) : isPdf ? (
         <PdfPreview data={resp.data} name={basename(target.path)} size={size} />
+      ) : videoUrl ? (
+        <VideoPreview key={videoUrl} url={videoUrl} name={basename(target.path)} />
       ) : resp.isBinary ? (
         <p className="muted pad">
           Binary file ({resp.mediaType || "unknown type"}, {formatSize(size)}) — not shown.
@@ -370,6 +374,16 @@ function ImagePreview({ data, mediaType, name, size }: { data: Uint8Array; media
   if (!data.length) return <p className="muted pad">Image too large to preview ({formatSize(size)}).</p>;
   if (broken) return <p className="muted pad">This browser can’t display {mediaType} images ({formatSize(size)}).</p>;
   return <div className="file-image">{url && <ExpandableImage src={url} alt={name} onError={() => setBroken(true)} />}</div>;
+}
+
+function VideoPreview({ url, name }: { url: string; name: string }) {
+  const [broken, setBroken] = useState(false);
+  if (broken) return <p className="muted pad" role="status">Video could not be played. Reopen the file to try again.</p>;
+  return (
+    <div className="file-video">
+      <video src={url} aria-label={name} controls preload="metadata" playsInline onError={() => setBroken(true)} />
+    </div>
+  );
 }
 
 function PdfPreview({ data, name, size }: { data: Uint8Array; name: string; size: number }) {

@@ -522,7 +522,11 @@ curl -sS -H "$AUTH" -H "$JSON" -d '{"project":"ycc","path":"internal/projectfs"}
 line boundary with `truncated: true`. Images (PNG/JPEG/GIF/WebP/BMP/ICO
 sniffed from content; AVIF/HEIC/HEIF/TIFF by extension) and PDFs return their
 bytes when within the cap; over-cap ones and other binaries return metadata
-only. SVG is text.
+only. SVG is text. For a recognized video, `data` stays empty and `videoUrl` is an
+opaque daemon-relative URL for playback. Resolve it against the daemon origin;
+GET and HEAD support byte ranges. The URL itself is a credential for that file,
+not a publication: do not log or share it. Read the file again for a fresh URL
+after two hours, a daemon restart, or a file/worktree change.
 
 ```
 curl -sS -H "$AUTH" -H "$JSON" -d '{"project":"ycc","path":"spec.md"}' \

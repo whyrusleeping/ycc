@@ -830,6 +830,10 @@ public nonisolated struct Ycc_V1_ReadFileResponse: Sendable {
   /// session's workspace is gone; read from the project root
   public var rootFallback: Bool = false
 
+  /// Short-lived daemon-relative GET/HEAD URL for seekable private video playback.
+  /// A credential scoped to this recording; do not log or persist it.
+  public var videoURL: String = String()
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -8958,7 +8962,7 @@ nonisolated extension Ycc_V1_ReadFileRequest: SwiftProtobuf.Message, SwiftProtob
 
 nonisolated extension Ycc_V1_ReadFileResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ReadFileResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}root\0\u{1}path\0\u{1}data\0\u{1}size\0\u{3}media_type\0\u{3}is_binary\0\u{1}truncated\0\u{1}mtime\0\u{3}root_fallback\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}root\0\u{1}path\0\u{1}data\0\u{1}size\0\u{3}media_type\0\u{3}is_binary\0\u{1}truncated\0\u{1}mtime\0\u{3}root_fallback\0\u{3}video_url\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -8975,6 +8979,7 @@ nonisolated extension Ycc_V1_ReadFileResponse: SwiftProtobuf.Message, SwiftProto
       case 7: try { try decoder.decodeSingularBoolField(value: &self.truncated) }()
       case 8: try { try decoder.decodeSingularStringField(value: &self.mtime) }()
       case 9: try { try decoder.decodeSingularBoolField(value: &self.rootFallback) }()
+      case 10: try { try decoder.decodeSingularStringField(value: &self.videoURL) }()
       default: break
       }
     }
@@ -9008,6 +9013,9 @@ nonisolated extension Ycc_V1_ReadFileResponse: SwiftProtobuf.Message, SwiftProto
     if self.rootFallback != false {
       try visitor.visitSingularBoolField(value: self.rootFallback, fieldNumber: 9)
     }
+    if !self.videoURL.isEmpty {
+      try visitor.visitSingularStringField(value: self.videoURL, fieldNumber: 10)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -9021,6 +9029,7 @@ nonisolated extension Ycc_V1_ReadFileResponse: SwiftProtobuf.Message, SwiftProto
     if lhs.truncated != rhs.truncated {return false}
     if lhs.mtime != rhs.mtime {return false}
     if lhs.rootFallback != rhs.rootFallback {return false}
+    if lhs.videoURL != rhs.videoURL {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

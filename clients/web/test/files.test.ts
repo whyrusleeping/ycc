@@ -14,6 +14,7 @@ import {
   isSvgPath,
   parseFileLocation,
   parseGoToLine,
+  resolveVideoUrl,
   splitLines,
   svgDataUrl,
   toggle,
@@ -156,6 +157,17 @@ describe("file contents", () => {
     expect(decodeURIComponent(url.slice(url.indexOf(",") + 1))).toBe('<svg fill="#fff"/>');
     for (const t of ["image/png", "image/bmp", "image/x-icon", "image/avif", "IMAGE/HEIC"]) expect(isRasterPreviewType(t), t).toBe(true);
     for (const t of ["image/svg+xml", "text/html", "application/pdf", ""]) expect(isRasterPreviewType(t), t).toBe(false);
+  });
+
+  it("allows only the daemon-relative video endpoint and preserves its signed query", () => {
+    const origin = "https://daemon.example:8787";
+    const path = "/file-video?ticket=a%2Fb%2B2&exp=1234";
+    expect(resolveVideoUrl(path, origin)).toBe(origin + path);
+    for (const url of [
+      "", "/file-video?", `${origin}${path}`, `//other.example${path}`, `/\\other.example${path}`,
+      "file-video?ticket=a", "/assets/file-video?ticket=a", "/file-video/../settings?ticket=a",
+      "/file-video?ticket=a#fragment", "javascript:alert(1)",
+    ]) expect(resolveVideoUrl(url, origin), url).toBeNull();
   });
 
   it("labels a publication's expiry in whole units left", () => {

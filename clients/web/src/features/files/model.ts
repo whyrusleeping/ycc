@@ -222,6 +222,17 @@ export function isRasterPreviewType(type: string): boolean {
 
 export const PDF_TYPE = "application/pdf";
 
+/** A signed stream must stay on the origin used by the Connect client. */
+export function resolveVideoUrl(path: string, origin: string): string | null {
+  if (!path.startsWith("/file-video?") || path.includes("#")) return null;
+  try {
+    const url = new URL(path, origin);
+    return url.origin === origin && url.pathname === "/file-video" && url.search ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
 /** "1.2 KB"-style size. */
 export function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;

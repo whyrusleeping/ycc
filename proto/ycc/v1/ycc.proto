@@ -269,6 +269,9 @@ message ReadFileResponse {
   bool truncated = 7;
   string mtime = 8;       // RFC3339
   bool root_fallback = 9; // session's workspace is gone; read from the project root
+  // Short-lived daemon-relative GET/HEAD URL for seekable private video playback.
+  // A credential scoped to this recording; do not log or persist it.
+  string video_url = 10;
 }
 
 // Publishing (docs/design/publishing.md): the daemon uploads a project file to

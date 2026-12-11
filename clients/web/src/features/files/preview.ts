@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { client } from "../../api/client";
 import { queryKeys } from "../../api/queries";
+import type { ReadFileResponse } from "../../gen/ycc/v1/ycc_pb";
 import { PDF_TYPE, VIEWER_MAX_BYTES, isRasterPreviewType } from "./model";
 
 export interface FileTarget {
@@ -14,9 +15,11 @@ export interface FileTarget {
 }
 
 export function useFileRead(t: FileTarget, enabled = true) {
-  return useQuery({
+  return useQuery<ReadFileResponse>({
     queryKey: queryKeys.fileRead(t.project, t.sessionId, t.path),
     enabled,
+    // A fresh signed URL replaces the media source, interrupting playback.
+    refetchOnWindowFocus: (query) => !query.state.data?.videoUrl,
     queryFn: ({ signal }) =>
       client.readFile(
         { project: t.project, sessionId: t.sessionId, path: t.path, maxBytes: BigInt(VIEWER_MAX_BYTES) },

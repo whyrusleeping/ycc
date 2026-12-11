@@ -1727,6 +1727,9 @@ available through generated Connect clients and Connect HTTP/JSON. Bearer authen
 to RPCs. A non-loopback daemon bind is refused without a token; TLS is optional because private
 network transport may provide encryption, but the daemon warns when its own transport is clear.
 Static embedded-web assets may be public while their RPC calls remain authenticated.
+For video recordings, `ReadFile` returns metadata and a short-lived file-scoped playback URL.
+Web and iOS file viewers use native media controls and HTTP byte ranges to play or seek
+without transferring the entire file through RPC or publishing it.
 
 Opening and in-session user input accept bounded JPEG, PNG, GIF, or WebP attachments. Bytes enter
 the current model history and are retained in owner-only files beside the session log so clients

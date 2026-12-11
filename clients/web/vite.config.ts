@@ -4,6 +4,7 @@ import react from "@vitejs/plugin-react";
 import { trackedNames } from "./scripts/trackedNames";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
+const daemon = process.env.YCC_DAEMON ?? "http://127.0.0.1:8787";
 
 // The production bundle is committed under internal/web/dist and embedded into
 // the daemon binary; see scripts/build.mjs for the freshness manifest.
@@ -25,9 +26,17 @@ export default defineConfig({
     chunkSizeWarningLimit: 1024,
   },
   server: {
-    // `npm run dev` proxies Connect calls to a local daemon (ycc daemon --web).
+    // Keep Connect calls and signed video requests on the app's origin in dev.
     proxy: {
-      "/ycc.v1.SessionService": process.env.YCC_DAEMON ?? "http://127.0.0.1:8787",
+      "/ycc.v1.SessionService": daemon,
+      "^/file-video(?:\\?|$)": {
+        target: daemon,
+        changeOrigin: true,
+        configure(proxy) {
+          // Vite logs req.url on a proxy error; omit the credential from that log.
+          proxy.on("error", (_error, req) => { req.url = "/file-video"; });
+        },
+      },
     },
   },
   test: {

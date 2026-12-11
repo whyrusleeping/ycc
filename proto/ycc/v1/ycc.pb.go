@@ -2222,13 +2222,16 @@ type ReadFileResponse struct {
 	Path  string                 `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"` // cleaned root-relative path
 	// Text (a line-bounded prefix when truncated), or image or PDF bytes; empty
 	// for other binaries and for over-cap images/PDFs.
-	Data          []byte `protobuf:"bytes,3,opt,name=data,proto3" json:"data,omitempty"`
-	Size          int64  `protobuf:"varint,4,opt,name=size,proto3" json:"size,omitempty"`                           // full on-disk size
-	MediaType     string `protobuf:"bytes,5,opt,name=media_type,json=mediaType,proto3" json:"media_type,omitempty"` // "text/plain; charset=utf-8", "image/png", ...
-	IsBinary      bool   `protobuf:"varint,6,opt,name=is_binary,json=isBinary,proto3" json:"is_binary,omitempty"`
-	Truncated     bool   `protobuf:"varint,7,opt,name=truncated,proto3" json:"truncated,omitempty"`
-	Mtime         string `protobuf:"bytes,8,opt,name=mtime,proto3" json:"mtime,omitempty"`                                    // RFC3339
-	RootFallback  bool   `protobuf:"varint,9,opt,name=root_fallback,json=rootFallback,proto3" json:"root_fallback,omitempty"` // session's workspace is gone; read from the project root
+	Data         []byte `protobuf:"bytes,3,opt,name=data,proto3" json:"data,omitempty"`
+	Size         int64  `protobuf:"varint,4,opt,name=size,proto3" json:"size,omitempty"`                           // full on-disk size
+	MediaType    string `protobuf:"bytes,5,opt,name=media_type,json=mediaType,proto3" json:"media_type,omitempty"` // "text/plain; charset=utf-8", "image/png", ...
+	IsBinary     bool   `protobuf:"varint,6,opt,name=is_binary,json=isBinary,proto3" json:"is_binary,omitempty"`
+	Truncated    bool   `protobuf:"varint,7,opt,name=truncated,proto3" json:"truncated,omitempty"`
+	Mtime        string `protobuf:"bytes,8,opt,name=mtime,proto3" json:"mtime,omitempty"`                                    // RFC3339
+	RootFallback bool   `protobuf:"varint,9,opt,name=root_fallback,json=rootFallback,proto3" json:"root_fallback,omitempty"` // session's workspace is gone; read from the project root
+	// Short-lived daemon-relative GET/HEAD URL for seekable private video playback.
+	// A credential scoped to this recording; do not log or persist it.
+	VideoUrl      string `protobuf:"bytes,10,opt,name=video_url,json=videoUrl,proto3" json:"video_url,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2324,6 +2327,13 @@ func (x *ReadFileResponse) GetRootFallback() bool {
 		return x.RootFallback
 	}
 	return false
+}
+
+func (x *ReadFileResponse) GetVideoUrl() string {
+	if x != nil {
+		return x.VideoUrl
+	}
+	return ""
 }
 
 // Publishing (docs/design/publishing.md): the daemon uploads a project file to
@@ -20945,7 +20955,7 @@ const file_ycc_v1_ycc_proto_rawDesc = "" +
 	"\n" +
 	"session_id\x18\x02 \x01(\tR\tsessionId\x12\x12\n" +
 	"\x04path\x18\x03 \x01(\tR\x04path\x12\x1b\n" +
-	"\tmax_bytes\x18\x04 \x01(\x03R\bmaxBytes\"\xf7\x01\n" +
+	"\tmax_bytes\x18\x04 \x01(\x03R\bmaxBytes\"\x94\x02\n" +
 	"\x10ReadFileResponse\x12\x12\n" +
 	"\x04root\x18\x01 \x01(\tR\x04root\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12\x12\n" +
@@ -20956,7 +20966,9 @@ const file_ycc_v1_ycc_proto_rawDesc = "" +
 	"\tis_binary\x18\x06 \x01(\bR\bisBinary\x12\x1c\n" +
 	"\ttruncated\x18\a \x01(\bR\ttruncated\x12\x14\n" +
 	"\x05mtime\x18\b \x01(\tR\x05mtime\x12#\n" +
-	"\rroot_fallback\x18\t \x01(\bR\frootFallback\"5\n" +
+	"\rroot_fallback\x18\t \x01(\bR\frootFallback\x12\x1b\n" +
+	"\tvideo_url\x18\n" +
+	" \x01(\tR\bvideoUrl\"5\n" +
 	"\rPublishTarget\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x10\n" +
 	"\x03url\x18\x02 \x01(\tR\x03url\"\xcb\x01\n" +

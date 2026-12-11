@@ -236,6 +236,7 @@ func buildHandler(o Options, adm *server.Admission) (*daemonParts, error) {
 		handler = adm.Handler(path, handler)
 	}
 	mux.Handle(path, server.RequireBearer(o.Token, handler))
+	mux.HandleFunc("GET /file-video", srv.ServeVideo) // capability from authenticated ReadFile; GET also matches HEAD
 	mux.Handle("GET /debug/latency", server.RequireBearer(o.Token, latency.LatencyHandler(o.Token)))
 	// The Alertmanager intake has its own bearer token, so Alertmanager never
 	// holds the daemon's.

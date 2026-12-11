@@ -5,6 +5,7 @@ package server
 
 import (
 	"context"
+	"crypto/cipher"
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
@@ -63,6 +64,7 @@ type Server struct {
 	health          *health.Monitor    // nil: GetHealth reports no checks
 	hostPerformance *hostperf.History
 	uploads         *upload.Store
+	videoCipher     cipher.AEAD
 }
 
 // sessionViewKeepalive bounds silence on SubscribeSessionView. Quiet sessions
@@ -83,7 +85,7 @@ func New(mgr *session.Manager) *Server {
 	if usage == nil {
 		usage = subusage.NewService(nil)
 	}
-	return &Server{mgr: mgr, subUsage: usage, viewStores: make(map[string]*sessionview.Store), viewKeepalive: sessionViewKeepalive, uploads: upload.New()}
+	return &Server{mgr: mgr, subUsage: usage, viewStores: make(map[string]*sessionview.Store), viewKeepalive: sessionViewKeepalive, uploads: upload.New(), videoCipher: newVideoCipher()}
 }
 
 // ListModes returns the selectable session modes, the default one, and the
